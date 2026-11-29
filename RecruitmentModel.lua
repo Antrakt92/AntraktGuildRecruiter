@@ -651,17 +651,19 @@ function Model:CanContact(value, now, elapsed)
     return true
 end
 
-function Model:GetCandidates(now, elapsed)
+function Model:GetCandidates(now, elapsed, onlyContactable)
     local candidates = {}
     for _, candidate in ipairs(self.candidates) do
         local available, reason = self:CanContact(candidate.name, now, elapsed)
-        candidates[#candidates + 1] = {
-            name = candidate.name,
-            level = candidate.level,
-            class = candidate.class,
-            available = available == true,
-            unavailableReason = reason,
-        }
+        if available or not onlyContactable then
+            candidates[#candidates + 1] = {
+                name = candidate.name,
+                level = candidate.level,
+                class = candidate.class,
+                available = available == true,
+                unavailableReason = reason,
+            }
+        end
     end
     return candidates
 end

@@ -426,7 +426,7 @@ local function refresh()
     if not panel or not state.model then return end
     local isCandidate = state.tab == "candidates"
     local timestamp, elapsed = now(), runtimeClock()
-    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
+    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed, true) or state.model:GetReplies(timestamp, elapsed)
     local pages = math.max(1, math.ceil(#list / pageSize))
     state.page = math.min(state.page, pages)
     resizePanel(not isCandidate and math.min(pageSize, #list - (state.page - 1) * pageSize) or nil)
@@ -455,8 +455,12 @@ local function refresh()
     local nextRange = state.scan and candidateScopeMatches() and state.scan:Next()
     panel.search:SetText(nextRange and (L("Далее %d–%d")):format(nextRange.low, nextRange.high) or L("Поиск /who"))
     panel.empty:SetShown(#list == 0)
-    panel.empty:SetText(isCandidate and L("Нажми «Поиск /who», чтобы найти игроков без гильдии.")
-        or L("Согласия от тех, кому ты написал, появятся здесь."))
+    if isCandidate then
+        panel.empty:SetText(state.candidateScope and L("Нет кандидатов, которым можно написать.")
+            or L("Нажми «Поиск /who», чтобы найти игроков без гильдии."))
+    else
+        panel.empty:SetText(L("Согласия от тех, кому ты написал, появятся здесь."))
+    end
     panel.status:SetText(state.status or "")
     panel.mainNotice:SetText(state.status or "")
     panel.whisperNotice:SetText(state.status or "")
@@ -475,8 +479,6 @@ local function refresh()
                     detail = L("Нужен свежий поиск")
                 elseif state.session:IsSkipped(Model.NameKey(entry.name), runtimeClock()) then
                     detail = L("Пропущен")
-                elseif entry.available == false then
-                    detail = entry.unavailableReason or L("Уже писали")
                 end
                 row.detail:SetText(detail)
             else
@@ -542,7 +544,7 @@ local function acceptResults(rows, total, additional, returned, scope)
     state.candidatesAt = elapsed
     state.candidateScope = scope
     if state.tab == "candidates" then state.selection, state.page = nil, 1 end
-    local count = #model:GetCandidates(timestamp, elapsed)
+    local count = #model:GetCandidates(timestamp, elapsed, true)
     local note = additional or ((total and total > #rows)
         and L(" Доступна часть выдачи WoW. Для остальных сузь поиск.") or ""
     )
@@ -603,7 +605,7 @@ end
 
 local function advanceCandidate()
     local first = (state.page - 1) * pageSize + 1
-    local candidates = state.model:GetCandidates(now(), runtimeClock())
+    local candidates = state.model:GetCandidates(now(), runtimeClock(), true)
     for offset = 0, #candidates - 1 do
         local index = (first + offset - 1) % #candidates + 1
         local candidate = candidates[index]
@@ -1144,7 +1146,7 @@ local function sessionView(firstSearch)
         scopeMatches = (not options.localZone or suffix ~= "") and state.scan
             and state.scan:Matches(levelFilter(options.minimum, options.maximum, suffix))
     end
-    local candidates = scopeMatches and state.model:GetCandidates(timestamp, elapsed) or {}
+    local candidates = scopeMatches and state.model:GetCandidates(timestamp, elapsed, true) or {}
     local playerKey, playerRealmKey = playerKeys()
     local picked, availableCount
     availableCount = 0
