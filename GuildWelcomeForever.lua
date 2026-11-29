@@ -1,6 +1,7 @@
 local addonName, addon = ...
 local Locale = addon.Localization
 local L = Locale.Text
+local Draft = addon.ChatDraft
 local model = addon and addon.RecruitmentModel
 local defaultTemplate = "Добро пожаловать в {guild}, {name}! Сомнительные намерения уже одобрены."
 local limit = 255
@@ -56,10 +57,6 @@ local function guildClubKey()
     if ok then return addon.GuildIdentity.ClubKey(value) end
 end
 
-local function activeChatReader()
-    return (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
-end
-
 local function heldGreeting(message, now)
     for text, record in pairs(retiredGreetings) do
         if now >= record.waitUntil then retiredGreetings[text] = nil end
@@ -89,30 +86,10 @@ end
 
 local function clearOwnedDraft(record, retry)
     if record.detached then return end
-    local getActive = activeChatReader()
+    local getActive = Draft.GetActiveReader()
     if not getActive then return end
     clearingDrafts[record] = true
-    local ok, readable, cleared = pcall(function()
-        local active = getActive()
-        if isSecret(active) then return false end
-        if active ~= record.edit then return true end
-        local channel = cleanString(active:GetChatType())
-        if not channel then return false end
-        if channel == "GUILD" then
-            local text = cleanString(active:GetText())
-            if not text then return false end
-            if text == record.message then
-                local finalChannel = cleanString(active:GetChatType())
-                local current = getActive()
-                if not finalChannel or isSecret(current) then return false end
-                if record.detached or finalChannel ~= "GUILD" or current ~= active then return true end
-                active:SetText("")
-                local after = cleanString(active:GetText())
-                return after ~= nil, not record.detached and after == ""
-            end
-        end
-        return true
-    end)
+    local ok, readable, cleared = pcall(Draft.Clear, record, record.message, getActive)
     clearingDrafts[record] = nil
     if (not ok or not readable) and retry and C_Timer and C_Timer.After then
         deferredClear = record
@@ -282,14 +259,14 @@ local function prepare()
     if not currentGuild() or not queue[1] then refresh() return end
     local message = previewMessage()
     if not plainMessage(message) then return end
-    local record = { guild = guild, club = guildClub, entry = queue[1], message = message }
+    local record = { guild = guild, club = guildClub, entry = queue[1], message = message, kind = "GUILD" }
     local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
     if isSecret(locked) or locked == true then
         notice(L("Чат сейчас ограничен. Попробуй позже."))
         return
     end
     local openChat = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
-    local getActive = activeChatReader()
+    local getActive = Draft.GetActiveReader()
     if not openChat or not getActive then notice(L("Не удалось открыть игровой чат.")) return end
     local readable, active = pcall(getActive)
     if not readable or isSecret(active) or active then notice(L("Сначала закрой текущий ввод в чате.")) return end

@@ -125,6 +125,7 @@ addon.RecruitmentWindow.Attach = function() end
 addon.RecruitmentWindow.Reflow = function(frame, fit) fit(frame) end
 assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "Localization.lua")))("GuildWelcomeForever", addon)
 assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "GuildIdentity.lua")))("GuildWelcomeForever", addon)
+assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "ChatDraft.lua")))("GuildWelcomeForever", addon)
 local modelPath = arg[1]:gsub("GuildWelcomeForever%.lua$", "RecruitmentModel.lua")
 assert(loadfile(modelPath))("GuildWelcomeForever", addon)
 assert(loadfile(arg[1]))("GuildWelcomeForever", addon)
@@ -729,5 +730,20 @@ end
 event("CLUB_MEMBER_ADDED", 940, 412)
 equal(panel.status.text, "В очереди: 1. Следующий: Member Joining During Rename")
 equal(panel.preview.text, "Welcome to Guild After Rename, Member Joining During Rename")
+
+activeChat = nil
+panel.prepare:OnClick()
+local rerouted = assert(activeChat)
+local originalText = rerouted:GetText()
+local getText = rerouted.GetText
+local reads = 0
+rerouted.GetText = function(self)
+    reads = reads + 1
+    if reads == 2 then self:SetChatType("SAY") end
+    return getText(self)
+end
+panel:Hide()
+equal(rerouted:GetChatType(), "SAY")
+equal(getText(rerouted), originalText)
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")

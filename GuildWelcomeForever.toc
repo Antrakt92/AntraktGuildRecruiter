@@ -14,6 +14,7 @@
 Localization.lua
 LocalizationTranslations.lua
 GuildIdentity.lua
+ChatDraft.lua
 RecruitmentModel.lua
 RecruitmentScan.lua
 RecruitmentSession.lua

@@ -858,6 +858,7 @@ end
 
 loadModule("Localization.lua")
 loadModule("GuildIdentity.lua")
+loadModule("ChatDraft.lua")
 local windowStub = addon.RecruitmentWindow
 loadModule("RecruitmentWindow.lua")
 windowStub.Fit, addon.RecruitmentWindow = addon.RecruitmentWindow.Fit, windowStub
@@ -1811,6 +1812,45 @@ do
     zone = "Локация при повторном открытии чата"
     emit("ZONE_CHANGED_NEW_AREA")
     equal(reused.text, sharedWhisper)
+    activeEdit = nil
+end
+do
+    local name = "Кандидат С Новым Текстом В Чате"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    click(panel.primary)
+    local draft = assert(activeEdit)
+    equal(draft.target, name)
+    local readKind = draft.GetChatType
+    local reads = 0
+    draft.GetChatType = function(edit)
+        reads = reads + 1
+        if reads == 2 then edit:SetText("Новый текст игрока") end
+        return readKind(edit)
+    end
+    zone = "Локация при изменении текста"
+    emit("ZONE_CHANGED_NEW_AREA")
+    equal(draft.text, "Новый текст игрока")
+    activeEdit = nil
+end
+do
+    local name = "Кандидат Со Сменой Адресата"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    click(panel.primary)
+    local draft = assert(activeEdit)
+    equal(draft.target, name)
+    local readText = draft.GetText
+    local reads = 0
+    draft.GetText = function(edit)
+        reads = reads + 1
+        if reads == 2 then edit:SetTellTarget("Другой Игрок") end
+        return readText(edit)
+    end
+    zone = "Локация при смене адресата"
+    emit("ZONE_CHANGED_NEW_AREA")
+    equal(draft.target, "Другой Игрок")
+    equal(draft.text, sharedWhisper)
     activeEdit = nil
 end
 local unsentCandidate = "Кандидат Без Отправки"

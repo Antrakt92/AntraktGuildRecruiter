@@ -2,6 +2,7 @@ local addonName, addon = ...
 local Locale = addon.Localization
 local L = Locale.Text
 local Model = addon.RecruitmentModel
+local Draft = addon.ChatDraft
 local WhoSearch = addon.WhoSearch
 local Scan, Session, Window = addon.RecruitmentScan, addon.RecruitmentSession, addon.RecruitmentWindow
 local isSecret = issecretvalue or function() return false end
@@ -89,10 +90,6 @@ local function ownsGuild(key)
     return key ~= nil and current == key
 end
 
-local function activeChatReader()
-    return (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
-end
-
 local clearingManualEdits = {}
 if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(hooksecurefunc) == "function" then
     pcall(hooksecurefunc, ChatFrameUtil, "DeactivateChat", function(edit)
@@ -106,20 +103,10 @@ if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(h
     end)
 end
 
-local function ownsManualEdit(record, getActive)
-    if record.detached then return false end
-    local edit = getActive()
-    if isSecret(edit) then return nil end
-    if edit ~= record.edit then return false end
-    local kind = cleanString(edit:GetChatType())
-    if not kind then return nil end
-    if kind ~= record.kind then return false end
-    if record.target then
-        local target = Model.NameKey(cleanString(edit:GetTellTarget()))
-        if not target then return nil end
-        return target == record.target
-    end
-    return true
+local function matchesManualTarget(record)
+    if not record.target then return true end
+    local target = Model.NameKey(cleanString(record.edit:GetTellTarget()))
+    if target then return target == record.target end
 end
 
 local function forgetManualDraft(record)
@@ -133,23 +120,12 @@ local function forgetManualDraft(record)
 end
 
 local function clearManualEdit(record, retry)
-    local getActive = activeChatReader()
+    local getActive = Draft.GetActiveReader()
     if not getActive then return end
     clearingManualEdits[record] = true
-    local ok, readable = pcall(function()
-        local owned = ownsManualEdit(record, getActive)
-        if not owned then return owned ~= nil end
-        local text = cleanString(record.edit:GetText())
-        if not text then return false end
-        if text == record.text then
-            owned = ownsManualEdit(record, getActive)
-            if not owned or record.detached then return owned ~= nil end
-            record.edit:SetText("")
-            if cleanString(record.edit:GetText()) == "" then forgetManualDraft(record) end
-        end
-        return true
-    end)
+    local ok, readable, cleared = pcall(Draft.Clear, record, record.text, getActive, matchesManualTarget)
     clearingManualEdits[record] = nil
+    if ok and cleared then forgetManualDraft(record) end
     if (not ok or not readable) and retry and C_Timer and C_Timer.After then
         state.deferredManualClear = record
         C_Timer.After(0, function()
@@ -168,12 +144,13 @@ end
 
 local function stageManualEdit(record, getActive)
     local ok, written = pcall(function()
-        if not ownsManualEdit(record, getActive) or cleanString(record.edit:GetText()) ~= "" then return false end
+        if not Draft.Owns(record, getActive, matchesManualTarget)
+            or cleanString(record.edit:GetText()) ~= "" then return false end
         state.deferredManualClear = nil
         state.manualEdit = record
         record.edit:SetText(record.text)
         local actual = cleanString(record.edit:GetText())
-        local owned = ownsManualEdit(record, getActive)
+        local owned = Draft.Owns(record, getActive, matchesManualTarget)
         if actual == record.text and owned and state.manualEdit == record then return true end
         -- A client can truncate the inserted text synchronously.
         if owned and actual and actual ~= "" and record.text:sub(1, #actual) == actual then
@@ -391,10 +368,10 @@ if EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
     manualPreSend = pcall(EventRegistry.RegisterCallback, EventRegistry, "ChatFrame.OnEditBoxPreSendText", function(_, edit)
         local record = state.manualEdit
         if not record or not record.pending or record.detached or isSecret(edit) or record.edit ~= edit then return end
-        local getActive = activeChatReader()
+        local getActive = Draft.GetActiveReader()
         if not getActive then return end
         local ok, message = pcall(function()
-            if not ownsManualEdit(record, getActive) then return end
+            if not Draft.Owns(record, getActive, matchesManualTarget) then return end
             local text = cleanString(edit:GetText())
             if not text or not text:find("%S") then return end
             local substitute = ChatFrameUtil and ChatFrameUtil.SubstituteChatMessageBeforeSend
@@ -808,7 +785,7 @@ local function prepare()
     if not guild or not name then refresh() return end
     local guildKey = state.guildKey
     local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
-    local active = activeChatReader()
+    local active = Draft.GetActiveReader()
     if not open or not active then display(L("Игровое поле чата недоступно.")) return end
     local readable, activeEdit = pcall(active)
     if not readable or isSecret(activeEdit) or activeEdit then
@@ -914,7 +891,7 @@ local function finish()
 end
 
 local function chatIsActive()
-    local active = activeChatReader()
+    local active = Draft.GetActiveReader()
     return active and active() ~= nil
 end
 
