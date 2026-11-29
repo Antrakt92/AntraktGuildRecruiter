@@ -480,8 +480,9 @@ local candidates = model:GetCandidates(now)
 equal(#candidates, 2, "only distinct positively guildless candidates")
 model:SetCandidates(secretValue)
 equal(#model:GetCandidates(now), 2, "restricted result cannot replace previous scan")
-equal(candidates[1].available, true, "fresh candidate availability")
 equal(candidates[1].name, "Лютик Облако", "preserved full candidate name")
+candidates[1].name = "Edited Candidate Row"
+equal(model:GetCandidates(now)[1].name, "Лютик Облако", "display rows cannot mutate the candidate snapshot")
 
 local conflictModel = Model.New({})
 local conflicting = {}
@@ -513,7 +514,10 @@ local response = assert(model:RecordReply("ЛЮТИК ОБЛАКО-СерверF
 equal(response.name, "Лютик Облако", "reply uses original player name")
 equal(response.message, "GINV", "reply trimmed")
 equal(model:RecordReply("Лютик Облако", "ginv", now + 4), nil, "reply deduplicated")
-equal(model:GetCandidates(now + 4)[1].available, false, "pending reply blocks outreach")
+equal(#model:GetCandidates(now + 4), 1, "pending reply keeps a candidate out of the list")
+local allowed, pendingReason = model:CanContact("Лютик-Облако", now + 4)
+equal(allowed, nil, "pending reply blocks outreach")
+equal(pendingReason, "Есть ответ в очереди.", "direct contact attempts retain their diagnostic")
 
 model = Model.New(settings)
 equal(model:GetTemplate(), "Первая строка Ответь ginv", "template restored from saved data")

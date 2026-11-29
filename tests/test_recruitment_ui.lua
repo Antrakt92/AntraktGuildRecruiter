@@ -925,7 +925,7 @@ equal(opened.initial, nil)
 emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
 equal(#notices, 0)
 emit("CHAT_MSG_WHISPER_INFORM", body, "Том Длинный")
-equal(panel.rows[1].entry.available, true)
+equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
 emit("CHAT_MSG_WHISPER_INFORM", body, "Лана Лесная")
 equal(panel.rows[1].entry.name, "Том Длинный")
 equal(panel.rows[2].entry, nil)
@@ -2764,6 +2764,18 @@ do
     wheel(panel.detailsView, -1)
     equal(panel.pages.text, "2 / 3")
     equal(first.entry.name, "Wheel Reply 07")
+
+    click(panel.candidates)
+    click(panel.primary)
+    local sent = assert(activeEdit)
+    equal(sent.target, "Wheel Candidate 01")
+    ChatFrameUtil.DeactivateChat(sent)
+    wheel(first, -1)
+    equal(first.entry.name, "Wheel Candidate 07")
+    emit("CHAT_MSG_WHISPER_INFORM", sent.text, sent.target)
+    equal(first.entry.name, "Wheel Candidate 08")
+    click(panel.primary)
+    equal(activeEdit.target, first.entry.name)
 end
 do
     local profile = { recruitmentActive = true, announcementTemplate = string.rep("a", 245) .. "{guild}" }

@@ -415,7 +415,7 @@ local function isAvailable(candidate)
     local pending = pendingFor(key, nil, timestamp)
     local retired = key and retiredChatTexts("w" .. key, timestamp)
     if retired and retired[state.model:Render(candidate.name, state.guild)] then return false end
-    return candidate.available and not pending and hasFreshCandidates(candidate.name)
+    return not pending and hasFreshCandidates(candidate.name)
         and not state.session:IsSkipped(key, timestamp)
 end
 
@@ -431,16 +431,19 @@ local function refresh()
     if not panel or not state.model then return end
     local isCandidate = state.tab == "candidates"
     local timestamp, elapsed = now(), runtimeClock()
-    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed, true) or state.model:GetReplies(timestamp, elapsed)
+    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
     local pages = math.max(1, math.ceil(#list / pageSize))
     state.page = math.min(state.page, pages)
-    resizePanel(not isCandidate and math.min(pageSize, #list - (state.page - 1) * pageSize) or nil)
+    local first = (state.page - 1) * pageSize + 1
+    local last = math.min(first + pageSize - 1, #list)
+    resizePanel(not isCandidate and last - first + 1 or nil)
     local selected
-    for _, entry in ipairs(list) do
+    for index = first, last do
+        local entry = list[index]
         if entry.name == state.selection then selected = entry break end
     end
     if not selected then
-        selected = list[(state.page - 1) * pageSize + 1]
+        selected = list[first]
         state.selection = selected and selected.name
     end
 
@@ -471,7 +474,7 @@ local function refresh()
     panel.whisperNotice:SetText(state.status or "")
 
     for index, row in ipairs(panel.rows) do
-        local entry = list[(state.page - 1) * pageSize + index]
+        local entry = list[first + index - 1]
         row.entry = entry
         row:SetShown(entry ~= nil)
         if entry then
@@ -549,7 +552,7 @@ local function acceptResults(rows, total, additional, returned, scope)
     state.candidatesAt = elapsed
     state.candidateScope = scope
     if state.tab == "candidates" then state.selection, state.page = nil, 1 end
-    local count = #model:GetCandidates(timestamp, elapsed, true)
+    local count = #model:GetCandidates(timestamp, elapsed)
     local note = additional or ((total and total > #rows)
         and L(" Доступна часть выдачи WoW. Для остальных сузь поиск.") or ""
     )
@@ -610,7 +613,7 @@ end
 
 local function advanceCandidate()
     local first = (state.page - 1) * pageSize + 1
-    local candidates = state.model:GetCandidates(now(), runtimeClock(), true)
+    local candidates = state.model:GetCandidates(now(), runtimeClock())
     for offset = 0, #candidates - 1 do
         local index = (first + offset - 1) % #candidates + 1
         local candidate = candidates[index]
@@ -1158,7 +1161,7 @@ local function sessionView(firstSearch)
         scopeMatches = (not options.localZone or suffix ~= "") and state.scan
             and state.scan:Matches(levelFilter(options.minimum, options.maximum, suffix))
     end
-    local candidates = scopeMatches and state.model:GetCandidates(timestamp, elapsed, true) or {}
+    local candidates = scopeMatches and state.model:GetCandidates(timestamp, elapsed) or {}
     local playerKey, playerRealmKey = playerKeys()
     local picked, availableCount
     availableCount = 0
