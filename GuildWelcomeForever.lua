@@ -318,18 +318,15 @@ local function prepare()
         if not Draft.CanStage(record, getActive) or draft ~= record then return false end
         record.attemptedWrite = true
         edit:SetText(message)
+        Draft.MarkWritten(record)
         local actualText = cleanString(edit:GetText())
         local actualChannel = cleanString(edit:GetChatType())
-        knownMismatch = (actualText ~= nil and actualText ~= message) or (actualChannel and actualChannel ~= "GUILD")
+        knownMismatch = Draft.WasEdited(record) or (actualText ~= nil and actualText ~= message)
+            or (actualChannel and actualChannel ~= record.kind)
         local shortened = actualText and #actualText > 0 and #actualText < #message
             and message:sub(1, #actualText) == actualText
-        if shortened or (actualText == message and actualChannel and actualChannel ~= "GUILD") then
-            local currentEdit = getActive()
-            if not isSecret(currentEdit) and currentEdit == edit and cleanString(edit:GetText()) == actualText then
-                edit:SetText("")
-            end
-        end
-        return actualText == message and actualChannel == "GUILD"
+        if shortened and actualChannel == record.kind then Draft.Clear(record, actualText, getActive) end
+        return not knownMismatch and actualText == message and actualChannel == record.kind
     end)
     if written and verified and not record.detached and edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
     if draft ~= record or not ownsGreeting(record) then

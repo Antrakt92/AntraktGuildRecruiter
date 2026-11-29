@@ -65,7 +65,18 @@ function Draft.CanStage(record, getActive, matchesTarget)
     return not revision or revision.value == before
 end
 
+function Draft.MarkWritten(record)
+    local revision = editRevisions[record.edit]
+    if revision then record.writtenRevision = revision.value end
+end
+
+function Draft.WasEdited(record)
+    local revision = editRevisions[record.edit]
+    return record.writtenRevision ~= nil and (not revision or record.writtenRevision ~= revision.value)
+end
+
 function Draft.Clear(record, expectedText, getActive, matchesTarget)
+    if Draft.WasEdited(record) then return true end
     local revision = editRevisions[record.edit]
     local before = revision and revision.value
     local owned = Draft.Owns(record, getActive, matchesTarget)

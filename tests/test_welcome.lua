@@ -912,4 +912,79 @@ do
     ChatFrameUtil.OpenChat = openForRoute
 end
 
+do
+    guild, guildClubID, memberName, activeChat = "Truncated Reroute", 961, "Rerouted Short Greeting", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 961, 423)
+    panel:Show()
+    local open = ChatFrameUtil.OpenChat
+    mutateChatText = function(value) return value:sub(1, 16) end
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local read, reads = edit.GetText, 0
+        function edit:GetText()
+            local text = read(self)
+            reads = reads + 1
+            if reads == 5 then self:SetChatType("SAY") end
+            return text
+        end
+        return edit
+    end
+    local shortened = panel.preview.text:sub(1, 16)
+    panel.prepare:OnClick()
+    equal(activeChat:GetChatType(), "SAY")
+    equal(activeChat:GetText(), shortened)
+    equal(panel.status.text, "В очереди: 1. Следующий: Rerouted Short Greeting")
+    ChatFrameUtil.OpenChat, mutateChatText = open, nil
+end
+
+for index, editAgain in ipairs({
+    function(edit, original)
+        edit:SetText("A different draft selected by the user")
+        edit:SetText(original)
+    end,
+    function(edit)
+        edit:SetChatType("SAY")
+        edit:SetChatType("GUILD")
+    end,
+}) do
+    guild, guildClubID, memberName, activeChat = "Second Edit Generation " .. index, 962 + index, "Exact Typed Greeting", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", guildClubID, 424)
+    panel:Show()
+    panel.prepare:OnClick()
+    local original = activeChat:GetText()
+    assert(original ~= "")
+    editAgain(activeChat, original)
+    panel:Hide()
+    equal(activeChat:GetText(), original)
+end
+
+do
+    guild, guildClubID, memberName, activeChat = "Post-write Guild", 965, "Post-write Member", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 965, 425)
+    panel:Show()
+    local open, expected = ChatFrameUtil.OpenChat, panel.preview.text
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local read = edit.GetText
+        function edit:GetText()
+            local text = read(self)
+            if text == expected then
+                self.GetText = read
+                self:SetText("Draft owned by the player")
+                self:SetText(text)
+            end
+            return text
+        end
+        return edit
+    end
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), expected)
+    panel:Hide()
+    equal(activeChat:GetText(), expected)
+    ChatFrameUtil.OpenChat = open
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

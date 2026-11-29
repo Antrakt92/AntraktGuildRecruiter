@@ -1867,6 +1867,32 @@ do
 end
 local unsentCandidate = "Кандидат Без Отправки"
 do
+    local name = "Кандидат С Правкой После Вставки"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local open = ChatFrameUtil.OpenChat
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local getText = edit.GetText
+        edit.GetText = function(self)
+            local text = getText(self)
+            if text == sharedWhisper then
+                self.GetText = getText
+                self:SetText("Личный текст игрока")
+                self:SetText(text)
+            end
+            return text
+        end
+        return edit
+    end
+    click(panel.primary)
+    ChatFrameUtil.OpenChat = open
+    zone = "Локация после правки во время вставки"
+    emit("ZONE_CHANGED_NEW_AREA")
+    equal(activeEdit.text, sharedWhisper)
+    activeEdit = nil
+end
+do
     local name = "Кандидат С Черновиком Во Время Подготовки"
     click(panel.search)
     searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)

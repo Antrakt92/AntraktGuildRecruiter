@@ -150,11 +150,13 @@ local function stageManualEdit(record, getActive, selectionIsCurrent)
         state.deferredManualClear = nil
         state.manualEdit = record
         record.edit:SetText(record.text)
+        Draft.MarkWritten(record)
         local actual = cleanString(record.edit:GetText())
         local owned = Draft.Owns(record, getActive, matchesManualTarget)
-        if actual == record.text and owned and state.manualEdit == record then return true end
+        if not owned or Draft.WasEdited(record) or state.manualEdit ~= record then return false end
+        if actual == record.text then return true end
         -- A client can truncate the inserted text synchronously.
-        if owned and actual and actual ~= "" and record.text:sub(1, #actual) == actual then
+        if actual and actual ~= "" and record.text:sub(1, #actual) == actual then
             record.text = actual
         end
         return false
