@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.2.0 — 2026-11-29
+
+- Guild management has separate day limits for Inactive and New members. Rank rules still control promotion and can override inactivity. Invalid threshold edits keep the previous value.
+- Edit, save, or reset the General chat message while recruiting. The next scheduled post uses the saved text at the existing interval.
+- Use the mouse wheel to page through Candidates and Replies. Players on a contact cooldown are hidden from Candidates, and the selected player stays on the visible page as the list changes.
+- Delayed /who results now expire based on when the game supplied them. Renaming the same guild keeps a search in progress and lets an announcement resume if it fits with the new name.
+- Recruitment drafts and welcome messages preserve player edits, even if the player restores the original wording.
+
 ## 1.1.0 — 2026-11-29
 
 - General chat announcements follow the interface language. Save a separate message for each language, restore the translated default, or turn announcements off. Choose a 15-, 30-, 60-, or 120-minute interval.
