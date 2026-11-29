@@ -119,10 +119,10 @@ UIParent = {
     GetWidth = function() return viewportWidth end,
     GetHeight = function() return viewportHeight end,
 }
-addon.RecruitmentWindow = {
-    Attach = function() end,
-    Reflow = function(frame, fit) fit(frame) end,
-}
+assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "RecruitmentWindow.lua")))("GuildWelcomeForever", addon)
+eventFrame = nil
+addon.RecruitmentWindow.Attach = function() end
+addon.RecruitmentWindow.Reflow = function(frame, fit) fit(frame) end
 assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "Localization.lua")))("GuildWelcomeForever", addon)
 local modelPath = arg[1]:gsub("GuildWelcomeForever%.lua$", "RecruitmentModel.lua")
 assert(loadfile(modelPath))("GuildWelcomeForever", addon)

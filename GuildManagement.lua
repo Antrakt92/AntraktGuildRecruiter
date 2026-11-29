@@ -2,13 +2,14 @@ local _, addon = ...
 local Locale = addon.Localization
 local L = Locale.Text
 local Model = addon.RecruitmentModel
+local Window = addon.RecruitmentWindow
 local isSecret = issecretvalue or function() return false end
 local day, pageSize = 86400, 8
 local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
 local pendingAction, actionStatus
-local activityWidth, notesWidth, maximumHeight = 748, 146, 466
+local activityWidth, activityHeight, notesWidth, maximumHeight = 748, 388, 146, 466
 local windowWidth = activityWidth + notesWidth
 local noteTooltip, hoveredNote
 local observations, knownIds, removedIds = {}, {}, {}
@@ -848,9 +849,12 @@ local function input(parent, x, y, width, limit)
     return item
 end
 
-local function fit(frame)
-    local scale = math.min(1, (UIParent:GetWidth() - 24) / frame:GetWidth(), (UIParent:GetHeight() - 24) / maximumHeight)
-    if scale > 0 then frame:SetScale(scale) end
+local function fitRoster(frame)
+    Window.Fit(frame, windowWidth, maximumHeight)
+end
+
+local function fitActivity(frame)
+    Window.Fit(frame, activityWidth, activityHeight)
 end
 
 local function nextRank(current, includeAll)
@@ -926,7 +930,7 @@ local function openActivity()
     if not activityWindow then
         local frame = CreateFrame("Frame", "GuildRecruiterForeverActivity", UIParent, "BackdropTemplate")
         frame:Hide()
-        frame:SetSize(activityWidth, 388)
+        frame:SetSize(activityWidth, activityHeight)
         frame:SetPoint("CENTER")
         frame:SetFrameStrata("DIALOG")
         frame:SetFrameLevel(panel:GetFrameLevel() + 5)
@@ -971,7 +975,7 @@ local function openActivity()
         UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
         activityWindow = frame
     end
-    fit(activityWindow)
+    fitActivity(activityWindow)
     activityWindow:Show()
     renderActivity()
     requestJournal(true)
@@ -1185,8 +1189,8 @@ local function build()
         frame.days:ClearFocus()
         for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
     end)
-    fit(frame)
-    addon.RecruitmentWindow.Attach(frame, header, GuildWelcomeForeverDB, "guildManagementPosition")
+    fitRoster(frame)
+    Window.Attach(frame, header, GuildWelcomeForeverDB, "guildManagementPosition")
     UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
     return frame
 end
@@ -1197,7 +1201,7 @@ function addon.OpenGuildManagement()
     if not panel then
         panel = build()
     elseif not panel:IsShown() then
-        addon.RecruitmentWindow.Reflow(panel, fit)
+        Window.Reflow(panel, fitRoster)
     end
     if addon.HideWelcome then addon.HideWelcome() end
     if addon.HideRecruitment then addon.HideRecruitment() end
@@ -1258,8 +1262,8 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         return
     end
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
-        if activityWindow and activityWindow:IsShown() then fit(activityWindow) end
-        if panel and panel:IsShown() then addon.RecruitmentWindow.Reflow(panel, fit) end
+        if activityWindow and activityWindow:IsShown() then fitActivity(activityWindow) end
+        if panel and panel:IsShown() then Window.Reflow(panel, fitRoster) end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then

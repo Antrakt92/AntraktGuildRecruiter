@@ -379,10 +379,7 @@ local function makeButton(parent, text, width, callback)
 end
 
 local function fitPanel(frame)
-    local width, height = UIParent:GetWidth(), UIParent:GetHeight()
-    if isSecret(width) or isSecret(height) or type(width) ~= "number" or type(height) ~= "number"
-        or not (width > 24 and height > 24 and width < math.huge and height < math.huge) then return end
-    frame:SetScale(math.min(1, (width - 24) / panelWidth, (height - 24) / panelHeight))
+    addon.RecruitmentWindow.Fit(frame, panelWidth, panelHeight)
 end
 
 local function buildPanel()

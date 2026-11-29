@@ -857,6 +857,9 @@ if fullRuntime then
 end
 
 loadModule("Localization.lua")
+local windowStub = addon.RecruitmentWindow
+loadModule("RecruitmentWindow.lua")
+windowStub.Fit, addon.RecruitmentWindow = addon.RecruitmentWindow.Fit, windowStub
 loadModule("RecruitmentModel.lua")
 loadModule("RecruitmentScan.lua")
 loadModule("RecruitmentSession.lua")

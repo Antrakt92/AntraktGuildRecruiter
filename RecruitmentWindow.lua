@@ -4,6 +4,7 @@ addon.RecruitmentWindow = layout
 
 local attached = {}
 local isSecret = issecretvalue or function() return false end
+local viewportMargin = 24
 
 local function finite(value)
     return not isSecret(value) and type(value) == "number" and value > -math.huge and value < math.huge
@@ -19,6 +20,15 @@ local function locked(frame)
     if not isSecret(combat) and not combat then return false end
     local ok, protected = pcall(frame.IsProtected, frame)
     return not ok or isSecret(protected) or protected == true
+end
+
+function layout.Fit(frame, width, height)
+    if not UIParent or not finite(width) or not finite(height) or width <= 0 or height <= 0 then return false end
+    local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
+    if not finite(screenWidth) or not finite(screenHeight)
+        or screenWidth <= viewportMargin or screenHeight <= viewportMargin or locked(frame) then return false end
+    frame:SetScale(math.min(1, (screenWidth - viewportMargin) / width, (screenHeight - viewportMargin) / height))
+    return true
 end
 
 local function screenSizeInFrameUnits(frame)

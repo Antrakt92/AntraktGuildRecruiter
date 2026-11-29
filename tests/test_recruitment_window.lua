@@ -341,4 +341,41 @@ equal(readyFits, 1, "temporarily invalid viewport retains its unapplied fit")
 near(badge.anchor.x, 80, "the recovered fit uses the new scale and the saved normalized position")
 assert(layout.Reflow(badge))
 equal(readyFits, 1, "completed fit is not replayed")
+
+local viewportWidth, viewportHeight = UIParent.width, UIParent.height
+local fitted, fitCalls = nil, 0
+local fitFrame = { SetScale = function(_, scale) fitted, fitCalls = scale, fitCalls + 1 end }
+UIParent.width, UIParent.height = 1000, 800
+assert(layout.Fit(fitFrame, 400, 300))
+near(fitted, 1, "a window is never enlarged above its design size")
+UIParent.width = 224
+assert(layout.Fit(fitFrame, 400, 300))
+near(fitted, 0.5, "narrow viewport keeps the 24-unit margin")
+UIParent.width, UIParent.height = 1000, 99
+assert(layout.Fit(fitFrame, 400, 300))
+near(fitted, 0.25, "short viewport keeps the 24-unit margin")
+
+for _, invalid in ipairs({ { 0 }, { -1 }, { math.huge }, { 0 / 0 }, { "1000" }, { restricted }, {} }) do
+    UIParent.width, UIParent.height = invalid[1], 800
+    assert(not layout.Fit(fitFrame, 400, 300))
+    UIParent.width, UIParent.height = 1000, invalid[1]
+    assert(not layout.Fit(fitFrame, 400, 300))
+    UIParent.height = 800
+    assert(not layout.Fit(fitFrame, invalid[1], 300))
+    assert(not layout.Fit(fitFrame, 400, invalid[1]))
+end
+UIParent.width = 24
+assert(not layout.Fit(fitFrame, 400, 300))
+UIParent.width = 1000
+fitFrame.IsProtected = function() return true end
+combat = true
+assert(not layout.Fit(fitFrame, 400, 300))
+combat = false
+local screen = UIParent
+UIParent = nil
+assert(not layout.Fit(fitFrame, 400, 300))
+UIParent = screen
+equal(fitCalls, 3, "unavailable dimensions and protected combat never change scale")
+UIParent.width, UIParent.height = viewportWidth, viewportHeight
+
 print("RecruitmentWindow: all placement assertions passed")

@@ -1130,4 +1130,9 @@ assert(permissionReads == 2 and not largeRosterRemove.attributes.macrotext,
     "a secure click must recheck permission after a cached render")
 C_GuildInfo.CanGuildRemove = nil
 
+UIParent.GetWidth = function() return 1000 end
+UIParent.GetHeight = function() return 440 end
+click(panel.activity)
+assert(GuildRecruiterForeverActivity.scale == 1, "the journal fits at full scale independently of the taller roster")
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, rank rules, protection, scrolling and direct actions passed\n")

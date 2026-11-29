@@ -1568,15 +1568,6 @@ local function divider(frame, y)
     line:SetColorTexture(0.30, 0.25, 0.17, 1)
 end
 
-local function fitViewport(frame, width, height)
-    if not UIParent then return end
-    local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
-    if not isSecret(screenWidth) and not isSecret(screenHeight) and type(screenWidth) == "number"
-        and type(screenHeight) == "number" and screenWidth > 24 and screenHeight > 24 then
-        frame:SetScale(math.min(1, (screenWidth - 24) / width, (screenHeight - 24) / height))
-    end
-end
-
 resizePanel = function(replyRows)
     local compactReplies = panel.detailsView:IsShown() and replyRows ~= nil
     local offset = compactReplies and 186 + (math.max(1, replyRows) - 1) * 23 or nil
@@ -1588,7 +1579,7 @@ resizePanel = function(replyRows)
     if panel.currentHeight == height then return end
     panel.currentHeight = height
     panel:SetSize(panelWidth, height)
-    fitViewport(panel, panelWidth, height)
+    Window.Fit(panel, panelWidth, height)
     local statusY = offset and -offset - 10 or -345
     local buttonY = offset and -offset - 40 or -382
     for _, item in ipairs({ panel.status, panel.primary, panel.finish, panel.command }) do
@@ -1844,12 +1835,12 @@ local function showCompact()
         line:SetHeight(1)
         line:SetColorTexture(0.20, 0.29, 0.33, 1)
         bar:SetScript("OnUpdate", updateVisibleStatus)
-        fitViewport(bar, compactWidth, compactHeight)
+        Window.Fit(bar, compactWidth, compactHeight)
         Window.Attach(bar, handle, GuildWelcomeForeverDB, "recruitmentCompactPosition", { x = -0.34, y = -0.08 })
         compact = bar
     end
     if panel:IsShown() then panel:Hide() end
-    fitViewport(compact, compactWidth, compactHeight)
+    Window.Fit(compact, compactWidth, compactHeight)
     compact:Show()
     if addon.RequestPersonalGuildInvites then addon.RequestPersonalGuildInvites() end
     paintSession()
@@ -2215,7 +2206,7 @@ local function showRecruitment()
     end
     refresh()
     if compact then compact:Hide() end
-    fitViewport(panel, panelWidth, panel.currentHeight or panelHeight)
+    Window.Fit(panel, panelWidth, panel.currentHeight or panelHeight)
     panel:Show()
 end
 
@@ -2260,10 +2251,10 @@ end
 
 local function reflowVisibleWindows()
     if panel and panel:IsShown() then
-        Window.Reflow(panel, function(frame) fitViewport(frame, panelWidth, frame.currentHeight or panelHeight) end)
+        Window.Reflow(panel, function(frame) Window.Fit(frame, panelWidth, frame.currentHeight or panelHeight) end)
     end
     if compact and compact:IsShown() then
-        Window.Reflow(compact, function(frame) fitViewport(frame, compactWidth, compactHeight) end)
+        Window.Reflow(compact, function(frame) Window.Fit(frame, compactWidth, compactHeight) end)
     end
 end
 
