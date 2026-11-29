@@ -15,6 +15,16 @@ local noteTooltip, hoveredNote
 local observations, knownIds, removedIds = {}, {}, {}
 local membershipEvents = {}
 local filter, offset, queued = "all", 0
+local thresholds = {
+    offline = { key = "inactiveDays", label = "Офлайн по умолчанию, дн." },
+    new = { key = "newcomerDays", label = "Вступили менее, дн." },
+}
+local filterHints = {
+    age = "Сначала самый большой стаж. Без даты — срок с первого наблюдения.",
+    offline = "У ранга может быть свой срок офлайна.",
+    new = "Только участники с известной или примерной датой вступления.",
+    promote = "Настрой стаж и последний вход для каждого ранга в «Правилах».",
+}
 local settingsRank, rankFilter, journalGuild, journalRequestedAt
 local journalLastAttemptAt, journalFenceUntil, journalRetry
 local journalActivity, activityWindow, journalReadRetried, journalNeedsRoster
@@ -157,7 +167,7 @@ local function rankRule(rank)
     if type(saved) ~= "table" then saved = nil end
     return saved and integer(saved.tenure, 0, 365) or 0,
         saved and integer(saved.recent, 0, 365) or 3,
-        saved and integer(saved.offline, 0, 365) or profile.reviewDays
+        saved and integer(saved.offline, 0, 365) or profile.inactiveDays
 end
 
 local function matchesPromotion(member)
@@ -209,8 +219,10 @@ local function snapshot()
             if type(profile.members) ~= "table" then profile.members = {} end
             if type(profile.rules) ~= "table" then profile.rules = {} end
             if type(profile.history) ~= "table" then profile.history = {} end
-            profile.reviewDays = integer(profile.reviewDays, 1, 365) or 7
-            if panel then panel.days:SetText(tostring(profile.reviewDays)) end
+            local previousDays = integer(profile.reviewDays, 1, 365) or 7
+            profile.inactiveDays = integer(profile.inactiveDays, 1, 365) or previousDays
+            profile.newcomerDays = integer(profile.newcomerDays, 1, 365) or previousDays
+            if panel then panel.days:ClearFocus() end
         end
     end
     local ownedProfile = profile
@@ -552,7 +564,7 @@ local function filterRows(permissions)
     local queryKey = Model.NameKey(query)
     local ownedProfile, now = profile, timestamp()
     if roster ~= checkedRoster or profile ~= ownedProfile then return end
-    local days = ownedProfile.reviewDays
+    local days = ownedProfile.newcomerDays
     for _, member in ipairs(checkedRoster.rows) do
         local saved = ownedProfile.members[member.guid]
         if now and saved then updateTenure(member, saved, now) end
@@ -596,11 +608,13 @@ local function setRuleFields()
         for _, field in ipairs(panel.ruleFields) do field:SetText("") field:Hide() end
         return
     end
-    local tenure, recent, offline = rankRule(rank)
-    local values = { tenure, recent, offline }
+    local tenure, recent = rankRule(rank)
+    local saved = profile.rules[rank]
+    local offlineOverride = type(saved) == "table" and integer(saved.offline, 0, 365)
+    local values = { tostring(tenure), tostring(recent), offlineOverride and tostring(offlineOverride) or "" }
     for index, field in ipairs(panel.ruleFields) do
         field:Show()
-        if not field:HasFocus() then field:SetText(tostring(values[index])) end
+        if not field:HasFocus() then field:SetText(values[index]) end
     end
 end
 
@@ -701,8 +715,16 @@ local function render()
     panel.protection:SetEnabled(selected ~= nil and selected.isSelf == false and not pendingAction)
     panel.protection:SetText(selected and selected.protected and L("Снять защиту") or L("Защитить"))
     panel.selected:SetText(selected and ((selected.name or L("Имя недоступно")) .. "  ·  " .. (selected.rank or "—")) or "")
-    panel.days:SetShown(filter ~= "age")
-    panel.daysLabel:SetShown(filter ~= "age")
+    local threshold = thresholds[filter]
+    panel.days:SetShown(threshold ~= nil)
+    panel.daysLabel:SetShown(threshold ~= nil)
+    panel.filterHint:SetText(filterHints[filter] and L(filterHints[filter]) or "")
+    if threshold then
+        panel.daysLabel:SetText(L(threshold.label))
+        if not panel.days:HasFocus() then
+            panel.days:SetText(tostring(profile and profile[threshold.key] or 7))
+        end
+    end
     panel.empty:SetText(roster and #rows == 0 and L("По выбранным фильтрам участников нет.") or "")
     local status = pendingAction and (L("Ждём обновления состава: ") .. pendingAction.target.name) or actionStatus
     if not status and selected then status = whyUnavailable(remove, selected, permissions) end
@@ -999,6 +1021,7 @@ local function build()
         { "new", "Новички", 77 }, { "promote", "К повышению", 128 } }) do
         local mode = choice[1]
         local control = button(frame, x, -67, choice[3], choice[2], function()
+            frame.days:ClearFocus()
             filter, offset, actionStatus = mode, 0, nil
             render()
         end)
@@ -1007,21 +1030,28 @@ local function build()
         x = x + choice[3] + 6
     end
     frame.inactiveTab, frame.promotionTab = frame.filters[3], frame.filters[5]
-    frame.days = input(frame, 502, -99, 38, 3)
+    frame.filterHint = label(frame, x + 4, -68, windowWidth - x - 20, nil, "GameFontDisableSmall")
+    frame.filterHint:SetHeight(28)
+    frame.filterHint:SetMaxLines(2)
+    frame.days = input(frame, 552, -99, 38, 3)
     frame.days:SetNumeric(true)
     frame.days:SetText("7")
-    frame.daysLabel = label(frame, 360, -102, 136, "Общий порог, дн.")
+    frame.daysLabel = label(frame, 360, -102, 186)
     frame.days:SetScript("OnTextChanged", function(self, userInput)
-        local owner, ownedProfile = guild, profile
-        if userInput and owner and ownedProfile then
+        local owner, ownedProfile, mode = guild, profile, filter
+        local threshold = thresholds[mode]
+        if userInput and owner and ownedProfile and threshold then
             local days = integer(tonumber(self:GetText()), 1, 365)
-            if days and guildContext() == owner and guild == owner and profile == ownedProfile then
-                ownedProfile.reviewDays, offset = days, 0
+            if days and guildContext() == owner and guild == owner and profile == ownedProfile and filter == mode then
+                ownedProfile[threshold.key], offset = days, 0
                 render()
             end
         end
     end)
-    frame.days:SetScript("OnEditFocusLost", function(self) self:SetText(tostring(profile and profile.reviewDays or 7)) end)
+    frame.days:SetScript("OnEditFocusLost", function(self)
+        local threshold = thresholds[filter]
+        if threshold then self:SetText(tostring(profile and profile[threshold.key] or 7)) end
+    end)
     frame.days:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.rankFilter = button(frame, 16, -99, 151, "Все ранги", function()
         rankFilter, offset = nextRank(rankFilter, true), 0
@@ -1161,8 +1191,9 @@ local function build()
         field:SetScript("OnEditFocusLost", function(self)
             local owner, ownedProfile, rank = self.editGuild, self.editProfile, self.editRank
             self.editGuild, self.editProfile, self.editRank = nil, nil, nil
-            local value = integer(tonumber(self:GetText()), 0, 365)
-            if value and ownedProfile and rank and guildContext() == owner
+            local text = self:GetText()
+            local value = integer(tonumber(text), 0, 365)
+            if (value or (spec[2] == "offline" and text == "")) and ownedProfile and rank and guildContext() == owner
                 and guild == owner and profile == ownedProfile and settingsRank == rank then
                 local rule = ownedProfile.rules[rank]
                 if type(rule) ~= "table" then rule = {} ownedProfile.rules[rank] = rule end
@@ -1174,7 +1205,7 @@ local function build()
         frame.ruleFields[index] = field
     end
     label(rules, 654, -7, 65, "дн.")
-    label(rules, 16, -33, 716, "0 отключает порог · ~ дата из журнала · ↑ повысить · ↓ понизить · × исключить", "GameFontDisableSmall")
+    label(rules, 16, -33, 716, "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
     frame:SetScript("OnHide", function()
         hideNote()
         if activityWindow then activityWindow:Hide() end
@@ -1200,7 +1231,6 @@ function addon.OpenGuildManagement()
     if addon.HideWelcome then addon.HideWelcome() end
     if addon.HideRecruitment then addon.HideRecruitment() end
     panel:Show()
-    if profile then panel.days:SetText(tostring(profile.reviewDays)) end
     refresh()
     requestRoster()
     requestJournal()

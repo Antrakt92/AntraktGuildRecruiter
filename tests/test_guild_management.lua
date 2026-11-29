@@ -243,8 +243,21 @@ click(panel.filters[2])
 assert(rowFor(panel, newcomer.name).age.text:find("7 дн. · ", 1, true))
 assert(rowFor(panel, member.name).age.text == "Не менее 7 дн.")
 assert(panel.empty.text == "")
+click(panel.filters[4])
+assert(not rowFor(panel, newcomer.name), "an exact seven-day tenure reaches the newcomer limit")
 panel.days:SetText("8")
 panel.days.scripts.OnTextChanged(panel.days, true)
+assert(rowFor(panel, newcomer.name), "raising the newcomer limit includes a seven-day member")
+assert(not rowFor(panel, member.name), "first observation does not establish a recent join")
+click(panel.filters[3])
+assert(panel.days:GetText() == "7", "the inactive threshold is independent")
+panel.days:SetText("9")
+panel.days.scripts.OnTextChanged(panel.days, true)
+click(panel.filters[4])
+assert(panel.days:GetText() == "8", "inactivity cannot change the newcomer threshold")
+click(panel.filters[5])
+assert(not panel.days:IsShown() and not panel.daysLabel:IsShown())
+click(panel.filters[2])
 assert(rowFor(panel, newcomer.name), "tenure sorting must include members under the threshold")
 assert(not panel.days:IsShown() and not panel.daysLabel:IsShown())
 panel.search:SetText("Нет такого игрока")
@@ -257,7 +270,8 @@ for _, row in ipairs(panel.rows) do
         assert(not control:IsVisible(), "the secure visibility driver must not reveal controls in empty rows")
     end
 end
-assert(GuildWelcomeForeverDB.guildManagement["100"].reviewDays == 8)
+assert(GuildWelcomeForeverDB.guildManagement["100"].newcomerDays == 8)
+assert(GuildWelcomeForeverDB.guildManagement["100"].inactiveDays == 9)
 
 panel.search:SetText("")
 panel.search.scripts.OnTextChanged()
@@ -274,7 +288,8 @@ assert(GuildWelcomeForeverDB.guildManagement["100"].members[member.guid])
 locked = false
 clubId = 200
 emit("PLAYER_GUILD_UPDATE")
-assert(GuildWelcomeForeverDB.guildManagement["200"].reviewDays == 7)
+assert(GuildWelcomeForeverDB.guildManagement["200"].inactiveDays == 7)
+assert(GuildWelcomeForeverDB.guildManagement["200"].newcomerDays == 7)
 assert(rowFor(panel, member.name).age.text == "В учёте менее часа")
 emit("CLUB_MEMBER_REMOVED", "200", 2)
 assert(not rowFor(panel, member.name), "a stale roster result must not resurrect a removed member")
@@ -362,6 +377,11 @@ click(assert(rowFor(panel, member.name)))
 assert(panel.ruleRank.text == "Участник")
 setRule(1, 7)
 setRule(2, 3)
+setRule(3, 12)
+assert(panel.ruleFields[3]:GetText() == "12")
+setRule(3, "")
+assert(panel.ruleFields[3]:GetText() == "")
+assert(GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].offline == nil)
 setRule(3, 0)
 click(panel.filters[3])
 assert(not rowFor(panel, member.name) and rowFor(panel, newcomer.name), "rank-specific offline threshold of zero disables only that rank")
@@ -753,6 +773,7 @@ assert(newcomerRecord.seen == firstSeen, "a clock correction cannot backdate fir
 assert(rowFor(panel, newcomer.name).age.text == "В учёте менее часа")
 now = firstSeen + 86400 - 300
 emit("GUILD_ROSTER_UPDATE")
+click(panel.filters[4])
 panel.days:SetText("1")
 panel.days.scripts.OnTextChanged(panel.days, true)
 click(panel.filters[2])
@@ -1063,7 +1084,11 @@ assert(not rowFor(panel, member.name) and not rejoinedMembers[member.guid],
     "a removal during the guild lookup supersedes the earlier add")
 
 clubId = 9988
+GuildWelcomeForeverDB.guildManagement["9988"] = { reviewDays = 6, newcomerDays = 4 }
 emit("PLAYER_GUILD_UPDATE")
+click(panel.filters[3])
+assert(panel.days:GetText() == "6", "the earlier common value seeds inactivity")
+assert(GuildWelcomeForeverDB.guildManagement["9988"].newcomerDays == 4, "migration preserves independent values")
 local readDays = panel.days.GetText
 panel.days.GetText = function(field)
     field.GetText = readDays
@@ -1074,12 +1099,13 @@ panel.days.GetText = function(field)
 end
 panel.days:SetText("122")
 panel.days.scripts.OnTextChanged(panel.days, true)
-assert(GuildWelcomeForeverDB.guildManagement["9988"].reviewDays == 7)
-assert(GuildWelcomeForeverDB.guildManagement["9989"].reviewDays == 7,
+assert(GuildWelcomeForeverDB.guildManagement["9988"].inactiveDays == 6)
+assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 7,
     "the old field value cannot write to a newly active guild profile")
 panel.days:SetText("12")
 panel.days.scripts.OnTextChanged(panel.days, true)
-assert(GuildWelcomeForeverDB.guildManagement["9989"].reviewDays == 12)
+assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 12)
+assert(GuildWelcomeForeverDB.guildManagement["9989"].newcomerDays == 7)
 
 clubId, members = 9908, { self, member, newcomer }
 member.guildRank, member.guildRankOrder = "Участник", 3
