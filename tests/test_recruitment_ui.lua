@@ -2765,4 +2765,45 @@ do
     equal(panel.pages.text, "2 / 3")
     equal(first.entry.name, "Wheel Reply 07")
 end
+do
+    local profile = { recruitmentActive = true, announcementTemplate = string.rep("a", 245) .. "{guild}" }
+    byClub["731"] = profile
+    guild, clubID, activeEdit, publicChannel = "Long Guild Name For Announcements", 731, nil, 7
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local sent = #announcements
+    worldClick()
+    equal(#announcements, sent)
+    equal(profile.lastAnnouncementAt, nil)
+    assert(panel.generalNotice.text:find("255", 1, true))
+    guild = "Short"
+    emit("PLAYER_GUILD_UPDATE")
+    advance(1)
+    worldClick()
+    equal(#announcements, sent + 1)
+    equal(announcements[#announcements].message, string.rep("a", 245) .. "Short")
+end
+do
+    byClub["732"] = { announcementEnabled = false }
+    guild, clubID, activeEdit = "Who Snapshot Guild", 732, nil
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.candidates)
+    click(panel.search)
+    local snapshotAt = clock
+    advance(301)
+    searchCallback({ { name = "Stale Candidate", guild = "", level = 15 } }, nil, 1, snapshotAt)
+    equal(panel.rows[1].entry, nil)
+    equal(panel.primary.enabled, false)
+
+    click(panel.search)
+    searchCallback({ { name = "Fresh Candidate", guild = "", level = 15 } }, nil, 1, clock - 2)
+    equal(panel.rows[1].entry.name, "Fresh Candidate")
+    equal(panel.primary.enabled, true)
+
+    click(panel.search)
+    guild = "Renamed Who Snapshot Guild"
+    emit("PLAYER_GUILD_UPDATE")
+    searchCallback({ { name = "Rename Candidate", guild = "", level = 15 } }, nil, 1, clock)
+    equal(panel.rows[1].entry.name, "Rename Candidate")
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

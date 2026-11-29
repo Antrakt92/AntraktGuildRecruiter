@@ -216,6 +216,9 @@ local function syncGuild()
         return nil
     end
     if guildKey == state.guildKey and state.model then
+        if guild ~= state.guild and state.announcementInvalid then
+            state.announcementInvalid, state.announcementNotice = nil, nil
+        end
         state.guild = guild
         return guild
     end
@@ -711,7 +714,7 @@ local function search(automated)
     automated = automated == true
     local session = state.session
     if automated ~= session.running then return end
-    local filter, guild, low, high, localZone, suffix, zone = searchCriteria(automated)
+    local filter, _, low, high, localZone, suffix, zone = searchCriteria(automated)
     if state.session ~= session or automated ~= session.running or state.search then return end
     if not filter then
         if automated then searchFailure(state.status or L("Фильтр /who недоступен."), true) end
@@ -726,11 +729,11 @@ local function search(automated)
     local model, guildKey = state.model, state.guildKey
     local ticket = { automatic = automated, owner = state.session, zone = zone }
     state.search = ticket
-    local started, err = WhoSearch:Search(range.query, function(rows, failure, total)
+    local started, err = WhoSearch:Search(range.query, function(rows, failure, total, observedAt)
         local current = syncGuild()
         if state.search ~= ticket then return end
         if ticket.cancelled or state.session ~= ticket.owner then state.search = nil refresh() return end
-        if current ~= guild then
+        if not current then
             state.search = nil
             if automated then searchFailure(L("Гильдия временно недоступна."), true)
             else display(L("Не удалось проверить гильдию. Запусти поиск ещё раз.")) end
@@ -749,7 +752,14 @@ local function search(automated)
             return
         end
         if rows then
-            local candidates, note = scan:Accept(range, rows, total, elapsed)
+            if isSecret(observedAt) or (observedAt ~= nil and (type(observedAt) ~= "number"
+                or not (observedAt >= 0 and observedAt <= elapsed and elapsed - observedAt < candidateLifetime))) then
+                state.search = nil
+                searchFailure(L("Список кандидатов устарел. Обнови поиск /who."), automated)
+                refresh()
+                return
+            end
+            local candidates, note = scan:Accept(range, rows, total, observedAt or elapsed)
             if state.search ~= ticket then return end
             state.search = nil
             if ticket.cancelled or state.session ~= ticket.owner then refresh() return end

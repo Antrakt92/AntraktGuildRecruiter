@@ -225,7 +225,7 @@ local function closeMismatchedPanel(request)
     status = describeMismatch(request, false)
 end
 
-local function finish(request, rows, reason, total, closePanel)
+local function finish(request, rows, reason, total, closePanel, observedAt)
     if pending ~= request then return end
     pending = nil
     if rows then
@@ -236,7 +236,7 @@ local function finish(request, rows, reason, total, closePanel)
     end
     releaseRoute(request)
     if closePanel then hideBackgroundPanel(request) end
-    request.callback(rows, localized(reason), total)
+    request.callback(rows, localized(reason), total, observedAt)
 end
 
 local function abort(request, reason)
@@ -442,7 +442,7 @@ events:SetScript("OnEvent", function(_, event, blockedAddon, operation)
         C_Timer.After(0, function()
             local result = request.queuedResult
             if not isNative then
-                finish(request, result.rows, result.reason, result.total, true)
+                finish(request, result.rows, result.reason, result.total, true, result.at)
             elseif nativeRequest == request then
                 nativeRequest = nil
                 if result.rows then

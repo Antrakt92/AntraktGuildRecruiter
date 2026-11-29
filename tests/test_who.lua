@@ -1042,4 +1042,18 @@ end
 assert(search:OpenNative(newZone, "New Zone"), "a blocked direct query must leave the stock fallback available")
 assert(edit:GetText() == newZone and route)
 LFGVanilla_ShowFrame = previousShow
+
+HideUIPanel(LFGParentFrame)
+advance(12)
+local received, observed = clock, nil
+assert(search:Search("20-30", function(rows, reason, total, observedAt)
+    assert(rows and not reason and total == 1)
+    observed = observedAt
+end))
+emit("WHO_LIST_UPDATE")
+clock = received + 301
+dispatchFrame()
+assert(observed == received, "the direct callback must keep the snapshot time across a delayed frame")
+dispatchFrame()
+assert(not route)
 print("WhoSearch: all integration assertions passed")
