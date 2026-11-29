@@ -499,9 +499,9 @@ local function refresh()
     local publicSample, publicError = state.model:RenderAnnouncement(state.guild, publicText)
     panel.announcementPreview:SetText(publicSample or publicError or "")
     panel.announcementPreview:SetTextColor(publicSample and 0.92 or 1, publicSample and 0.87 or 0.37, publicSample and 0.73 or 0.37)
-    panel.saveAnnouncement:SetEnabled(not state.session.running and publicSample ~= nil
-        and publicText ~= state.model:GetAnnouncementTemplate())
-    panel.resetAnnouncement:SetEnabled(not state.session.running and publicText ~= state.model:GetDefaultAnnouncement())
+    local publicSaved, publicDefault = state.model:GetAnnouncementTemplate(), state.model:GetDefaultAnnouncement()
+    panel.saveAnnouncement:SetEnabled(publicSample ~= nil and publicText ~= publicSaved)
+    panel.resetAnnouncement:SetEnabled(publicText ~= publicDefault or publicSaved ~= publicDefault)
     panel.generalNotice:SetText(state.announcementNotice or "")
     if isCandidate then
         panel.preview:SetText(selected and (preview or err or "") or "")
@@ -1284,10 +1284,12 @@ paintSession = function()
     if panel.editorsLocked ~= session.running then
         panel.editorsLocked = session.running
         for _, editor in ipairs(panel.settingsEditors) do
-            editor:EnableMouse(not session.running)
-            if session.running then editor:ClearFocus() end
-            local shade = session.running and 0.64 or 1
-            editor:SetTextColor(shade, shade, shade)
+            if editor ~= panel.announcementTemplate then
+                editor:EnableMouse(not session.running)
+                if session.running then editor:ClearFocus() end
+                local shade = session.running and 0.64 or 1
+                editor:SetTextColor(shade, shade, shade)
+            end
         end
         panel.zone:SetEnabled(not session.running)
         panel.autoInvite:SetEnabled(forever or not session.running)
@@ -2069,13 +2071,13 @@ local function build()
     divider(general, -203)
     label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -218)
     panel.announcementTemplate = input(general, 379, 22, -249, 255)
+    panel.announcementTemplate:EnableMouse(true)
     panel.announcementTemplate:SetScript("OnTextChanged", refresh)
     local function saveAnnouncement(_, useDefault)
         local editor, model, guildKey = panel.announcementTemplate, state.model, state.guildKey
-        if state.session.running then editor:ClearFocus() return end
         local locale = Locale.Resolve()
         local text = useDefault == true and model:GetDefaultAnnouncement() or editor:GetText()
-        if not ownsSettings(model, guildKey) or state.session.running or Locale.Resolve() ~= locale then return end
+        if not ownsSettings(model, guildKey) or Locale.Resolve() ~= locale then return end
         local message, err = model:RenderAnnouncement(state.guild, text)
         if message then
             model:SetAnnouncementTemplate(text)

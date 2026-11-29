@@ -66,6 +66,7 @@ function methods:UnregisterEvent(event) self.events[event] = nil end
 function methods:HasFocus() return self.focused == true end
 function methods:ClearFocus() self.focused = false end
 function methods:SetFocus() self.focused = true end
+function methods:EnableMouse(enabled) self.mouseEnabled = enabled end
 function methods:HighlightText() self.highlighted = true end
 function methods:EnableKeyboard(enabled) self.keyboard = enabled end
 function methods:SetPropagateKeyboardInput(enabled) self.propagate = enabled end
@@ -2601,6 +2602,21 @@ do
     local postedAt = clock
     emit("CHAT_MSG_CHANNEL", announcements[sent + 1].message, "Player Name", "", "", "", "", 1, 7, "", 0, 1, UnitGUID("player"))
     assert(addon.Localization.Set("frFR"))
+    equal(panel.announcementTemplate.mouseEnabled, true)
+    panel.announcementTemplate:SetText("Rejoignez la guilde {guild} !")
+    equal(panel.saveAnnouncement.enabled, true)
+    click(panel.saveAnnouncement)
+    equal(profile.announcementTemplates.frFR, "Rejoignez la guilde {guild} !")
+    equal(panel.saveAnnouncement.enabled, false)
+    equal(#announcements, sent + 1)
+    equal(profile.lastAnnouncementAt, postedAt)
+    equal(profile.recruitmentActive, true)
+    equal(panel.resetAnnouncement.enabled, true)
+    click(panel.resetAnnouncement)
+    equal(profile.announcementTemplates.frFR, nil)
+    panel.announcementTemplate:SetText("Bienvenue chez {guild} !")
+    panel.announcementTemplate.scripts.OnEnterPressed(panel.announcementTemplate)
+    equal(profile.announcementTemplates.frFR, "Bienvenue chez {guild} !")
     advance(postedAt + 899 - clock)
     searchCallback = nil
     worldClick()
@@ -2609,7 +2625,7 @@ do
     advance(1)
     worldClick()
     equal(#announcements, sent + 2)
-    assert(announcements[sent + 2].message:find("La guilde Demo Guild recrute", 1, true))
+    equal(announcements[sent + 2].message, "Bienvenue chez Demo Guild !")
     panel.announcementEnabled:SetChecked(false)
     click(panel.announcementEnabled)
     equal(profile.announcementEnabled, false)

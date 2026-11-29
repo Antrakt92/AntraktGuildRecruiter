@@ -6,7 +6,7 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 [Report a problem](https://github.com/Antrakt92/AntraktGuildRecruiter/issues) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
-In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and preview or edit the message when recruitment is stopped. Default messages follow the selected interface language, and you can save different text for each language using `{guild}` for the guild name. **Reset to default** restores the current language’s message.
+In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Default messages follow the selected interface language, and you can save different text for each language using `{guild}` for the guild name. **Reset to default** restores the current language’s message.
 
 ## Руководство на русском
 
@@ -32,7 +32,7 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 Активные записи хранят отклики за последние 30 дней. Даты прежних контактов сохраняются для режима «Никогда».
 
-В **Общем чате** можно выключить публикации или выбрать интервал **15, 30, 60 или 120 минут**. Стандартный текст следует выбранному языку интерфейса. Останови рекрутинг, чтобы отредактировать и сохранить свой текст для текущего языка. `{guild}` подставляет название гильдии, а кнопка **По умолчанию** восстанавливает стандартный текст текущего языка.
+В **Общем чате** можно выключить публикации или выбрать интервал **15, 30, 60 или 120 минут**. Текст можно изменить и сохранить прямо во время рекрутинга. Сохранённый текст уйдёт при следующей публикации. Стандартный текст следует выбранному языку интерфейса. `{guild}` подставляет название гильдии, а кнопка **По умолчанию** восстанавливает стандартный текст текущего языка.
 
 Первое объявление отправляется по «Старту», если канал «Общий» доступен. Следующее становится доступно через выбранный интервал после попытки отправки и уходит при игровом нажатии или клике. Перезапуск сохраняет интервал и время последней попытки.
 
