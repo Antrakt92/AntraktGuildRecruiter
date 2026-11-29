@@ -156,9 +156,11 @@ local function currentGuild()
         cancelDraft()
         return nil
     end
-    if name ~= guild or (guildClub and club and guildClub ~= club) then
+    local renamed = name ~= guild
+    local switched = (guildClub and club and guildClub ~= club) or (not (guildClub and club) and renamed)
+    if switched or renamed then
         cancelDraft()
-        queue, recent = {}, {}
+        if switched then queue, recent = {}, {} end
     end
     guild, guildClub, guildAvailable = name, name and club or nil, name ~= nil
     return guild
@@ -225,7 +227,7 @@ end
 
 local function addNewcomer(value, pending)
     local owner = currentGuild()
-    local ownerClub = guildClub
+    local ownerClub, ownerQueue = guildClub, queue
     if not owner or (pending and (ownerClub ~= pending.club or not isPendingClubEvent(pending))) then return end
     local character = characterName(value)
     local selfName = characterName(UnitName("player"))
@@ -241,7 +243,9 @@ local function addNewcomer(value, pending)
         addon.OnGuildJoin(character)
     end
     local now = GetTime()
-    if currentGuild() ~= owner or guildClub ~= ownerClub or (pending and not isPendingClubEvent(pending)) then return end
+    local current = currentGuild()
+    if not current or guildClub ~= ownerClub or (not ownerClub and current ~= owner)
+        or queue ~= ownerQueue or (pending and not isPendingClubEvent(pending)) then return end
     for previous, timestamp in pairs(recent) do
         if now - timestamp >= 30 then recent[previous] = nil end
     end

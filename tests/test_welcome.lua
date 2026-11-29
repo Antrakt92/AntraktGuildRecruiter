@@ -182,7 +182,7 @@ equal(panel.prepare.enabled, false)
 now = 31
 event("CHAT_MSG_SYSTEM", "Игрок Лютик Длинный вступил в гильдию.")
 equal(panel.prepare.enabled, true)
-guild = "Другая гильдия"
+guild, guildClubID = "Другая гильдия", 13
 event("PLAYER_GUILD_UPDATE")
 equal(panel.prepare.enabled, false)
 event("CHAT_MSG_SYSTEM", "Игрок Лана-Лесная вступил в гильдию.")
@@ -193,9 +193,9 @@ equal(panel.prepare.enabled, false)
 
 local callbacks = #timers
 guildClubID, memberName = nil, "Новый Рекрут"
-event("CLUB_MEMBER_ADDED", 12, 2)
+event("CLUB_MEMBER_ADDED", 13, 2)
 equal(#timers, callbacks + 1)
-guildClubID = 12
+guildClubID = 13
 timers[#timers]()
 equal(joined, "Новый Рекрут")
 equal(panel.prepare.enabled, true)
@@ -204,7 +204,7 @@ panel.skip:OnClick()
 callbacks = #timers
 local current = guild
 guild, memberName = "", "Рекрут После Загрузки"
-event("CLUB_MEMBER_ADDED", 12, 3)
+event("CLUB_MEMBER_ADDED", 13, 3)
 equal(#timers, callbacks + 1)
 guild = current
 timers[#timers]()
@@ -222,7 +222,7 @@ equal(panel.prepare.enabled, false)
 
 callbacks = #timers
 guildClubID, memberName = nil, "Игрок Другого Клуба"
-event("CLUB_MEMBER_ADDED", 12, 4)
+event("CLUB_MEMBER_ADDED", 13, 4)
 equal(#timers, callbacks + 1)
 guildClubID = 42
 timers[#timers]()
@@ -266,7 +266,7 @@ event("CHAT_MSG_SYSTEM", "Игрок Смена вступил в гильдию
 activeChat = nil
 panel.prepare:OnClick()
 assert(activeChat:GetText():find("Смена", 1, true))
-guild = "Ещё одна гильдия"
+guild, guildClubID = "Ещё одна гильдия", 43
 event("PLAYER_GUILD_UPDATE")
 equal(activeChat:GetText(), "")
 equal(panel.prepare.enabled, false)
@@ -368,7 +368,7 @@ headerError = nil
 guildMessage(activeChat:GetText(), "Player-mine")
 equal(panel.prepare.enabled, false)
 
-guild = "Guild With Draft Checks"
+guild, guildClubID = "Guild With Draft Checks", 44
 event("PLAYER_GUILD_UPDATE")
 event("CHAT_MSG_SYSTEM", "Игрок Short Greeting вступил в гильдию.")
 panel.editor:SetText("Congratulations, new member {name}!")
@@ -701,5 +701,32 @@ for retry = 1, 3 do
 end
 equal(#timers, previousTimers + 3)
 equal(panel.status.text, "Очередь пока пуста")
+
+guild, guildClubID, activeChat = "Original Guild Name", 931, nil
+memberName = "Queued Under Original Name"
+event("PLAYER_GUILD_UPDATE")
+event("CLUB_MEMBER_ADDED", 931, 408)
+panel.editor:SetText("Welcome to {guild}, {name}")
+panel.prepare:OnClick()
+local oldDraft = activeChat
+assert(oldDraft:GetText():find("Original Guild Name", 1, true))
+guild = "New Guild Name"
+event("PLAYER_GUILD_UPDATE")
+equal(panel.status.text, "В очереди: 1. Следующий: Queued Under Original Name")
+equal(panel.preview.text, "Welcome to New Guild Name, Queued Under Original Name")
+equal(oldDraft:GetText(), "")
+
+guild, guildClubID, memberName = "Guild Before Rename", 940, "Member Joining During Rename"
+event("PLAYER_GUILD_UPDATE")
+local clockRead = GetTime
+GetTime = function()
+    GetTime = clockRead
+    guild = "Guild After Rename"
+    event("PLAYER_GUILD_UPDATE")
+    return clockRead()
+end
+event("CLUB_MEMBER_ADDED", 940, 412)
+equal(panel.status.text, "В очереди: 1. Следующий: Member Joining During Rename")
+equal(panel.preview.text, "Welcome to Guild After Rename, Member Joining During Rename")
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")
