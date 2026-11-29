@@ -753,6 +753,10 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
         local announcementAge = receiptAge(now, lastAnnouncement, elapsed, confirmedClock)
         if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
             or not (explicitInviteReplies[replyKey] or prompted) then return nil end
+        if entry and entry.source ~= "announcement" then
+            -- Recover legacy whispers before a public reply replaces that evidence.
+            self:GetStatistics(now, elapsed)
+        end
         entry = storeContact(self, key, name, now, nil, elapsed)
         entry.source = "announcement"
         entry.shortAnnouncementConsent = prompted or nil

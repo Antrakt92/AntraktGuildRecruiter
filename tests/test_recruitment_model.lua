@@ -63,6 +63,17 @@ equal(statistics.scanned, 4, "repeated who rows still count as observations")
 equal(statistics.uniqueScanned, 2, "same Forever name is counted once")
 equal(statistics.guildInvites, 1, "confirmed guild invites survive reload")
 do
+    local returning = "Returning Legacy Whisper"
+    local legacy = { history = { [Model.NameKey(returning)] = { name = returning, contactedAt = now - 10 * day } } }
+    local recruited = Model.New(legacy)
+    assert(recruited:ReserveAnnouncement(now))
+    recruited:ConfirmAnnouncement(now, true)
+    assert(recruited:RecordReply(returning, "+", now + 1, true))
+    equal(recruited:GetReplies(now + 1)[1].source, "announcement", "new reply belongs to the public post")
+    equal(Model.New(legacy):GetStatistics(now + 2).recoveredWhispers, 1,
+        "a new General reply must not erase a legacy confirmed whisper from recovered statistics")
+end
+do
     local saved = { statistics = { startedAt = now, guildInvites = 1 } }
     local invites = Model.New(saved)
     local stats = invites:GetStatistics(now)
