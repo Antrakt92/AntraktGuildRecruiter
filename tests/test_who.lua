@@ -974,4 +974,19 @@ local started, windowError = search:Search(newZone, callback, true, "New Zone")
 assert(not started and windowError:find("Закрой окно", 1, true))
 advance(0)
 assert(#requests == beforeWindowDuringPreparation and panelVisible and route)
+
+HideUIPanel(LFGParentFrame)
+advance(12)
+local pausedAt = clock
+assert(search:Search("20-30", callback))
+clock = pausedAt + 13
+dispatchFrame() -- A delayed frame times out the old query and defers releasing its route.
+assert(route and search:CooldownRemaining() == 0)
+assert(search:Search("20-30", callback))
+dispatchFrame()
+assert(route, "the delayed route release must not disable the replacement query")
+data, reportedTotal = { player("Replacement after a long frame", "", 21) }, 1
+emit("WHO_LIST_UPDATE")
+advance(0)
+assert(callbackLog[#callbackLog].rows[1].name == "Replacement after a long frame" and not route)
 print("WhoSearch: all integration assertions passed")

@@ -343,7 +343,12 @@ local function resultsSupported()
 end
 
 local function routeResults(request)
-    if lastRouteValue == true then return "маршрут Who уже включён" end
+    if lastRouteValue == true then
+        -- A request can finish in a delayed frame after its cooldown has elapsed.
+        -- Keep an addon-owned route until its replacement also finishes.
+        if routeOwner then routeOwner = request end
+        return "маршрут Who уже включён"
+    end
     if lastRouteValue == nil and (isVisible(LFGWhoListFrame) or isVisible(WhoFrame)) then return "штатное окно Who" end
     if canObserveRoute and setRoute(true) then
         routeOwner = request

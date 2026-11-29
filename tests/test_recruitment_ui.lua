@@ -2494,4 +2494,23 @@ do
     worldClick()
     equal(#announcements, sent + 2)
 end
+do
+    local old = { announcementEnabled = false, minimum = 10, maximum = 20, localZone = true }
+    local new = { announcementEnabled = false, minimum = 30, maximum = 40, localZone = false }
+    byClub["720"], byClub["721"] = old, new
+    guild, clubID, guildMembership = "Same named guild", 720, true
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local getZone = GetRealZoneText
+    GetRealZoneText = function()
+        GetRealZoneText = getZone
+        clubID = 721
+        emit("PLAYER_GUILD_UPDATE")
+        return getZone()
+    end
+    searchCallback, searchFilter = nil, nil
+    click(panel.search)
+    assert(not searchCallback and not searchFilter)
+    assert(new.minimum == 30 and new.maximum == 40 and new.localZone == false)
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

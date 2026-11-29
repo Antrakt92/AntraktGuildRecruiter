@@ -638,21 +638,21 @@ end
 local function searchCriteria(automated)
     local guild = syncGuild()
     if not guild then display(L("Для рекрутинга нужно состоять в гильдии.")) refresh() return end
-    local options = automated and state.session.options
+    local model, session, guildKey = state.model, state.session, state.guildKey
+    local options = automated and session.options
     local low, high, localZone
     if options then low, high, localZone = options.minimum, options.maximum, options.localZone
     else low, high, localZone = manualScope() end
+    local suffix, zone = "", nil
+    if localZone then suffix, zone = zoneSuffix() end
+    if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
     if not low then
         display(L("Укажи диапазон уровней от 1 до 60."))
         return
     end
-    local suffix, zone = "", nil
-    if localZone then
-        suffix, zone = zoneSuffix()
-        if not suffix then
-            display(L("Текущая зона недоступна. Попробуй поиск по всему миру."))
-            return
-        end
+    if not suffix then
+        display(L("Текущая зона недоступна. Попробуй поиск по всему миру."))
+        return
     end
     return levelFilter(low, high, suffix), guild, low, high, localZone, suffix, zone
 end
@@ -697,8 +697,10 @@ end
 local function search(automated)
     if state.search then return end
     automated = automated == true
-    if not automated and state.session.running then return end
+    local session = state.session
+    if automated ~= session.running then return end
     local filter, guild, low, high, localZone, suffix, zone = searchCriteria(automated)
+    if state.session ~= session or automated ~= session.running or state.search then return end
     if not filter then
         if automated then searchFailure(state.status or L("Фильтр /who недоступен."), true) end
         return
