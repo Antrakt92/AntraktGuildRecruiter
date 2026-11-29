@@ -6,6 +6,7 @@ Model.__index = Model
 addon.RecruitmentModel = Model
 
 Model.DefaultTemplate = "Привет, {first}! Набираем в {guild}. Мечи большие, намерения сомнительные. Качаемся вместе. Хочешь к нам? Ответь ginv."
+local compactDefaultTemplate = "Привет, {first}! Набираем в {guild}. Для приглашения ответь ginv."
 local legacyAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши мне в личку!"
 Model.DefaultAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши «+» в личку!"
 local announcementPrompts = {
@@ -212,8 +213,11 @@ function Model:SetTemplate(value)
     return true
 end
 
-local function renderTokens(template, tokens)
+local function renderTokens(template, tokens, compactTemplate)
     local rendered = trim((template:gsub("{(%a+)}", tokens)))
+    if #rendered > MESSAGE_LIMIT and compactTemplate then
+        rendered = trim((compactTemplate:gsub("{(%a+)}", tokens)))
+    end
     local reason = messageProblem(rendered)
     if reason then return nil, reason end
     if #rendered > MESSAGE_LIMIT then return nil, L("Готовое сообщение длиннее 255 байт.") end
@@ -227,7 +231,8 @@ function Model:Render(value, guildName, overrideTemplate)
     if not template then return nil, reason end
     local guild = cleanString(guildName)
     if not guild or trim(guild) == "" then guild = "нашу гильдию" end
-    return renderTokens(template, { name = character, first = character:match("^%S+"), guild = guild })
+    return renderTokens(template, { name = character, first = character:match("^%S+"), guild = guild },
+        template == Model.DefaultTemplate and compactDefaultTemplate or nil)
 end
 
 local function checkedAnnouncementTemplate(value)

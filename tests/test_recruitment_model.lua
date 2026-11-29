@@ -141,6 +141,16 @@ do
     assert(profile:ReserveAnnouncement(now, 1000))
     GuildWelcomeForeverDB = oldDB
 end
+do
+    local receiver, longGuild = string.rep("名", 12), string.rep("界", 24)
+    local stockWhisper = Model.New({})
+    local rendered = assert(stockWhisper:Render(receiver, longGuild))
+    assert(#rendered <= 255 and rendered:find(receiver, 1, true) and rendered:find(longGuild, 1, true)
+        and rendered:find("ginv", 1, true), "stock whisper keeps player, guild and invite keyword within the byte limit")
+    assert(stockWhisper:Render("Alden", "Atlas"):find("Мечи большие", 1, true), "stock wording stays for ordinary names")
+    equal(stockWhisper:Render(receiver, longGuild, Model.DefaultTemplate .. " До встречи!"), nil,
+        "a custom overflow still gives the author a validation error")
+end
 equal(public:RenderAnnouncement("  ", "{guild}"), "Название гильдии", "blank guild has a visible placeholder")
 equal(public:RenderAnnouncement("Моя Гильдия", "/join Общий"), nil, "public command refused")
 equal(public:RenderAnnouncement("Моя Гильдия", string.rep("ф", 123) .. "{guild}"), nil, "public byte limit after substitution")
