@@ -38,6 +38,7 @@ function methods:SetFont(path, size)
 end
 function methods:SetTexture(path) self.texture = path end
 function methods:SetEnabled(enabled) self.enabled = enabled end
+function methods:IsEnabled() return self.enabled ~= false end
 function methods:GetName() return self.name end
 function methods:SetText(text)
     self.text = text
@@ -67,6 +68,7 @@ function methods:HasFocus() return self.focused == true end
 function methods:ClearFocus() self.focused = false end
 function methods:SetFocus() self.focused = true end
 function methods:EnableMouse(enabled) self.mouseEnabled = enabled end
+function methods:EnableMouseWheel(enabled) self.mouseWheelEnabled = enabled end
 function methods:HighlightText() self.highlighted = true end
 function methods:EnableKeyboard(enabled) self.keyboard = enabled end
 function methods:SetPropagateKeyboardInput(enabled) self.propagate = enabled end
@@ -2701,5 +2703,40 @@ do
     equal(clubID, 729)
     assert(not activeEdit or activeEdit.text == "")
     assert(not (panel.status.text or ""):find(name, 1, true), "a new guild cannot suggest an old invite")
+end
+do
+    local history, candidates = {}, {}
+    for index = 1, 13 do
+        local name = ("Wheel Reply %02d"):format(index)
+        local profile = namedProfile(name, 5)
+        for key, entry in pairs(profile.history) do history[key] = entry end
+        candidates[index] = { name = ("Wheel Candidate %02d"):format(index), guild = "", level = 15 }
+    end
+    byClub["730"] = { announcementEnabled = false, history = history }
+    guild, clubID, activeEdit = "Wheel Guild", 730, nil
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.candidates)
+    click(panel.search)
+    searchCallback(candidates, nil, #candidates)
+    local function wheel(frame, delta)
+        assert(frame.mouseWheelEnabled and frame.scripts.OnMouseWheel)
+        frame.scripts.OnMouseWheel(frame, delta)
+    end
+    local first = panel.rows[1]
+    wheel(first, 1)
+    equal(panel.pages.text, "1 / 3")
+    wheel(first, -1)
+    equal(first.entry.name, "Wheel Candidate 07")
+    click(panel.next)
+    equal(first.entry.name, "Wheel Candidate 13")
+    wheel(first, -1)
+    equal(panel.pages.text, "3 / 3")
+    wheel(first, 1)
+    equal(panel.pages.text, "2 / 3")
+    click(panel.replies)
+    equal(panel.pages.text, "1 / 3")
+    wheel(panel.detailsView, -1)
+    equal(panel.pages.text, "2 / 3")
+    equal(first.entry.name, "Wheel Reply 07")
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

@@ -2114,15 +2114,20 @@ local function build()
     panel.replies = button(details, "Ответы", 90, 113, -101, function() setTab("replies") end)
     panel.nativeWho = button(details, "Открыть Who", 93, 209, -101, openNativeWho)
     panel.import = button(details, "Импорт Who", 94, 308, -101, importWho)
-    panel.previous = button(details, "‹", 28, 18, -132, function()
-        state.page, state.selection = state.page - 1, nil
+    local function changePage(step)
+        local arrow = step < 0 and panel.previous or panel.next
+        if not arrow:IsEnabled() then return end
+        state.page, state.selection = state.page + step, nil
         refresh()
-    end)
+    end
+    local function scrollDetails(_, delta)
+        if delta ~= 0 then changePage(delta < 0 and 1 or -1) end
+    end
+    details:EnableMouseWheel(true)
+    details:SetScript("OnMouseWheel", scrollDetails)
+    panel.previous = button(details, "‹", 28, 18, -132, function() changePage(-1) end)
     panel.pages = label(details, "", 13, "TOPLEFT", 55, -140)
-    panel.next = button(details, "›", 28, 86, -132, function()
-        state.page, state.selection = state.page + 1, nil
-        refresh()
-    end)
+    panel.next = button(details, "›", 28, 86, -132, function() changePage(1) end)
     panel.empty = label(details, "", 14, "TOPLEFT", 18, -170)
     panel.empty:SetWidth(384)
     panel.rows = {}
@@ -2140,6 +2145,8 @@ local function build()
         row.detail:SetWidth(175)
         row.detail:SetMaxLines(1)
         row.detail:SetJustifyH("RIGHT")
+        row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", scrollDetails)
         row:SetScript("OnClick", function(self)
             if self.entry then state.selection = self.entry.name refresh() end
         end)
