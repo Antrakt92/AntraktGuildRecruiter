@@ -1,9 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
-## Unreleased
+## 1.1.0 — 2026-11-29
 
-- General chat announcements follow the interface language. Save separate custom templates for each language or reset to the translated default.
-- Enable or disable General announcements and choose a 15-, 30-, 60-, or 120-minute interval.
+- General chat announcements follow the interface language. Save a separate message for each language, restore the translated default, or turn announcements off. Choose a 15-, 30-, 60-, or 120-minute interval.
+- Changing zones while the General channel is updating no longer sends the announcement to the old channel or starts its cooldown.
+- Fixed `/who` losing results or replacing the search filter when requests overlap. Searches now keep the correct guild's settings during a guild change.
+- Edited recruitment whispers count toward contact history when the client confirms them. Long names use shorter default wording when needed, and replies to General announcements preserve historical whisper totals.
+- Preparing, cancelling, or moving between guilds preserves unrelated chat drafts. Renaming a guild keeps its welcome queue, and roster actions require confirmed permissions.
+- The guild journal scales to its own height so it stays full size when there is enough room.
 
 ## 1.0.0 — 2026-11-29
 
