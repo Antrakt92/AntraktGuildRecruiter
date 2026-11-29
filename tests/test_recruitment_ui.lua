@@ -262,6 +262,14 @@ ChatFrameUtil = {
     end,
 }
 
+local preSendChat, preSendOwner
+EventRegistry = {
+    RegisterCallback = function(_, event, callback, owner)
+        assert(event == "ChatFrame.OnEditBoxPreSendText")
+        preSendChat, preSendOwner = callback, owner
+    end,
+}
+
 hooksecurefunc = function(object, key, callback)
     local original = object[key]
     object[key] = function(...)
@@ -1758,6 +1766,30 @@ zone = "Следующая Локация"
 emit("ZONE_CHANGED_NEW_AREA")
 equal(activeEdit.text, sharedWhisper)
 activeEdit = nil
+do
+    local name = "Кандидат С Изменённым Сообщением"
+    local key = addon.RecruitmentModel.NameKey(name)
+    local message = "Изменённое приглашение в гильдию"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    click(panel.primary)
+    local draft = assert(activeEdit)
+    equal(draft.target, name)
+    draft:SetText(message .. " {star}")
+    advance(301) -- The draft is still active when its original echo window has elapsed.
+    ChatFrameUtil.SubstituteChatMessageBeforeSend = function(text)
+        return (text:gsub("{star}", "{rt1}"))
+    end
+    if preSendChat then preSendChat(preSendOwner, draft) end
+    ChatFrameUtil.SubstituteChatMessageBeforeSend = nil
+    ChatFrameUtil.DeactivateChat(draft)
+    emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, name)
+    emit("CHAT_MSG_WHISPER_INFORM", message .. " {star}", name)
+    emit("CHAT_MSG_WHISPER_INFORM", message .. " {rt1}", "Другой Игрок")
+    assert(not saved[guild].history[key])
+    emit("CHAT_MSG_WHISPER_INFORM", message .. " {rt1}", name)
+    assert(saved[guild].history[key])
+end
 do
     local name = "Кандидат С Повторно Открытым Чатом"
     click(panel.search)

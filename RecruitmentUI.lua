@@ -396,6 +396,46 @@ local function rememberDraft(name, key, message, timestamp, session)
     return draft
 end
 
+local manualPreSend
+if EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
+    manualPreSend = pcall(EventRegistry.RegisterCallback, EventRegistry, "ChatFrame.OnEditBoxPreSendText", function(_, edit)
+        local record = state.manualEdit
+        if not record or not record.pending or record.detached or isSecret(edit) or record.edit ~= edit then return end
+        local getActive = activeChatReader()
+        if not getActive then return end
+        local ok, message = pcall(function()
+            if not ownsManualEdit(record, getActive) then return end
+            local text = cleanString(edit:GetText())
+            if not text or not text:find("%S") then return end
+            local substitute = ChatFrameUtil and ChatFrameUtil.SubstituteChatMessageBeforeSend
+            if substitute then return cleanString(substitute(text)) end
+            return text
+        end)
+        if state.manualEdit ~= record then return end
+        record.detached = true
+        local timestamp = runtimeClock()
+        local pending = record.pending
+        local current = pendingFor(record.target, nil, timestamp)
+        if current and current ~= pending then
+            forgetManualDraft(record)
+            return
+        end
+        local retired = retiredChatTexts("w" .. record.target, timestamp)
+        if not ok or not message or not ownsGuild(record.guildKey)
+            or (record.zone and currentZone() ~= record.zone) or (retired and retired[message]) then
+            forgetManualDraft(record)
+            return
+        end
+        -- The client can close or reuse this edit box before the outgoing echo.
+        for _, draft in ipairs(state.pendingDrafts) do
+            if draft == pending then
+                pending.message, pending.expires = message, timestamp + chatEchoLifetime
+                break
+            end
+        end
+    end, state)
+end
+
 local function isAvailable(candidate)
     local timestamp = runtimeClock()
     local key = Model.NameKey(candidate.name)
@@ -851,7 +891,9 @@ local function prepare()
         display(L("Игровой чат не подтвердил адресата."))
         return
     end
-    local record = { edit = edit, kind = "WHISPER", text = message, target = expectedKey, zone = scope.zone }
+    local record = {
+        edit = edit, kind = "WHISPER", text = message, target = expectedKey, guildKey = guildKey, zone = scope.zone,
+    }
     if not stageManualEdit(record, active) then
         display(L("Игровой чат не подтвердил адресата или текст."))
         return
@@ -862,7 +904,8 @@ local function prepare()
         return
     end
     record.pending = rememberDraft(name, expectedKey, message, runtimeClock())
-    display(L("Проверь адресата и нажми Enter. Чтобы отклик попал в очередь, отправь подготовленный текст."))
+    display(manualPreSend and L("Проверь адресата и нажми Enter.")
+        or L("Проверь адресата и нажми Enter. Чтобы отклик попал в очередь, отправь подготовленный текст."))
 end
 
 local function finish()

@@ -62,4 +62,23 @@ assert(Locale.Set("zhCN"))
 equal(control.text, "Candidates")
 equal(control.path, "Fonts/ARIALN.TTF")
 
+available["Fonts\\2002.TTF"] = true
+available["Fonts\\ARKai_T.ttf"] = true
+CreateFont = function() return font(true) end
+assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+Locale = addon.Localization
+assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
+local shortHint = "Проверь адресата и нажми Enter."
+local fallbackHint = shortHint .. " Чтобы отклик попал в очередь, отправь подготовленный текст."
+for _, key in ipairs(Locale.Options) do
+    if key ~= "auto" then
+        assert(Locale.Set(key))
+        local short, fallback = Locale.Text(shortHint), Locale.Text(fallbackHint)
+        assert(#fallback > #short and fallback:sub(1, #short) == short, key .. " must explain the legacy fallback")
+        if key ~= "enUS" and key ~= "ruRU" then
+            assert(short ~= "Check the recipient and press Enter." and short ~= shortHint, key .. " must localize the short hint")
+        end
+    end
+end
+
 print("Localization: live language, catalog samples and script font fallback passed")
