@@ -99,6 +99,9 @@ IsInGuild = function() return clubId ~= nil end
 GetGuildInfo = function() return clubId and "Одинаковое имя гильдии" end
 GuildControlGetNumRanks = function() return 4 end
 GuildControlGetRankName = function(order) return ({ "Глава", "Офицер", "Участник", "Новобранец" })[order] end
+CanGuildRemove = function() return true end
+CanGuildPromote = function() return true end
+CanGuildDemote = function() return true end
 Enum = { ClubMemberPresence = { Unknown = 0, Online = 1, OnlineMobile = 2, Offline = 3, Away = 4, Busy = 5 } }
 C_GuildInfo = {
     GuildRoster = function() requests = requests + 1 end,
@@ -212,6 +215,17 @@ assert(not rowFor(panel, member.name).promote.enabled and not rowFor(panel, memb
 assert(rowFor(panel, member.name).remove.enabled, "rank assignment failure must not block removal")
 rankAllowed = true
 emit("GUILD_ROSTER_UPDATE")
+local readRemovePermission = CanGuildRemove
+local removeWithPermission = rowFor(panel, member.name).remove
+CanGuildRemove = nil
+removeWithPermission.scripts.OnMouseDown(removeWithPermission, "LeftButton")
+removeWithPermission.scripts.PreClick(removeWithPermission, "LeftButton", false)
+assert(not removeWithPermission.attributes.macrotext, "unknown remove permission cannot arm a secure guild command")
+emit("GUILD_ROSTER_UPDATE")
+assert(not rowFor(panel, member.name), "an unavailable permission cannot qualify a member for the removal review")
+CanGuildRemove = readRemovePermission
+emit("GUILD_ROSTER_UPDATE")
+assert(rowFor(panel, member.name).remove.enabled, "the supported legacy global can confirm permission again")
 offline = false
 emit("CLUB_MEMBER_PRESENCE_UPDATED", 100, 2)
 assert(not rowFor(panel, member.name))

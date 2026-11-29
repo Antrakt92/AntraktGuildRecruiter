@@ -523,13 +523,11 @@ local function whyUnavailable(action, member, permissions)
     local denied = permissions and permissions[action]
     if denied == nil then
         local permission = C_GuildInfo and C_GuildInfo[action.permission] or _G[action.permission]
-        if type(permission) == "function" then
-            local allowed = call(permission)
-            if allowed == false then
-                denied = L("У твоего ранга нет права на это действие.")
-            elseif allowed ~= true then
-                denied = L("Клиент не подтвердил право на это действие.")
-            end
+        local allowed = call(permission)
+        if allowed == false then
+            denied = L("У твоего ранга нет права на это действие.")
+        elseif allowed ~= true then
+            denied = L("Клиент не подтвердил право на это действие.")
         end
         if permissions then permissions[action] = denied or false end
     end
