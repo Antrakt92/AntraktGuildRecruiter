@@ -142,10 +142,11 @@ local function cancelManualEdit()
     if record then clearManualEdit(record, true) end
 end
 
-local function stageManualEdit(record, getActive)
+local function stageManualEdit(record, getActive, selectionIsCurrent)
+    local previous = state.manualEdit
     local ok, written = pcall(function()
-        if not Draft.Owns(record, getActive, matchesManualTarget)
-            or cleanString(record.edit:GetText()) ~= "" then return false end
+        if not Draft.CanStage(record, getActive, matchesManualTarget)
+            or not selectionIsCurrent() or state.manualEdit ~= previous then return false end
         state.deferredManualClear = nil
         state.manualEdit = record
         record.edit:SetText(record.text)
@@ -784,6 +785,14 @@ local function prepare()
     local guild, name = actionSelection()
     if not guild or not name then refresh() return end
     local guildKey = state.guildKey
+    local model, session, tab, scope = state.model, state.session, state.tab, state.candidateScope
+    local function selectionIsCurrent()
+        return state.model == model and state.session == session
+            and state.selection == name and state.tab == tab and state.candidateScope == scope
+    end
+    local function stillSelected()
+        return ownsGuild(guildKey) and selectionIsCurrent()
+    end
     local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
     local active = Draft.GetActiveReader()
     if not open or not active then display(L("Игровое поле чата недоступно.")) return end
@@ -793,27 +802,33 @@ local function prepare()
         return
     end
 
-    if state.tab == "replies" then
+    if tab == "replies" then
         if hasInvitePermission() == false then
             display(L("У твоего ранга нет права приглашать в гильдию."))
             return
         end
         local text = "/ginvite " .. name
+        if not stillSelected() then return end
         local ok, edit = pcall(open, nil, DEFAULT_CHAT_FRAME)
         local verified, kind = pcall(function()
             if not ok or isSecret(edit) or not edit then return end
             return cleanString(edit:GetChatType())
         end)
-        if not verified or not kind or not stageManualEdit({ edit = edit, kind = kind, text = text }, active) then
-            display(L("Введи команду в игровом чате: /ginvite ") .. name)
+        if not stillSelected() then return end
+        local record = { edit = edit, kind = kind, text = text }
+        if not verified or not kind or not stageManualEdit(record, active, selectionIsCurrent) then
+            if selectionIsCurrent() then display(L("Введи команду в игровом чате: /ginvite ") .. name) end
             return
         end
-        if not ownsGuild(guildKey) then cancelManualEdit() return end
+        if state.manualEdit ~= record or not stillSelected() then
+            if state.manualEdit == record then cancelManualEdit() end
+            return
+        end
         display(L("Проверь имя и нажми Enter. После инвайта закрой отклик."))
         return
     end
-    if state.session.running then return end
-    if not hasFreshCandidates(name) then
+    if session.running then return end
+    if not scope or not hasFreshCandidates(name) then
         display(L("Список кандидатов устарел. Обнови поиск /who."))
         refresh()
         return
@@ -823,11 +838,12 @@ local function prepare()
         display(L("Чат сейчас ограничен. Подготовь личку, когда ограничение снимется."))
         return
     end
-    if panel.template:GetText() ~= state.model:GetTemplate() then
+    if panel.template:GetText() ~= model:GetTemplate() then
         display(L("Сначала сохрани изменённый шаблон."))
         return
     end
-    local allowed, reason = state.model:CanContact(name, now(), runtimeClock())
+    local allowed, reason = model:CanContact(name, now(), runtimeClock())
+    if not stillSelected() then return end
     if not allowed then display(reason) return end
     local expectedKey = Model.NameKey(name)
     local pending = pendingFor(expectedKey, nil, runtimeClock())
@@ -835,7 +851,7 @@ local function prepare()
         display(L("Подожди подтверждения предыдущей лички этому игроку."))
         return
     end
-    local message, err = state.model:Render(name, guild)
+    local message, err = model:Render(name, guild)
     if not message then display(err) return end
     local retired = expectedKey and retiredChatTexts("w" .. expectedKey, runtimeClock())
     if retired and retired[message] then
@@ -845,28 +861,29 @@ local function prepare()
 
     -- The native whisper edit box carries the recipient separately from the text.
     -- A space in a Forever character name must never become part of the draft.
-    local scope = state.candidateScope
+    if not stillSelected() then return end
     local ok, edit = pcall(open, nil, DEFAULT_CHAT_FRAME)
     local configured, recipientReady = pcall(function()
-        if not ok or isSecret(edit) or not edit or active() ~= edit
+        if not ok or isSecret(edit) or not edit or not stillSelected() or active() ~= edit
             or not expectedKey or cleanString(edit:GetText()) ~= "" then return false end
         edit:SetTellTarget(name)
         edit:SetChatType("WHISPER")
         return true
     end)
     if not configured or not recipientReady then
-        display(L("Игровой чат не подтвердил адресата."))
+        if selectionIsCurrent() then display(L("Игровой чат не подтвердил адресата.")) end
         return
     end
     local record = {
         edit = edit, kind = "WHISPER", text = message, target = expectedKey, guildKey = guildKey, zone = scope.zone,
     }
-    if not stageManualEdit(record, active) then
-        display(L("Игровой чат не подтвердил адресата или текст."))
+    if not stillSelected() then return end
+    if not stageManualEdit(record, active, selectionIsCurrent) then
+        if selectionIsCurrent() then display(L("Игровой чат не подтвердил адресата или текст.")) end
         return
     end
     if edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
-    if state.manualEdit ~= record or not ownsGuild(guildKey) or (scope.zone and currentZone() ~= scope.zone) then
+    if state.manualEdit ~= record or not stillSelected() or (scope.zone and currentZone() ~= scope.zone) then
         if state.manualEdit == record then cancelManualEdit() end
         return
     end

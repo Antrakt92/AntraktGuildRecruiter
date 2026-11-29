@@ -243,8 +243,12 @@ ChatFrameUtil = {
     OpenChat = function(initial, chatFrame)
         assert(chatFrame == DEFAULT_CHAT_FRAME)
         opened = {
-            initial = initial, kind = "SAY", text = "",
-            SetText = function(self, text) self.text = text end,
+            initial = initial, kind = "SAY", text = "", hooks = {},
+            HookScript = function(self, script, hook) self.hooks[script] = hook end,
+            SetText = function(self, text)
+                self.text = text
+                if self.hooks.OnTextChanged then self.hooks.OnTextChanged(self) end
+            end,
             SetTellTarget = function(self, name) self.target = name end,
             SetChatType = function(self, kind) self.kind = kind end,
             GetChatType = function(self) return wrongChannel and "GUILD" or self.kind end,
@@ -1825,7 +1829,7 @@ do
     local reads = 0
     draft.GetChatType = function(edit)
         reads = reads + 1
-        if reads == 2 then edit:SetText("Новый текст игрока") end
+        if reads == 3 then edit:SetText("Новый текст игрока") end
         return readKind(edit)
     end
     zone = "Локация при изменении текста"
@@ -1854,6 +1858,33 @@ do
     activeEdit = nil
 end
 local unsentCandidate = "Кандидат Без Отправки"
+do
+    local name = "Кандидат С Черновиком Во Время Подготовки"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local open = ChatFrameUtil.OpenChat
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local getText = edit.GetText
+        local reads = 0
+        edit.GetText = function(self)
+            local text = getText(self)
+            if self.target == name then
+                reads = reads + 1
+                if reads == 2 then
+                    self.GetText = getText
+                    self:SetText("Личный черновик игрока")
+                end
+            end
+            return text
+        end
+        return edit
+    end
+    click(panel.primary)
+    ChatFrameUtil.OpenChat = open
+    equal(activeEdit.text, "Личный черновик игрока")
+    activeEdit = nil
+end
 click(panel.search)
 searchCallback({ { name = unsentCandidate, guild = "", level = 15 } }, nil, 1)
 click(panel.primary)
@@ -2604,5 +2635,50 @@ do
     click(panel.search)
     assert(not searchCallback and not searchFilter)
     assert(new.minimum == 30 and new.maximum == 40 and new.localZone == false)
+end
+do
+    byClub["726"], byClub["727"] = { announcementEnabled = false }, { announcementEnabled = false }
+    guild, clubID, activeEdit = "Same named guild", 726, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    click(panel.search)
+    searchCallback({ { name = "Old Guild Candidate", guild = "", level = 15 } }, nil, 1)
+    local getServerTime = GetServerTime
+    GetServerTime = function()
+        GetServerTime = getServerTime
+        clubID = 727
+        emit("PLAYER_GUILD_UPDATE")
+        return getServerTime()
+    end
+    click(panel.primary)
+    assert(activeEdit == nil, "a former guild cannot stage a whisper after a profile switch")
+end
+do
+    local name = "Former Guild Invite Target"
+    byClub["728"] = namedProfile(name, 1)
+    byClub["729"] = { announcementEnabled = false }
+    guild, clubID, activeEdit = "Same named guild", 728, nil
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.replies)
+    local invite, open = C_GuildInfo.Invite, ChatFrameUtil.OpenChat
+    C_GuildInfo.Invite = nil
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local getKind, reads = edit.GetChatType, 0
+        edit.GetChatType = function(self)
+            reads = reads + 1
+            if reads == 2 then
+                clubID = 729
+                emit("PLAYER_GUILD_UPDATE")
+            end
+            return getKind(self)
+        end
+        return edit
+    end
+    click(panel.primary)
+    C_GuildInfo.Invite, ChatFrameUtil.OpenChat = invite, open
+    equal(clubID, 729)
+    assert(not activeEdit or activeEdit.text == "")
+    assert(not (panel.status.text or ""):find(name, 1, true), "a new guild cannot suggest an old invite")
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

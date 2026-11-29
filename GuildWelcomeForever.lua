@@ -14,6 +14,7 @@ local pendingClubEvents = {}
 local clearingDrafts = {}
 local guild, draft, deferredClear, db, panel
 local guildClub, guildAvailable
+local guildRevision = 0
 local isSecret = issecretvalue or function() return false end
 
 local function cleanString(value)
@@ -85,7 +86,7 @@ if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(h
 end
 
 local function clearOwnedDraft(record, retry)
-    if record.detached then return end
+    if not record.attemptedWrite or record.detached then return end
     local getActive = Draft.GetActiveReader()
     if not getActive then return end
     clearingDrafts[record] = true
@@ -107,32 +108,39 @@ local function cancelDraft()
     if not draft then return end
     local record = draft
     draft = nil
+    if not record.attemptedWrite then return end
     local now = GetTime()
     heldGreeting(record.message, now)
     if not clearOwnedDraft(record, true) then holdGreeting(record, now) end
 end
 
 local function currentGuild()
+    local revision = guildRevision
     local member = guildMembership()
     local readable, guildName = pcall(GetGuildInfo, "player")
     local name = readable and cleanString(guildName)
     local clubAPI = C_Club and type(C_Club.GetGuildClubId) == "function"
     local club = member ~= false and clubAPI and guildClubKey()
+    if guildRevision ~= revision then return nil end
     if name == "" then name = nil end
     if member == false then name = nil end
     if member ~= false and (not name or (clubAPI and not club)) then
+        if guildAvailable then guildRevision = guildRevision + 1 end
         guildAvailable = false
         cancelDraft()
         return nil
     end
+    local ownerClub, available = name and club or nil, name ~= nil
     local renamed = name ~= guild
-    local switched = (guildClub and club and guildClub ~= club) or (not (guildClub and club) and renamed)
-    if switched or renamed then
-        cancelDraft()
-        if switched then queue, recent = {}, {} end
+    local switched = (guildClub and ownerClub and guildClub ~= ownerClub) or (not (guildClub and ownerClub) and renamed)
+    if renamed or guildClub ~= ownerClub or guildAvailable ~= available then
+        guildRevision = guildRevision + 1
     end
-    guild, guildClub, guildAvailable = name, name and club or nil, name ~= nil
-    return guild
+    revision = guildRevision
+    guild, guildClub, guildAvailable = name, ownerClub, available
+    if switched then queue, recent = {}, {} end
+    if switched or renamed then cancelDraft() end
+    if guildRevision == revision then return guild end
 end
 
 local function render(template, name, guildName)
@@ -243,11 +251,13 @@ local function discardDeparted(key, memberID)
     end
 end
 
-local function removeFirst()
-    local entry = table.remove(queue, 1)
-    if entry then recent[entry.key] = GetTime() end
-    if draft and retiredGreetings[draft.message] == draft then retiredGreetings[draft.message] = nil end
+local function removeFirst(entry, record)
+    if not entry or queue[1] ~= entry or draft ~= record then return end
+    local ownerRecent = recent
+    table.remove(queue, 1)
+    if record and retiredGreetings[record.message] == record then retiredGreetings[record.message] = nil end
     draft = nil
+    ownerRecent[entry.key] = GetTime()
     refresh()
 end
 
@@ -257,9 +267,10 @@ end
 
 local function prepare()
     if not currentGuild() or not queue[1] then refresh() return end
-    local message = previewMessage()
-    if not plainMessage(message) then return end
-    local record = { guild = guild, club = guildClub, entry = queue[1], message = message, kind = "GUILD" }
+    local record = { guild = guild, club = guildClub, entry = queue[1], kind = "GUILD" }
+    local message = render(readTemplate(), record.entry.name, record.guild)
+    if not plainMessage(message) or not ownsGreeting(record) then return end
+    record.message = message
     local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
     if isSecret(locked) or locked == true then
         notice(L("Чат сейчас ограничен. Попробуй позже."))
@@ -272,6 +283,7 @@ local function prepare()
     if not readable or isSecret(active) or active then notice(L("Сначала закрой текущий ввод в чате.")) return end
     local now = GetTime()
     local previous = draft
+    if previous and not previous.attemptedWrite then return end
     if previous then holdGreeting(previous, now) end
     if (previous and now < previous.waitUntil) or heldGreeting(message, now) then
         notice(L("Ждём подтверждение предыдущего приветствия."))
@@ -299,10 +311,12 @@ local function prepare()
         notice(L("Клиент не переключил чат на канал гильдии."))
         return
     end
-    if not ownsGreeting(record) then refresh() return end
+    if not ownsGreeting(record) or draft then refresh() return end
     record.edit, draft = edit, record
     local knownMismatch
     local written, verified = pcall(function()
+        if not Draft.CanStage(record, getActive) or draft ~= record then return false end
+        record.attemptedWrite = true
         edit:SetText(message)
         local actualText = cleanString(edit:GetText())
         local actualChannel = cleanString(edit:GetChatType())
@@ -325,7 +339,7 @@ local function prepare()
         return
     end
     if not written or not verified then
-        if knownMismatch and draft == record then draft = nil end
+        if (not record.attemptedWrite or knownMismatch) and draft == record then draft = nil end
         notice(L("Не удалось подтвердить черновик. Проверь текст и канал чата."))
         return
     end
@@ -411,8 +425,9 @@ local function buildPanel()
     panel.prepare = makeButton(panel, "Вставить в чат", 150, prepare)
     panel.prepare:SetPoint("BOTTOMRIGHT", -16, 14)
     panel.skip = makeButton(panel, "Пропустить", 110, function()
+        local entry = queue[1]
         cancelDraft()
-        removeFirst()
+        removeFirst(entry)
     end)
     panel.skip:SetPoint("RIGHT", panel.prepare, "LEFT", -8, 0)
     if addon and addon.OpenRecruitment then
@@ -511,16 +526,16 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
             releaseClubEvent(pending)
             if guildClub == eventClub then discardDeparted(nil, second) end
         end
-    elseif event == "CHAT_MSG_GUILD" and currentGuild() and draft and draft.entry == queue[1]
-        and (not draft.waitUntil or GetTime() < draft.waitUntil)
-        and cleanString(first) == draft.message then
+    elseif event == "CHAT_MSG_GUILD" and currentGuild() then
         local record = draft
+        if not record or not record.attemptedWrite or record.entry ~= queue[1] or cleanString(first) ~= record.message then return end
         local senderGUID = cleanString(select(10, ...))
         local ok, identity = pcall(UnitGUID, "player")
         local playerGUID = ok and cleanString(identity)
+        local receivedAt = GetTime()
         if senderGUID and playerGUID and senderGUID == playerGUID and draft == record and ownsGreeting(record)
-            and draft == record and (not record.waitUntil or GetTime() < record.waitUntil) then
-            removeFirst()
+            and draft == record and (not record.waitUntil or receivedAt < record.waitUntil) then
+            removeFirst(record.entry, record)
         end
     end
 end)

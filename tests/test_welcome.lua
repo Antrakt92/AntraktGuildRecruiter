@@ -75,13 +75,19 @@ ChatFrameUtil = {
     OpenChat = function(text, chatFrame)
         equal(text, nil)
         equal(chatFrame, DEFAULT_CHAT_FRAME)
+        local scripts = {}
         local edit = {
             text = initialChatText or "",
-            SetChatType = function(self, value) self.channel = value end,
+            HookScript = function(_, name, callback) scripts[name] = callback end,
+            SetChatType = function(self, value)
+                self.channel = value
+                if scripts.OnAttributeChanged then scripts.OnAttributeChanged(self, "chatType", value) end
+            end,
             GetChatType = function(self) return wrongChannel and "SAY" or self.channel end,
             SetText = function(self, value)
                 if mutateChatText then value = mutateChatText(value) end
                 self.text = value opened = value
+                if scripts.OnTextChanged then scripts.OnTextChanged(self) end
                 if setTextError then error("chat set failed after changing edit box") end
             end,
             GetText = function(self)
@@ -745,5 +751,165 @@ end
 panel:Hide()
 equal(rerouted:GetChatType(), "SAY")
 equal(getText(rerouted), originalText)
+
+guild, guildClubID, memberName = "Chat ownership changes", 941, "Welcome Target"
+event("PLAYER_GUILD_UPDATE")
+event("CLUB_MEMBER_ADDED", 941, 413)
+activeChat = nil
+panel:Show()
+local openForRoute = ChatFrameUtil.OpenChat
+ChatFrameUtil.OpenChat = function(...)
+    local edit = openForRoute(...)
+    local change = edit.SetChatType
+    edit.SetChatType = function(self, channel)
+        change(self, channel)
+        self:SetText("Other addon drafted this in the channel-change callback")
+    end
+    return edit
+end
+panel.prepare:OnClick()
+equal(activeChat:GetText(), "Other addon drafted this in the channel-change callback")
+panel:Hide()
+equal(activeChat:GetText(), "Other addon drafted this in the channel-change callback")
+
+activeChat = nil
+panel:Show()
+local supersededEdit
+ChatFrameUtil.OpenChat = function(...)
+    local edit = openForRoute(...)
+    supersededEdit = edit
+    local change = edit.SetChatType
+    edit.SetChatType = function(self, channel)
+        change(self, channel)
+        activeChat = openForRoute(nil, DEFAULT_CHAT_FRAME)
+        activeChat:SetText("Another active chat")
+    end
+    return edit
+end
+panel.prepare:OnClick()
+equal(activeChat:GetText(), "Another active chat")
+equal(supersededEdit:GetText(), "")
+ChatFrameUtil.OpenChat = openForRoute
+equal(panel.status.text, "В очереди: 1. Следующий: Welcome Target")
+
+guild, guildClubID, memberName, activeChat = "First Switch Guild", 942, "First Guild Greeting", nil
+event("PLAYER_GUILD_UPDATE")
+event("CLUB_MEMBER_ADDED", 942, 414)
+panel.prepare:OnClick()
+local outgoing = assert(activeChat)
+assert(outgoing:GetText():find("First Guild Greeting", 1, true))
+local write = outgoing.SetText
+outgoing.SetText = function(self, value)
+    write(self, value)
+    if value == "" then
+        self.SetText = write
+        guild, guildClubID, memberName = "Final Switch Guild", 944, "New Guild Greeting"
+        event("PLAYER_GUILD_UPDATE")
+        event("CLUB_MEMBER_ADDED", 944, 415)
+    end
+end
+guild, guildClubID = "Obsolete Middle Guild", 943
+event("PLAYER_GUILD_UPDATE")
+equal(panel.status.text, "В очереди: 1. Следующий: New Guild Greeting")
+equal(panel.preview.text, "Welcome to Final Switch Guild, New Guild Greeting")
+
+local readClubDuringSwitch = C_Club.GetGuildClubId
+C_Club.GetGuildClubId = function()
+    local oldClub = readClubDuringSwitch()
+    C_Club.GetGuildClubId = readClubDuringSwitch
+    guild, guildClubID, memberName = "Club During Read", 946, "Club Read Greeting"
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 946, 416)
+    return oldClub
+end
+guild, guildClubID = "Obsolete Club Lookup", 945
+event("PLAYER_GUILD_UPDATE")
+equal(panel.status.text, "В очереди: 1. Следующий: Club Read Greeting")
+equal(panel.preview.text, "Welcome to Club During Read, Club Read Greeting")
+
+do
+    guild, guildClubID, memberName, activeChat = "Old Welcome Guild", 952, "Old Welcome Applicant", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 952, 418)
+    panel:Show()
+    local read = panel.editor.GetText
+    function panel.editor:GetText()
+        self.GetText = read
+        guild, guildClubID, memberName = "New Welcome Guild", 953, "New Welcome Applicant"
+        event("PLAYER_GUILD_UPDATE")
+        event("CLUB_MEMBER_ADDED", 953, 419)
+        return read(self)
+    end
+    panel.prepare:OnClick()
+    equal(activeChat, nil)
+    equal(panel.status.text, "В очереди: 1. Следующий: New Welcome Applicant")
+end
+
+do
+    guild, guildClubID, memberName, activeChat = "Old Skip Guild", 955, "Old Skipped Applicant", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 955, 418)
+    local readTime = GetTime
+    GetTime = function()
+        GetTime = readTime
+        guild, guildClubID, memberName = "New Skip Guild", 956, "New Preserved Applicant"
+        event("PLAYER_GUILD_UPDATE")
+        event("CLUB_MEMBER_ADDED", 956, 419)
+        panel.prepare:OnClick()
+        return readTime()
+    end
+    panel.skip:OnClick()
+    local newDraft = assert(activeChat)
+    assert(newDraft:GetText():find("New Preserved Applicant", 1, true))
+    panel:Hide()
+    equal(newDraft:GetText(), "")
+end
+
+do
+    guild, guildClubID, memberName, activeChat = "Pending Chat Guild", 957, "Pending Chat Member", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 957, 420)
+    panel:Show()
+    local identicalUserText = panel.preview.text
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = openForRoute(...)
+        local read, count = edit.GetText, 0
+        function edit:GetText()
+            local text = read(self)
+            count = count + 1
+            if count == 2 then
+                self.GetText = read
+                self:SetText(identicalUserText)
+                guild, guildClubID = "Guild After Unowned Text", 958
+                event("PLAYER_GUILD_UPDATE")
+            end
+            return text
+        end
+        return edit
+    end
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), identicalUserText)
+    ChatFrameUtil.OpenChat = openForRoute
+end
+
+do
+    guild, guildClubID, memberName, activeChat = "Welcome Native Text Watch", 959, "Watched Welcome Member", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 959, 422)
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = openForRoute(...)
+        local read, reads = edit.GetText, 0
+        function edit:GetText()
+            local text = read(self)
+            reads = reads + 1
+            if reads == 3 then self:SetText("Other addon changed the final native text read") end
+            return text
+        end
+        return edit
+    end
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), "Other addon changed the final native text read")
+    ChatFrameUtil.OpenChat = openForRoute
+end
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")

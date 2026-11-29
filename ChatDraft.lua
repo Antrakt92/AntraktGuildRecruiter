@@ -3,6 +3,7 @@ local Draft = {}
 addon.ChatDraft = Draft
 
 local isSecret = issecretvalue or function() return false end
+local editRevisions = setmetatable({}, { __mode = "k" })
 
 local function cleanString(value)
     return not isSecret(value) and type(value) == "string" and value or nil
@@ -33,7 +34,40 @@ function Draft.Owns(record, getActive, matchesTarget)
     return isActive(record, getActive)
 end
 
+local function watchEdits(edit)
+    local revision = editRevisions[edit]
+    if revision == nil and type(edit.HookScript) == "function" then
+        revision = { value = 0 }
+        local watched = revision
+        local function changed()
+            watched.value = watched.value + 1
+        end
+        if pcall(edit.HookScript, edit, "OnTextChanged", changed) then
+            -- Native setters for the channel and whisper target change these attributes.
+            pcall(edit.HookScript, edit, "OnAttributeChanged", function(_, name)
+                if not isSecret(name) and (name == "chatType" or name == "tellTarget") then changed() end
+            end)
+        else
+            revision = false
+        end
+        editRevisions[edit] = revision
+    end
+    return revision
+end
+
+function Draft.CanStage(record, getActive, matchesTarget)
+    local edit = record.edit
+    local revision = watchEdits(edit)
+    local before = revision and revision.value
+    if not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
+        or not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
+        or record.detached then return false end
+    return not revision or revision.value == before
+end
+
 function Draft.Clear(record, expectedText, getActive, matchesTarget)
+    local revision = editRevisions[record.edit]
+    local before = revision and revision.value
     local owned = Draft.Owns(record, getActive, matchesTarget)
     if not owned then return owned ~= nil end
     local text = cleanString(record.edit:GetText())
@@ -46,6 +80,7 @@ function Draft.Clear(record, expectedText, getActive, matchesTarget)
     if text ~= expectedText then return true end
     owned = Draft.Owns(record, getActive, matchesTarget)
     if not owned then return owned ~= nil end
+    if revision and revision.value ~= before then return true end
     record.edit:SetText("")
     local remaining = cleanString(record.edit:GetText())
     return remaining ~= nil, not record.detached and remaining == ""
