@@ -1037,20 +1037,21 @@ local function build()
     frame.days:SetNumeric(true)
     frame.days:SetText("7")
     frame.daysLabel = label(frame, 360, -102, 186)
-    frame.days:SetScript("OnTextChanged", function(self, userInput)
-        local owner, ownedProfile, mode = guild, profile, filter
-        local threshold = thresholds[mode]
-        if userInput and owner and ownedProfile and threshold then
-            local days = integer(tonumber(self:GetText()), 1, 365)
-            if days and guildContext() == owner and guild == owner and profile == ownedProfile and filter == mode then
-                ownedProfile[threshold.key], offset = days, 0
-                render()
-            end
-        end
+    frame.days:SetScript("OnEditFocusGained", function(self)
+        self.thresholdEdit = { guild = guild, profile = profile, mode = filter }
     end)
     frame.days:SetScript("OnEditFocusLost", function(self)
-        local threshold = thresholds[filter]
-        if threshold then self:SetText(tostring(profile and profile[threshold.key] or 7)) end
+        local edit = self.thresholdEdit
+        self.thresholdEdit = nil
+        if edit and edit.guild and edit.profile and thresholds[edit.mode] then
+            local text = readable(call(self.GetText, self), "string")
+            local days = integer(tonumber(text), 1, 365)
+            if days and guildContext() == edit.guild and guild == edit.guild and profile == edit.profile
+                and filter == edit.mode and not self.thresholdEdit then
+                edit.profile[thresholds[edit.mode].key], offset = days, 0
+            end
+        end
+        render()
     end)
     frame.days:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.rankFilter = button(frame, 16, -99, 151, "Все ранги", function()

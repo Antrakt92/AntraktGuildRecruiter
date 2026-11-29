@@ -162,6 +162,13 @@ local function emit(event, ...)
 end
 
 local function click(control) control.scripts.OnClick(control, "LeftButton") end
+local function editThreshold(field, text)
+    field:SetFocus()
+    field.scripts.OnEditFocusGained(field)
+    field:SetText(text)
+    field:ClearFocus()
+    field.scripts.OnEditFocusLost(field)
+end
 local function rowFor(panel, name)
     for _, row in ipairs(panel.rows) do
         if row.shown and row.name.text == name then return row end
@@ -245,14 +252,12 @@ assert(rowFor(panel, member.name).age.text == "Не менее 7 дн.")
 assert(panel.empty.text == "")
 click(panel.filters[4])
 assert(not rowFor(panel, newcomer.name), "an exact seven-day tenure reaches the newcomer limit")
-panel.days:SetText("8")
-panel.days.scripts.OnTextChanged(panel.days, true)
+editThreshold(panel.days, "8")
 assert(rowFor(panel, newcomer.name), "raising the newcomer limit includes a seven-day member")
 assert(not rowFor(panel, member.name), "first observation does not establish a recent join")
 click(panel.filters[3])
 assert(panel.days:GetText() == "7", "the inactive threshold is independent")
-panel.days:SetText("9")
-panel.days.scripts.OnTextChanged(panel.days, true)
+editThreshold(panel.days, "9")
 click(panel.filters[4])
 assert(panel.days:GetText() == "8", "inactivity cannot change the newcomer threshold")
 click(panel.filters[5])
@@ -272,6 +277,19 @@ for _, row in ipairs(panel.rows) do
 end
 assert(GuildWelcomeForeverDB.guildManagement["100"].newcomerDays == 8)
 assert(GuildWelcomeForeverDB.guildManagement["100"].inactiveDays == 9)
+click(panel.filters[3])
+panel.days:SetFocus()
+panel.days.scripts.OnEditFocusGained(panel.days)
+for _, text in ipairs({ "", "4", "40", "400" }) do
+    panel.days:SetText(text)
+    assert(GuildWelcomeForeverDB.guildManagement["100"].inactiveDays == 9)
+end
+panel.days:ClearFocus()
+panel.days.scripts.OnEditFocusLost(panel.days)
+assert(panel.days:GetText() == "9" and GuildWelcomeForeverDB.guildManagement["100"].inactiveDays == 9,
+    "an out-of-range edit cannot silently save an intermediate prefix")
+editThreshold(panel.days, "")
+assert(panel.days:GetText() == "9", "a blank threshold cannot overwrite valid settings")
 
 panel.search:SetText("")
 panel.search.scripts.OnTextChanged()
@@ -774,8 +792,7 @@ assert(rowFor(panel, newcomer.name).age.text == "В учёте менее час
 now = firstSeen + 86400 - 300
 emit("GUILD_ROSTER_UPDATE")
 click(panel.filters[4])
-panel.days:SetText("1")
-panel.days.scripts.OnTextChanged(panel.days, true)
+editThreshold(panel.days, "1")
 click(panel.filters[2])
 assert(rowFor(panel, newcomer.name).age.text == "Не менее 23 ч.",
     "short tenure remains visible without claiming a full observed day")
@@ -1097,13 +1114,11 @@ panel.days.GetText = function(field)
     emit("PLAYER_GUILD_UPDATE")
     return value
 end
-panel.days:SetText("122")
-panel.days.scripts.OnTextChanged(panel.days, true)
+editThreshold(panel.days, "122")
 assert(GuildWelcomeForeverDB.guildManagement["9988"].inactiveDays == 6)
 assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 7,
     "the old field value cannot write to a newly active guild profile")
-panel.days:SetText("12")
-panel.days.scripts.OnTextChanged(panel.days, true)
+editThreshold(panel.days, "12")
 assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 12)
 assert(GuildWelcomeForeverDB.guildManagement["9989"].newcomerDays == 7)
 
