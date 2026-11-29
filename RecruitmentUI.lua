@@ -72,16 +72,6 @@ local function hasInvitePermission()
     return ok and not isSecret(allowed) and allowed == true
 end
 
-local function canonicalClubID(value)
-    if isSecret(value) then return end
-    if type(value) == "number" and value >= 1 and value <= 9007199254740991 and value % 1 == 0 then
-        value = ("%.0f"):format(value)
-    end
-    if type(value) ~= "string" or not value:match("^%d+$") then return end
-    local digits = value:gsub("^0+", "")
-    if digits ~= "" then return digits end
-end
-
 local function readGuild()
     local membership = IsInGuild and IsInGuild()
     if not isSecret(membership) and membership == false then return nil, false end
@@ -90,7 +80,7 @@ local function readGuild()
     local getClubID = C_Club and C_Club.GetGuildClubId
     if not getClubID then return guild, true, "name:" .. guild end
     local ok, clubID = pcall(getClubID)
-    local id = ok and canonicalClubID(clubID)
+    local id = ok and addon.GuildIdentity.ClubKey(clubID)
     if id then return guild, true, "club:" .. id, id end
 end
 

@@ -857,6 +857,7 @@ if fullRuntime then
 end
 
 loadModule("Localization.lua")
+loadModule("GuildIdentity.lua")
 local windowStub = addon.RecruitmentWindow
 loadModule("RecruitmentWindow.lua")
 windowStub.Fit, addon.RecruitmentWindow = addon.RecruitmentWindow.Fit, windowStub

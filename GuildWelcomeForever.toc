@@ -13,6 +13,7 @@
 
 Localization.lua
 LocalizationTranslations.lua
+GuildIdentity.lua
 RecruitmentModel.lua
 RecruitmentScan.lua
 RecruitmentSession.lua

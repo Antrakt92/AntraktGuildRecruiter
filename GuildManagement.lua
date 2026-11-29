@@ -86,18 +86,12 @@ local function call(api, ...)
     return nil
 end
 
-local function clubKey(id)
-    local text = readable(id, "string")
-    if text then return text:match("^0*([1-9]%d*)$") end
-    if integer(id, 1, 9007199254740991) then return ("%.0f"):format(id) end
-end
-
 local function guildContext()
     if not GuildWelcomeForeverDB or not C_Club then return nil end
     local membership = call(IsInGuild)
     if membership ~= true then return nil, nil, nil, membership == false end
     local id = call(C_Club.GetGuildClubId)
-    local key = clubKey(id)
+    local key = addon.GuildIdentity.ClubKey(id)
     local name = call(GetGuildInfo, "player")
     if key and type(name) == "string" and name ~= "" then return key, id, name end
 end
@@ -1274,7 +1268,7 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
     if roster and (not panel or not panel:IsShown()) and (event == "CLUB_MEMBER_UPDATED"
         or event == "CLUB_MEMBER_ROLE_UPDATED" or event == "CLUB_MEMBER_PRESENCE_UPDATED" or event == "GUILD_ROSTER_UPDATE") then return end
     if event:sub(1, 5) == "CLUB_" then
-        local eventClub = clubKey(clubId)
+        local eventClub = addon.GuildIdentity.ClubKey(clubId)
         if not eventClub then return end
         if (event == "CLUB_MEMBER_ADDED" or event == "CLUB_MEMBER_REMOVED") and not isSecret(memberId) and memberId then
             if not updateMembership(event, eventClub, memberId) then return end

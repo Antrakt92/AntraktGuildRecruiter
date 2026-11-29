@@ -136,6 +136,7 @@ C_Club = {
     end,
 }
 assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+assert(loadfile(root .. "/GuildIdentity.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/RecruitmentWindow.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/RecruitmentModel.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/GuildManagement.lua"))("GuildWelcomeForever", addon)

@@ -50,18 +50,10 @@ local function guildMembership()
     if ok and not isSecret(result) and type(result) == "boolean" then return result end
 end
 
-local function clubKey(value)
-    if isSecret(value) then return end
-    if type(value) == "number" and value >= 1 and value <= 9007199254740991 and value % 1 == 0 then
-        return ("%.0f"):format(value)
-    end
-    if type(value) == "string" and value:match("^%d+$") then return value:match("^0*([1-9]%d*)$") end
-end
-
 local function guildClubKey()
     if not C_Club or type(C_Club.GetGuildClubId) ~= "function" then return end
     local ok, value = pcall(C_Club.GetGuildClubId)
-    if ok then return clubKey(value) end
+    if ok then return addon.GuildIdentity.ClubKey(value) end
 end
 
 local function activeChatReader()
@@ -530,7 +522,7 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
             if invited then addon.OnGuildInviteConfirmed(invited, select(9, ...)) end
         end
     elseif (event == "CLUB_MEMBER_ADDED" or event == "CLUB_MEMBER_REMOVED") and not isSecret(second) and second then
-        local eventClub = clubKey(first)
+        local eventClub = addon.GuildIdentity.ClubKey(first)
         if not eventClub then return end
         -- A club lookup can process another event for the same member before returning.
         local pending = claimClubEvent(eventClub, second)

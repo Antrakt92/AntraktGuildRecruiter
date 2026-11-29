@@ -124,6 +124,7 @@ eventFrame = nil
 addon.RecruitmentWindow.Attach = function() end
 addon.RecruitmentWindow.Reflow = function(frame, fit) fit(frame) end
 assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "Localization.lua")))("GuildWelcomeForever", addon)
+assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "GuildIdentity.lua")))("GuildWelcomeForever", addon)
 local modelPath = arg[1]:gsub("GuildWelcomeForever%.lua$", "RecruitmentModel.lua")
 assert(loadfile(modelPath))("GuildWelcomeForever", addon)
 assert(loadfile(arg[1]))("GuildWelcomeForever", addon)
