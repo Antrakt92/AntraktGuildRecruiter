@@ -1,0 +1,534 @@
+local _, addon = ...
+local Localization = {}
+addon.Localization = Localization
+
+local english = {
+    ["Заметка"] = "Note",
+    ["Поиск доступен"] = "Search ready",
+    ["Идёт поиск"] = "Searching",
+    ["Пауза поиска"] = "Search cooldown",
+    ["Личка в очереди"] = "Whisper queued",
+    ["Подтверждение"] = "Confirming",
+    ["Пауза отправки"] = "Send cooldown",
+    ["Поиск после боя"] = "Search after combat",
+    ["Пауза в PvP"] = "Paused in PvP",
+    ["Пауза при вводе"] = "Paused while typing",
+    ["Чат ограничен"] = "Chat restricted",
+    ["Инвайт в очереди"] = "Invite queued",
+    ["Открыто окно Who"] = "Who window open",
+    ["Общий чат готов"] = "General post ready",
+    ["Смена локации"] = "Changing zone",
+    ["• Кандидаты"] = "• Candidates",
+    ["Кандидаты"] = "Candidates",
+    ["Ответы (%d)"] = "Replies (%d)",
+    ["• Ответы (%d)"] = "• Replies (%d)",
+    ["Далее %d–%d"] = "Next %d–%d",
+    ["Поиск /who"] = "Search /who",
+    ["Нажми «Поиск /who», чтобы найти игроков без гильдии."] = "Click Search /who to find players without a guild.",
+    ["Согласия от тех, кому ты написал, появятся здесь."] = "Players who accept your whisper will appear here.",
+    ["Нужен свежий поиск"] = "Search again",
+    ["Пропущен"] = "Skipped",
+    ["Уже писали"] = "Already contacted",
+    ["Общий · "] = "General · ",
+    ["Арсений"] = "Alex",
+    ["Название гильдии"] = "Guild Name",
+    ["%d / 255 байт"] = "%d / 255 bytes",
+    ["Пригласить"] = "Invite",
+    ["Инвайт не подтверждён"] = "Invite unconfirmed",
+    ["Запрос отправлен"] = "Request sent",
+    ["Подготовить личку"] = "Draft whisper",
+    ["Выделить команду"] = "Select command",
+    ["Подготовить инвайт"] = "Draft invite",
+    ["Пропустить"] = "Skip",
+    ["Закрыть отклик"] = "Dismiss reply",
+    [" Доступна часть выдачи WoW. Для остальных сузь поиск."] = " WoW returned a partial list. Narrow the search for more.",
+    ["Без гильдии в списке: %d. В ответе WoW: %d.%s"] = "Guildless players listed: %d. WoW returned: %d.%s",
+    ["Для рекрутинга нужно состоять в гильдии."] = "You must be in a guild to recruit.",
+    ["Не удалось проверить время штатного поиска Who."] = "Could not verify when the built-in Who search ran.",
+    ["Укажи диапазон уровней от 1 до 60."] = "Enter a level range from 1 to 60.",
+    ["Для этой зоны нужен свежий поиск через «Открыть Who»."] = "Run a fresh search for this zone using Open Who.",
+    ["Для этого диапазона уровней нужен свежий поиск через «Открыть Who»."] = "Run a fresh search for this level range using Open Who.",
+    ["Гильдия или выбранный игрок изменились. Выбери отклик заново."] = "The guild or selected player changed. Select the reply again.",
+    ["Текущая зона недоступна. Попробуй поиск по всему миру."] = "The current zone is unavailable. Try a worldwide search.",
+    ["Поиск повторится через %d сек. %s"] = "Search will retry in %d sec. %s",
+    ["Нажми Search или Enter в штатном Who. Затем вернись сюда и нажми «Импорт Who»."] = "Press Search or Enter in the built-in Who window, then return here and click Import Who.",
+    ["Фильтр /who недоступен."] = "The /who filter is unavailable.",
+    ["Гильдия временно недоступна."] = "Guild information is temporarily unavailable.",
+    ["Не удалось проверить гильдию. Запусти поиск ещё раз."] = "Could not verify your guild. Run the search again.",
+    ["Поиск не завершился."] = "The search did not complete.",
+    [" Штатный Who доступен в «Подробностях»."] = " Open Candidates to use the built-in Who window.",
+    ["Ждём ответ /who…"] = "Waiting for /who…",
+    ["Поиск недоступен."] = "Search is unavailable.",
+    ["Игровое поле чата недоступно."] = "The game chat box is unavailable.",
+    ["Сначала закрой текущий ввод в чате."] = "Close the active chat box first.",
+    ["У твоего ранга нет права приглашать в гильдию."] = "Your rank cannot invite players to the guild.",
+    ["Введи команду в игровом чате: /ginvite "] = "Enter this command in game chat: /ginvite ",
+    ["Проверь имя и нажми Enter. После инвайта закрой отклик."] = "Check the name and press Enter. Dismiss the reply after inviting.",
+    ["Список кандидатов устарел. Обнови поиск /who."] = "The candidate list is stale. Run /who again.",
+    ["Чат сейчас ограничен. Подготовь личку, когда ограничение снимется."] = "Chat is restricted. Draft the whisper when chat is available again.",
+    ["Сначала сохрани изменённый шаблон."] = "Save your template changes first.",
+    ["Подожди подтверждения предыдущей лички этому игроку."] = "Wait for confirmation of the previous whisper to this player.",
+    ["Ждём подтверждение такой же лички из предыдущей сессии."] = "Waiting for confirmation of the same whisper from the previous session.",
+    ["Игровой чат не подтвердил адресата."] = "Game chat did not confirm the recipient.",
+    ["Игровой чат не подтвердил адресата или текст."] = "Game chat did not confirm the recipient or text.",
+    ["Проверь адресата и нажми Enter. Чтобы отклик попал в очередь, отправь подготовленный текст."] = "Check the recipient and press Enter. Send the prepared text to track replies.",
+    ["Отклик закрыт."] = "Reply dismissed.",
+    ["Кандидат пропущен в этом проходе."] = "Candidate skipped for this pass.",
+    ["Клиент отклонил объявление. Следующая попытка через 30 минут."] = "The client rejected the announcement. Retrying in 30 minutes.",
+    ["Ждём подтверждение общего чата…"] = "Waiting for the General chat confirmation…",
+    ["Чат не подтвердил объявление. Следующая попытка через 30 минут."] = "Chat did not confirm the announcement. Retrying in 30 minutes.",
+    ["Отправка личек временно недоступна."] = "Whispering is temporarily unavailable.",
+    ["Клиент отклонил личку. Рекрутинг продолжится после паузы."] = "The client rejected the whisper. Recruiting will resume after a delay.",
+    ["Клиент не подтвердил личку. Этому игроку повторно не пишем."] = "The client did not confirm the whisper. This player will not be contacted again during the cooldown.",
+    ["Ждём подтверждение лички…"] = "Waiting for whisper confirmation…",
+    ["Клиент не подтвердил приглашение. Отклик остался в «Ответах»."] = "The client did not confirm the invitation. The reply is still listed.",
+    ["Запрос приглашения для "] = "Invite request for ",
+    ["Скопируй Ctrl+C. Нажми Esc, открой чат, вставь Ctrl+V и отправь Enter."] = "Copy with Ctrl+C. Press Esc, open chat, paste with Ctrl+V, then press Enter.",
+    ["Приглашение доступно после боя."] = "Invitations are available after combat.",
+    ["Поиск %d–%d"] = "Searching %d–%d",
+    ["Поиск игроков"] = "Searching for players",
+    ["Личка: "] = "Whisper: ",
+    ["Приглашение: "] = "Invite: ",
+    ["Готово объявление в общий чат"] = "General announcement ready",
+    ["Закрой окно поиска группы"] = "Close the group finder",
+    ["Повтор поиска через %d сек."] = "Search retries in %d sec.",
+    ["Следующий поиск через %d сек."] = "Next search in %d sec.",
+    ["Следующая личка через %d сек."] = "Next whisper in %d sec.",
+    ["Ждём завершения ввода текста"] = "Waiting for you to finish typing",
+    ["Клиент временно ограничил отправку сообщений"] = "The client temporarily restricted chat",
+    ["Следующий поиск /who доступен после боя"] = "The next /who search is available after combat",
+    ["Сессия на паузе на арене или поле боя"] = "Session paused in arenas and battlegrounds",
+    ["Ждём загрузки новой локации"] = "Waiting for the new zone",
+    ["Рекрутинг остановлен"] = "Recruiting stopped",
+    ["Очередь %d   ·   Отправлено %d   ·   Поисков %d"] = "Queue %d   ·   Sent %d   ·   Searches %d",
+    ["Ты пока не состоишь в гильдии"] = "You are not in a guild",
+    ["Стоп"] = "Stop",
+    ["Старт"] = "Start",
+    ["Личный учёт с %s."] = "Personal tracking since %s.",
+    ["Из прежней базы восстановлено: %d личек минимум."] = "At least %d whispers recovered from older data.",
+    ["История до начала учёта может быть неполной."] = "History before tracking began may be incomplete.",
+    ["Объявления выключены"] = "Announcements disabled",
+    ["Текст объявления требует правки"] = "Edit the announcement text",
+    ["До следующего объявления %02d:%02d"] = "Next announcement in %02d:%02d",
+    ["Объявление готово к отправке по «Старту»"] = "Click Start to send the announcement",
+    ["Следующее объявление через %02d:%02d"] = "Next announcement in %02d:%02d",
+    ["Ждём завершения предыдущей публикации"] = "Waiting for the previous post",
+    ["Ждём доступный канал «Общий»"] = "Waiting for the General channel",
+    ["Ждём подтверждения прежнего объявления"] = "Waiting for the previous announcement",
+    ["Объявление ждёт игрового ввода"] = "Announcement waiting for player input",
+    ["Общий чат · 30 мин"] = "General · 30 min",
+    ["Общий чат · выкл."] = "General · off",
+    ["Последняя публикация "] = "Last post ",
+    ["Последняя попытка "] = "Last attempt ",
+    ["Работает"] = "Running",
+    ["Повтор через %d с"] = "Retry in %d s",
+    ["Поиск через %d с"] = "Search in %d s",
+    ["Личка через %d с"] = "Whisper in %d s",
+    ["Остановлен"] = "Stopped",
+    ["Нет гильдии"] = "No guild",
+    ["Очередь %d · ЛС %d/%d"] = "Queue %d · Whispers %d/%d",
+    ["Инвайты %d/%s"] = "Invites %d/%s",
+    ["Ответы %d"] = "Replies %d",
+    ["Отправка и поиск остановлены."] = "Sending and searching stopped.",
+    ["Рекрутинг доступен участникам гильдии."] = "Recruiting is available to guild members.",
+    ["Гильдия изменилась. Проверь настройки и нажми «Старт» снова."] = "Your guild changed. Check your settings and click Start again.",
+    ["Проверь текст объявления в настройках общего чата."] = "Check the announcement text in General settings.",
+    ["Укажи 1–5 личек за раунд и паузу 5–60 секунд."] = "Enter 1–5 whispers per round with a delay of 5–60 seconds.",
+    ["Клиент ещё загружает API рекрутинга."] = "The client is still loading recruitment features.",
+    ["Канал «Общий» недоступен. Объявление ждёт подключения к каналу."] = "General is unavailable. The announcement will wait until you join the channel.",
+    ["|cffffd100Рекрутер:|r канал «Общий» сейчас недоступен. Поиск игроков продолжится."] = "|cffffd100Recruiter:|r General is unavailable. Searching will continue.",
+    ["Рекрутинг запущен. Продолжай играть."] = "Recruiting started. Keep playing.",
+    ["1 день"] = "1 day",
+    ["3 дня"] = "3 days",
+    ["7 дней"] = "7 days",
+    ["30 дней"] = "30 days",
+    ["Никогда"] = "Never",
+    ["Настройки"] = "Settings",
+    ["Рекрутер гильдии"] = "Guild Recruiter",
+    ["Статистика рекрутинга"] = "Recruitment statistics",
+    ["ЛС — отправлено за сессию / всего. Нажми для подробностей."] = "Whispers sent this session / total. Click for details.",
+    ["Подтверждённые приглашения"] = "Confirmed invitations",
+    ["За сессию / известный итог. Старые записи доступны в /gmanage → Журнал гильдии."] = "This session / known total. Older records are in /gmanage → Guild Log.",
+    ["Развернуть настройки"] = "Expand settings",
+    ["Ответы рекрутера"] = "Recruitment replies",
+    ["Открыть ответы"] = "Open replies",
+    ["ЛКМ — выделить команду. Ctrl+C, Enter, Ctrl+V, Enter. ПКМ — весь список."] = "Left-click selects the command. Ctrl+C, Enter, Ctrl+V, Enter. Right-click opens all replies.",
+    ["Перетащи, чтобы переместить"] = "Drag to move",
+    ["Последний запуск "] = "Last start ",
+    ["Последняя остановка "] = "Last stop ",
+    ["Ответы (0)"] = "Replies (0)",
+    ["Свернуть до плашки"] = "Collapse to the badge",
+    ["Лички · за сессию / всего"] = "Whispers · this session / total",
+    ["Подтверждённые инвайты в гильдию"] = "Confirmed guild invitations",
+    ["Ответы на поиск /who"] = "/who searches with results",
+    ["Игроки в /who · уникальные / все строки"] = "Players seen in /who · unique / total",
+    ["Игроков в журнале контактов"] = "Players in contact history",
+    ["Из них с подтверждённой личкой"] = "With a confirmed whisper",
+    ["На паузе по сроку повтора"] = "Within the repeat cooldown",
+    ["Из записей без подтверждения лички"] = "Without a confirmed whisper",
+    ["Уровни"] = "Levels",
+    ["Только текущая зона"] = "Current zone only",
+    ["Личек за раунд"] = "Whispers per round",
+    ["Пауза, сек."] = "Delay, sec.",
+    ["Шаблон лички · {first}, {name}, {guild}"] = "Whisper template · {first}, {name}, {guild}",
+    ["Шаблон сохранён."] = "Template saved.",
+    ["Сохранить"] = "Save",
+    ["Не писать повторно"] = "Do not contact again for",
+    ["Оповещать об отклике"] = "Notify on reply",
+    ["Автоинвайт"] = "Auto-invite",
+    ["Приглашать после согласия"] = "Invite after consent",
+    ["При согласии аддон подскажет открыть «Ответы» и скопировать /ginvite."] = "After consent, the addon prompts you to open Replies and copy /ginvite.",
+    ["Срабатывает на +, го, go, погнали и кидай."] = "Accepts replies such as +, go, yes, and invite me.",
+    ["Плашка при входе"] = "Show badge on login",
+    ["Текст лички"] = "Whisper text",
+    ["Гильдия"] = "Guild",
+    ["Статистика"] = "Statistics",
+    ["Публиковать в «Общем» каждые 30 минут"] = "Post in General every 30 minutes",
+    ["Текст объявления · {guild}"] = "Announcement text · {guild}",
+    ["Объявление сохранено."] = "Announcement saved.",
+    ["Ответы"] = "Replies",
+    ["Открыть Who"] = "Open Who",
+    ["Импорт Who"] = "Import Who",
+    ["Рекрутинг: настройки ещё не загрузились. Попробуй после входа персонажем."] = "Recruiter: settings are still loading. Try again after login.",
+    ["Рекрутинг: окно не открылось. Подробности — /grecruit status"] = "Recruiter: could not open the window. Run /grecruit status for details.",
+    ["WoW заблокировал объявление. Следующая попытка через 30 минут."] = "WoW blocked the announcement. Retrying in 30 minutes.",
+    ["WoW заблокировал личку. Рекрутинг продолжится после паузы."] = "WoW blocked the whisper. Recruiting will resume after a delay.",
+    ["WoW заблокировал приглашение. Отклик остался в «Ответах»."] = "WoW blocked the invitation. The reply is still listed.",
+    ["Объявление опубликовано в канале «Общий»."] = "Announcement posted in General.",
+    ["Личка отправлена. Ждём ginv."] = "Whisper sent. Waiting for ginv.",
+    ["Новый отклик от "] = "New reply from ",
+    ["|cffffd100Рекрутер:|r "] = "|cffffd100Recruiter:|r ",
+    [" хочет вступить. Открой «Ответы»."] = " wants to join. Open Replies.",
+    ["Отклик отозван."] = "Reply withdrawn.",
+    ["Отклик отозван. Автоинвайт пропущен."] = "Reply withdrawn. Auto-invite skipped.",
+    ["Действие рекрутера (доп. клавиша)"] = "Recruiter action (optional key)",
+    ["Guild Recruiter | настройки: %s | окно: %s | гильдия: %s | поиск: %s"] = "Guild Recruiter | settings: %s | window: %s | guild: %s | search: %s",
+    ["да"] = "yes",
+    ["нет"] = "no",
+    ["создано"] = "ready",
+    ["не создано"] = "not created",
+    ["идёт"] = "active",
+    ["готов"] = "ready",
+    ["Повышение"] = "Promotion",
+    ["Понижение"] = "Demotion",
+    ["Исключение"] = "Removal",
+    ["Исключение подтверждено: "] = "Removal confirmed: ",
+    ["Ранг обновлён: "] = "Rank updated: ",
+    ["Сначала выбери участника."] = "Select a member first.",
+    ["Клиент сейчас не отдал имя участника."] = "The member name is currently unavailable.",
+    ["Состав гильдии загружен не полностью. Обнови список."] = "The guild roster is incomplete. Refresh the list.",
+    ["Имя участника неоднозначно. Обнови состав гильдии."] = "The member name is ambiguous. Refresh the guild roster.",
+    ["Действие доступно только для другого участника."] = "This action is available for other members.",
+    ["Участник защищён от смены ранга и исключения."] = "This member is protected from rank changes and removal.",
+    ["Участник не ниже тебя по рангу."] = "This member is at or above your rank.",
+    ["Клиент не отдал ранг. Попробуй обновить состав."] = "The rank is unavailable. Try refreshing the roster.",
+    ["У твоего ранга нет права на это действие."] = "Your rank cannot perform this action.",
+    ["Клиент не подтвердил право на это действие."] = "The client did not confirm permission for this action.",
+    ["Такой переход между рангами недоступен."] = "This rank change is unavailable.",
+    ["Клиент не разрешил назначить этот ранг."] = "The client did not allow assigning this rank.",
+    ["Выбери ранг"] = "Select a rank",
+    ["%s  ·  %d в гильдии  ·  %d онлайн"] = "%s  ·  %d members  ·  %d online",
+    ["Ждём состав гильдии…"] = "Waiting for the guild roster…",
+    ["Нет данных о текущей гильдии"] = "Current guild data unavailable",
+    ["К повышению (%d)"] = "For promotion (%d)",
+    ["Неактивные (%d)"] = "Inactive (%d)",
+    ["Имя недоступно"] = "Name unavailable",
+    ["%s%d дн. · %s"] = "%s%d d · %s",
+    ["Не менее %d дн."] = "At least %d d",
+    ["Защищён"] = "Protected",
+    ["След. ранг"] = "Next rank",
+    ["%d дн. назад"] = "%d d ago",
+    ["%d ч. назад"] = "%d h ago",
+    ["В игре"] = "Online",
+    ["Мобильный чат"] = "Mobile chat",
+    ["%s%d  ·  В гильдии %d"] = "%s%d  ·  %d in guild",
+    ["Все ранги"] = "All ranks",
+    ["Снять защиту"] = "Unprotect",
+    ["Защитить"] = "Protect",
+    ["%s%d ч. · %s"] = "%s%d h · %s",
+    ["%sМенее часа · %s"] = "%sLess than 1 h · %s",
+    ["Не менее %d ч."] = "At least %d h",
+    ["В учёте менее часа"] = "Tracked for less than 1 h",
+    ["По выбранным фильтрам участников нет."] = "No members match these filters.",
+    ["Ждём обновления состава: "] = "Waiting for the roster update: ",
+    ["Скрыть историю"] = "Hide history",
+    ["История"] = "History",
+    ["Скрыть правила"] = "Hide rules",
+    ["Правила"] = "Rules",
+    ["Игра не подтвердила действие: "] = "Game did not confirm the action: ",
+    ["Пригласил"] = "Invited",
+    ["Исключил"] = "Removed",
+    ["Вступил"] = "Joined",
+    ["Вышел"] = "Left",
+    ["Ждём данные журнала WoW. При необходимости нажми «Обновить»."] = "Waiting for the WoW guild log. Click Refresh if needed.",
+    ["В доступном журнале нет таких записей"] = "No matching entries in the available log",
+    ["%d %s · доступный журнал WoW"] = "%d %s · available WoW log",
+    ["участников"] = "members",
+    ["событий"] = "events",
+    [" · часть данных недоступна"] = " · some data is unavailable",
+    ["Твои записи в журнале · приглашения %d · исключения %d"] = "Your log entries · invites %d · removals %d",
+    ["Участник"] = "Member",
+    ["Кто"] = "Player",
+    ["Приглашения"] = "Invites",
+    ["Действие"] = "Action",
+    ["Исключения"] = "Removals",
+    ["Кого"] = "Target",
+    ["Когда"] = "When",
+    ["Неизвестно"] = "Unknown",
+    ["~%d дн. назад"] = "~%d d ago",
+    ["~%d ч. назад"] = "~%d h ago",
+    ["Менее часа назад"] = "Less than an hour ago",
+    ["Журнал гильдии"] = "Guild Log",
+    ["Обновить"] = "Refresh",
+    ["События"] = "Events",
+    ["Топ приглашений"] = "Top inviters",
+    ["Топ исключений"] = "Top removals",
+    ["Управление гильдией"] = "Guild Management",
+    ["Все"] = "All",
+    ["Стаж"] = "Tenure",
+    ["Неактивные"] = "Inactive",
+    ["Новички"] = "New members",
+    ["К повышению"] = "For promotion",
+    ["Общий порог, дн."] = "Default threshold, d",
+    ["Имя"] = "Name",
+    ["Ранг"] = "Rank",
+    ["В гильдии"] = "In guild",
+    ["Активность"] = "Activity",
+    ["Новый ранг"] = "New rank",
+    ["Следующая ›"] = "Next ›",
+    ["Правила по рангу"] = "Rank rules",
+    ["Стаж ≥"] = "Tenure ≥",
+    ["Вход <"] = "Last seen <",
+    ["Офлайн ≥"] = "Offline ≥",
+    ["дн."] = "days",
+    ["0 отключает порог · ~ дата из журнала · ↑ повысить · ↓ понизить · × исключить"] = "0 disables a threshold · ~ log date · ↑ promote · ↓ demote · × remove",
+    ["В очереди: %d. Следующий: %s"] = "In queue: %d. Next: %s",
+    ["Очередь пока пуста"] = "The queue is empty",
+    ["%d / %d байт"] = "%d / %d bytes",
+    ["В гильдию вступил %s. Открыть приветствие: /gwelcome"] = "%s joined the guild. Open greetings with /gwelcome",
+    ["Чат сейчас ограничен. Попробуй позже."] = "Chat is restricted. Try again later.",
+    ["Не удалось открыть игровой чат."] = "Could not open game chat.",
+    ["Ждём подтверждение предыдущего приветствия."] = "Waiting for the previous greeting to be confirmed.",
+    ["Не удалось открыть поле чата гильдии."] = "Could not open the guild chat box.",
+    ["Клиент не переключил чат на канал гильдии."] = "The client did not switch to guild chat.",
+    ["Не удалось подтвердить черновик. Проверь текст и канал чата."] = "Could not verify the draft. Check the text and chat channel.",
+    ["Приветствие в гильдии"] = "Guild greeting",
+    ["Шаблон: {name} — имя новичка, {guild} — гильдия"] = "Template: {name} for the new member, {guild} for the guild",
+    ["Введи обычный текст приветствия без команд и разметки."] = "Enter plain greeting text without commands or markup.",
+    ["Вставить в чат"] = "Draft in chat",
+    ["Рекрутинг"] = "Recruitment",
+    ["Поиск Who ещё не запускался."] = "No Who search has run yet.",
+    ["Режим игры отключил список Who."] = "This game mode disabled the Who list.",
+    ["Список Who недоступен в режиме киоска."] = "The Who list is unavailable in kiosk mode.",
+    ["Штатный Who вернул игроков из другой зоны."] = "Built-in Who returned players from a different zone.",
+    ["Штатный Who вернул игроков вне диапазона."] = "Built-in Who returned players outside the range.",
+    ["Штатный Who: за %d сек. не пришло событие WHO_LIST_UPDATE."] = "Built-in Who: no WHO_LIST_UPDATE after %d sec.",
+    ["Результат штатного Who устарел. Обнови список."] = "The built-in Who results are stale. Refresh the list.",
+    ["из другой зоны"] = "from another zone",
+    ["вне диапазона"] = "outside the range",
+    ["Штатный Who"] = "Built-in Who",
+    ["Прямой Who"] = "Direct Who",
+    [": получен список "] = ": received a list ",
+    [", жду подходящий ответ."] = ", waiting for matching results.",
+    ["Прямой Who: получено %d из %d."] = "Direct Who: received %d of %d.",
+    ["Другой поиск /who прервал запрос. Повтори поиск после паузы."] = "Another /who search interrupted the request. Try again after the cooldown.",
+    ["Штатный Who отправил прежний запрос. Подожди и повтори поиск."] = "Built-in Who sent the previous query. Wait and try again.",
+    ["Запросы Who перекрылись. Подожди и повтори штатный поиск."] = "Who requests overlapped. Wait and repeat the built-in search.",
+    ["Штатный Who: запрос замечен, жду WHO_LIST_UPDATE."] = "Built-in Who: request detected, waiting for WHO_LIST_UPDATE.",
+    ["Другой запрос /who сменил список. Повтори штатный поиск."] = "Another /who query changed the list. Repeat the built-in search.",
+    ["Прямой Who: окно сменило маршрут результатов, жду ответ."] = "Direct Who: the window rerouted the results. Waiting for a reply.",
+    ["Сортировка прервала ожидание штатного Who. Повтори поиск."] = "Sorting interrupted built-in Who. Run the search again.",
+    ["Список /who изменился при сортировке. Повтори поиск."] = "Sorting changed the /who list. Run the search again.",
+    ["маршрут Who уже включён"] = "Who routing already enabled",
+    ["штатное окно Who"] = "built-in Who window",
+    ["маршрут Who включён на время запроса"] = "Who routing enabled for this request",
+    ["Клиент не дал прочитать результаты /who."] = "The client did not allow reading /who results.",
+    ["Штатный Who: получено %d из %d. Можно импортировать."] = "Built-in Who: received %d of %d. Ready to import.",
+    ["Клиент заблокировал /who. Попробуй «Открыть Who»."] = "The client blocked /who. Try Open Who.",
+    ["Клиент заблокировал штатный Who. Проверь, работает ли его поиск без других аддонов."] = "The client blocked built-in Who. Check whether it works with other addons disabled.",
+    ["Дождись окончания текущего /who."] = "Wait for the current /who search.",
+    ["Дождись ответа штатного Who."] = "Wait for the built-in Who results.",
+    ["Сначала обнови список в штатной вкладке Who, затем нажми «Импорт Who»."] = "Refresh the built-in Who list, then click Import Who.",
+    ["Некорректный запрос /who."] = "Invalid /who query.",
+    ["Открой штатный Who после боя."] = "Open built-in Who after combat.",
+    ["В этом клиенте недоступен импорт из штатного Who."] = "This client cannot import built-in Who results.",
+    ["Подожди %d сек. перед новым поиском Who."] = "Wait %d sec. before searching Who again.",
+    ["Открой вкладку Who вручную, обнови список и нажми «Импорт Who»."] = "Open the Who tab manually, refresh the list, then click Import Who.",
+    ["Не удалось показать вкладку Who. Открой её вручную."] = "Could not open the Who tab. Open it manually.",
+    ["Штатный Who открыт. Введи запрос в его поле поиска вручную."] = "Built-in Who is open. Enter the query manually.",
+    ["Штатный Who открыт. Нажми Search или Enter в его окне."] = "Built-in Who is open. Press Search or Enter there.",
+    ["Поиск /who недоступен в этом клиенте."] = "/who search is unavailable in this client.",
+    ["Повтори поиск /who после боя."] = "Run /who again after combat.",
+    ["Поиск /who уже идёт."] = "A /who search is already running.",
+    ["Закрой окно поиска группы."] = "Close the group finder.",
+    ["До следующего /who: %d сек."] = "Next /who in %d sec.",
+    ["Другой поиск /who прервал подготовку запроса. Повтори поиск после паузы."] = "Another /who search interrupted query setup. Try again after the cooldown.",
+    ["Прямой Who не может направить результаты в окно. Попробуй «Открыть Who»."] = "Direct Who cannot route results to the window. Try Open Who.",
+    ["Не удалось подтвердить отправку /who. Попробуй «Открыть Who»."] = "Could not confirm the /who request. Try Open Who.",
+    ["Не удалось запустить /who. Попробуй «Открыть Who»."] = "Could not run /who. Try Open Who.",
+    ["Прямой Who: SendWho вызван, жду WHO_LIST_UPDATE ("] = "Direct Who: SendWho called, waiting for WHO_LIST_UPDATE (",
+    ["WoW вернул игроков из другой зоны."] = "WoW returned players from another zone.",
+    ["WoW вернул игроков вне указанного диапазона."] = "WoW returned players outside the requested range.",
+    ["Прямой Who: за %d сек. не пришло событие WHO_LIST_UPDATE."] = "Direct Who: no WHO_LIST_UPDATE after %d sec.",
+    [" Во время поиска изменился маршрут результатов."] = " Result routing changed during the search.",
+    ["Некорректный диапазон поиска /who."] = "Invalid /who search range.",
+    ["Не удалось подтвердить ответ /who. Повтори этот диапазон."] = "Could not verify the /who results. Search this range again.",
+    ["Ответ /who пришёл для другого диапазона. Повтори поиск."] = "/who returned a different range. Repeat the search.",
+    ["Этот ответ /who устарел. Повтори текущий диапазон."] = "The /who results are stale. Search the current range again.",
+    ["Во Who есть результаты, но не удалось их прочитать. Повтори диапазон."] = "Who returned results that could not be read. Search the range again.",
+    [" Следующий диапазон: %d–%d."] = " Next range: %d–%d.",
+    [" На одном или нескольких уровнях Who показал только часть списка. Сузь поиск по зоне."] = " Who returned a partial list for one or more levels. Narrow the search by zone.",
+    [" Часть результатов WoW не удалось прочитать. Повтори поиск, чтобы обновить список."] = " Some WoW results could not be read. Search again to refresh the list.",
+    [" Все диапазоны проверены."] = " All ranges checked.",
+    [" Список содержит до %d недавно найденных игроков."] = " The list holds up to %d recently found players.",
+    ["Сообщение не может начинаться с команды /."] = "The message cannot begin with a slash command.",
+    ["Введи обычный текст без ссылок, разметки и управляющих символов."] = "Enter plain text without links, markup or control characters.",
+    ["В тексте есть повреждённый символ UTF-8."] = "The text contains invalid UTF-8.",
+    ["Введи шаблон сообщения."] = "Enter a message template.",
+    ["Шаблон длиннее 255 байт."] = "The template exceeds 255 bytes.",
+    ["Готовое сообщение длиннее 255 байт."] = "The resulting message exceeds 255 bytes.",
+    ["Не удалось определить имя игрока."] = "Could not identify the player name.",
+    ["Для общего чата используй только {guild}."] = "Only use {guild} in the General announcement.",
+    ["Не удалось проверить кандидата."] = "Could not verify the candidate.",
+    ["Есть ответ в очереди."] = "A reply is already queued.",
+    ["Отправка не подтверждена · ждём выбранный срок."] = "Delivery unconfirmed · repeat cooldown active.",
+    ["Уже писали · без повторов"] = "Already contacted · no repeats",
+    ["Недавно уже писали."] = "Already contacted recently.",
+    ["Ответ уже отсутствует."] = "The reply is no longer available.",
+    ["Язык"] = "Language",
+    ["Авто (%s)"] = "Auto (%s)",
+}
+
+Localization.Options = { "auto", "enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR", "koKR", "ruRU", "zhCN", "zhTW" }
+local names = {
+    enUS = "English", deDE = "Deutsch", esES = "Español (España)", esMX = "Español (Latinoamérica)",
+    frFR = "Français", itIT = "Italiano", ptBR = "Português (Brasil)",
+    koKR = "한국어", ruRU = "Русский", zhCN = "简体中文", zhTW = "繁體中文",
+}
+local fallbackNames = { koKR = "Korean", zhCN = "Chinese (Simplified)", zhTW = "Chinese (Traditional)" }
+local scriptFonts = {
+    koKR = "Fonts\\2002.TTF",
+    zhCN = "Fonts\\ARKai_T.ttf",
+    zhTW = "Fonts\\bHEI00M.ttf",
+}
+local native = type(GetLocale) == "function" and GetLocale() or "ruRU"
+local clientLocale = names[native] and native or "enUS"
+local catalogs = { enUS = english }
+local bindings = setmetatable({}, { __mode = "k" })
+local fonts = setmetatable({}, { __mode = "k" })
+local observers = {}
+local scriptFontPaths = {}
+local findScriptFont, fontProbe
+local isSecret = issecretvalue or function() return false end
+
+function Localization.AddTranslations(locale, translations)
+    catalogs[locale] = translations
+end
+
+function Localization.Get()
+    local saved = GuildWelcomeForeverDB and GuildWelcomeForeverDB.forceLocale
+    if saved == "enGB" then return "enUS" end
+    return names[saved] and saved or "auto"
+end
+
+function Localization.Resolve(value)
+    value = value or Localization.Get()
+    return value == "auto" and clientLocale or value
+end
+
+function Localization.CaptionLocale(value)
+    if value ~= "auto" then return value end
+    local active = Localization.Resolve()
+    return scriptFonts[active] and active or clientLocale
+end
+
+function Localization.Text(source)
+    local locale = Localization.Resolve()
+    if scriptFonts[locale] and findScriptFont(locale) == false then locale = "enUS" end
+    if locale == "ruRU" then return source end
+    local catalog = catalogs[locale]
+    if locale == "esMX" and not (catalog and catalog[source]) then catalog = catalogs.esES end
+    return (catalog and catalog[source]) or english[source] or source
+end
+
+function Localization.Name(value, fontAvailable)
+    local locale = Localization.Resolve(value)
+    local canShowNative = fontAvailable ~= false and Localization.CaptionLocale(value) == locale
+    local name = (not canShowNative and fallbackNames[locale]) or names[locale]
+    if value == "auto" then
+        return Localization.Text("Авто (%s)"):format(name)
+    end
+    return name
+end
+
+local function setScriptFont(control, path, size)
+    local ok, result = pcall(control.SetFont, control, path, size, "")
+    if not ok or isSecret(result) or result == false then return false end
+    local read, effective, actualSize = pcall(control.GetFont, control)
+    if read and isSecret(effective) then return false end
+    if read and not isSecret(effective) and type(effective) == "string" then
+        return effective:lower():gsub("/", "\\") == path:lower():gsub("/", "\\")
+            and not isSecret(actualSize) and type(actualSize) == "number" and math.abs(actualSize - size) < 0.01
+    end
+    return result == true
+end
+
+findScriptFont = function(locale)
+    if scriptFontPaths[locale] ~= nil then return scriptFontPaths[locale] end
+    if fontProbe == nil and type(CreateFont) == "function" then
+        local ok, probe = pcall(CreateFont, "GuildWelcomeForeverLocaleFontProbe")
+        fontProbe = ok and not isSecret(probe) and probe or false
+    end
+    if not fontProbe then return nil end
+    local path = scriptFonts[locale]
+    if setScriptFont(fontProbe, path, 14) then
+        scriptFontPaths[locale] = path
+    elseif locale == clientLocale and type(STANDARD_TEXT_FONT) == "string"
+        and setScriptFont(fontProbe, STANDARD_TEXT_FONT, 14) then
+        scriptFontPaths[locale] = STANDARD_TEXT_FONT
+    else
+        scriptFontPaths[locale] = false
+    end
+    return scriptFontPaths[locale]
+end
+
+local function applyFont(control, size, value)
+    local locale = Localization.Resolve(value)
+    local scriptFont = scriptFonts[locale]
+    if scriptFont then
+        local path = findScriptFont(locale)
+        if path ~= false and setScriptFont(control, path or scriptFont, size) then return true end
+        if path == nil and clientLocale == locale and type(STANDARD_TEXT_FONT) == "string" then
+            if setScriptFont(control, STANDARD_TEXT_FONT, size) then return true end
+        end
+        if path == nil and value == nil then scriptFontPaths[locale] = false end
+    end
+    if not setScriptFont(control, "Fonts\\ARIALN.TTF", size) and type(STANDARD_TEXT_FONT) == "string" then
+        setScriptFont(control, STANDARD_TEXT_FONT, size)
+    end
+    return not scriptFont
+end
+
+function Localization.Font(control, size, value)
+    fonts[control] = { size = size, value = value }
+    return applyFont(control, size, value)
+end
+
+function Localization.Bind(control, source)
+    if english[source] then bindings[control] = source end
+    control:SetText(Localization.Text(source))
+end
+
+function Localization.Observe(callback)
+    observers[#observers + 1] = callback
+end
+
+function Localization.Set(value)
+    if not GuildWelcomeForeverDB or (value ~= "auto" and not names[value]) then return false end
+    if GuildWelcomeForeverDB.forceLocale == value then return true end
+    GuildWelcomeForeverDB.forceLocale = value
+    for control, font in pairs(fonts) do applyFont(control, font.size, font.value) end
+    for control, source in pairs(bindings) do control:SetText(Localization.Text(source)) end
+    for _, observer in ipairs(observers) do observer() end
+    return true
+end

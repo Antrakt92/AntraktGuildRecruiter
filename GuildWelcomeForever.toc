@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: |cff5ee0b2Antrakt Guild Recruiter|r
+## Category: Antrakt92
+## Notes: Guild recruitment, roster management and welcome drafts for World of Warcraft: Forever.
+## Notes-ruRU: Рекрутинг, управление составом и приветствия в World of Warcraft: Forever.
+## Author: Antrakt
+## Version: 1.0.0
+## IconTexture: Interface\AddOns\GuildWelcomeForever\Media\Icon.tga
+## X-License: Custom (see LICENSE)
+## X-Website: https://github.com/Antrakt92/AntraktGuildRecruiter
+## X-Curse-Project-ID: 1840735
+## SavedVariablesPerCharacter: GuildWelcomeForeverDB
+
+Localization.lua
+LocalizationTranslations.lua
+RecruitmentModel.lua
+RecruitmentScan.lua
+RecruitmentSession.lua
+RecruitmentWindow.lua
+GuildManagement.lua
+WhoSearch.lua
+GuildWelcomeForever.lua
+RecruitmentUI.lua

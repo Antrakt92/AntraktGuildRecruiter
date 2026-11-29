@@ -1,0 +1,2440 @@
+local root = assert(arg[1], "pass addon directory")
+local combatStart = arg[2] == "combat-runtime"
+local keyboardFallback = arg[2] == "keyboard-fallback-runtime"
+local foreverInvite = arg[2] == "forever-invite-runtime"
+local lateGuild = arg[2] == "resume-late-runtime"
+local hiddenLogin = arg[2] == "hidden-login" or lateGuild
+local generalStart = arg[2] == "general-start-runtime"
+local generalRelog = arg[2] == "general-relog-runtime"
+local resumeAfterRelog = arg[2] == "resume-runtime" or lateGuild
+local badgeHistory = arg[2] == "badge-history-runtime"
+local languageRuntime = arg[2] == "language-runtime"
+local fullRuntime = arg[2] == "runtime" or combatStart or keyboardFallback or foreverInvite or hiddenLogin or generalStart
+    or generalRelog or resumeAfterRelog or badgeHistory or languageRuntime
+local addon, notices = {}, {}
+local frames = {}
+local methods = {}
+local noop = function() end
+local guild = "Demo Guild"
+local clock = 1000
+local serverOffset = 0
+local restrictedClubID = {}
+issecretvalue = function(value) return value == restrictedClubID end
+local nativeObservedAt, nativeRows, nativeBounds
+local guildMembership = true
+local zone = "Западный Край"
+local searchCallback, searchFilter, opened, activeEdit, badRecipient, wrongChannel, nativeFilter
+local draftReadFailures = 0
+local timers, contacts, invites, announcements = {}, {}, {}, {}
+local combat, instanceType, chatLocked, keyboardFocus, sendMode, held = false, "none", false, nil, "silent", {}
+local publicChannel, publicSendMode
+local blockInvite, inviteCalls = false, 0
+local boundChord, controlDown
+
+function methods:SetScript(event, action) self.scripts[event] = action end
+function methods:SetFont(path, size)
+    self.fontPath, self.fontSize = path, size
+    return true
+end
+function methods:SetTexture(path) self.texture = path end
+function methods:SetEnabled(enabled) self.enabled = enabled end
+function methods:GetName() return self.name end
+function methods:SetText(text)
+    self.text = text
+    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
+end
+function methods:GetText() return self.text or "" end
+function methods:SetChecked(checked) self.checked = checked end
+function methods:GetChecked() return self.checked end
+function methods:IsShown() return self.shown end
+function methods:SetShown(shown) self.shown = shown end
+function methods:Show()
+    if self.shown ~= true then
+        self.shown = true
+        if self.scripts.OnShow then self.scripts.OnShow(self) end
+    end
+end
+function methods:Hide()
+    if self.shown ~= false then
+        self.shown = false
+        if self.scripts.OnHide then self.scripts.OnHide(self) end
+    end
+end
+function methods:GetFontString() return self end
+function methods:RegisterEvent(event) self.events[event] = true end
+function methods:UnregisterEvent(event) self.events[event] = nil end
+function methods:HasFocus() return self.focused == true end
+function methods:ClearFocus() self.focused = false end
+function methods:SetFocus() self.focused = true end
+function methods:HighlightText() self.highlighted = true end
+function methods:EnableKeyboard(enabled) self.keyboard = enabled end
+function methods:SetPropagateKeyboardInput(enabled) self.propagate = enabled end
+if keyboardFallback then
+    function methods:GetPropagateKeyboardInput() error("Keyboard propagation query unavailable") end
+end
+if not keyboardFallback then
+    function methods:GetPropagateKeyboardInput() return self.propagate end
+end
+function methods:SetSize(width, height) self.width, self.height = width, height end
+function methods:SetFrameStrata(strata) self.strata = strata end
+function methods:GetWidth() return self.width end
+function methods:GetHeight() return self.height end
+function methods:GetEffectiveScale() return 1 end
+function methods:GetCenter() return 640, 400 end
+function methods:HookScript(event, action)
+    local previous = self.scripts[event]
+    self.scripts[event] = function(...)
+        if previous then previous(...) end
+        action(...)
+    end
+end
+
+function CreateFrame(_, name, parent)
+    local frame = setmetatable({ name = name, parent = parent, scripts = {}, events = {} }, {
+        __index = function(_, key)
+            if key == "entry" then return nil end
+            return methods[key] or noop
+        end,
+    })
+    frame.CreateFontString = function(self) return CreateFrame("FontString", nil, self) end
+    frame.CreateTexture = frame.CreateFontString
+    frames[#frames + 1] = frame
+    if name then _G[name] = frame end
+    return frame
+end
+
+local function equal(actual, expected)
+    assert(actual == expected, ("expected %s, got %s"):format(tostring(expected), tostring(actual)))
+end
+
+local function emit(event, ...)
+    for _, frame in ipairs(frames) do
+        if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
+    end
+end
+
+local function advance(seconds)
+    clock = clock + seconds
+    local due = {}
+    for i = #timers, 1, -1 do
+        if timers[i].at <= clock then table.insert(due, 1, table.remove(timers, i)) end
+    end
+    for _, timer in ipairs(due) do timer.callback() end
+end
+
+local function click(control) control.scripts.OnClick(control) end
+
+local function keyDown(key)
+    local listener = assert(GuildRecruiterForeverInput)
+    held[key] = true
+    listener.scripts.OnKeyDown(listener, key)
+end
+
+local function keyUp(key)
+    local listener = assert(GuildRecruiterForeverInput)
+    held[key] = nil
+    listener.scripts.OnKeyUp(listener, key)
+end
+
+local function press(key)
+    keyDown(key)
+    keyUp(key)
+end
+
+local function worldClick()
+    WorldFrame.scripts.OnMouseDown(WorldFrame, "LeftButton")
+end
+
+SlashCmdList, UISpecialFrames = {}, {}
+DEFAULT_CHAT_FRAME = {}
+GuildWelcomeForeverDB = { template = "Старое приветствие" }
+tinsert = table.insert
+GetGuildInfo = function() return guild end
+ERR_GUILD_INVITE_S = "Ты пригласил %s вступить в гильдию."
+IsInGuild = function() return guildMembership end
+GetServerTime = function() return clock + serverOffset end
+GetTime = function() return clock end
+GetRealmName = function() return "Realm" end
+GetNormalizedRealmName = GetRealmName
+UnitFullName = function() return "Моё Имя", "Realm" end
+UnitGUID = function(unit) if unit == "player" then return "Player-1-00000001" end end
+GetRealZoneText = function() return zone end
+WHO_TAG_ZONE = "z-"
+CanGuildInvite = function() return true end
+InCombatLockdown = function() return combat end
+IsInInstance = function() return instanceType ~= "none", instanceType end
+IsKeyDown = function(key) return held[key] == true end
+IsControlKeyDown = function() return controlDown == true end
+GetBindingAction = function(chord)
+    return boundChord == chord and "GUILDRECRUITFOREVER_NEXT" or ""
+end
+GetCurrentKeyBoardFocus = function() return keyboardFocus end
+WorldFrame = CreateFrame("Frame", "WorldFrame")
+C_Timer = { After = function(seconds, callback)
+    timers[#timers + 1] = { at = clock + seconds, callback = callback }
+end }
+C_ChatInfo = {
+    InChatMessagingLockdown = function() return chatLocked end,
+    GetGeneralChannelLocalID = function() return publicChannel end,
+    SendChatMessage = function(message, channel, language, target)
+        if channel == "CHANNEL" then
+            if publicSendMode == "blocked" then
+                emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_ChatInfo.SendChatMessage")
+            else
+                announcements[#announcements + 1] = { message = message, target = target }
+            end
+            return
+        end
+        equal(channel, "WHISPER")
+        equal(language, nil)
+        if sendMode == "forbidden" then
+            emit("ADDON_ACTION_FORBIDDEN", "GuildWelcomeForever", "C_ChatInfo.SendChatMessage")
+            return
+        end
+        if sendMode == "error" then error("SendChatMessage unavailable") end
+        contacts[#contacts + 1] = { name = target, message = message }
+        if sendMode == "confirmed" then emit("CHAT_MSG_WHISPER_INFORM", message, target) end
+    end,
+}
+C_GuildInfo = { Invite = function(target)
+    inviteCalls = inviteCalls + 1
+    if blockInvite then
+        emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_GuildInfo.Invite")
+    else
+        invites[#invites + 1] = target
+    end
+end }
+print = function(text) notices[#notices + 1] = text end
+
+addon.WhoSearch = {
+    Search = function(_, filter, callback)
+        searchFilter, searchCallback = filter, callback
+        return true
+    end,
+    ImportLatest = function()
+        local rows = nativeRows or { { name = "Импортированный Игрок", guild = "", level = 20 } }
+        local panel = GuildRecruiterForeverPanel
+        local limits = nativeBounds or { tonumber(panel.minimum:GetText()), tonumber(panel.maximum:GetText()) }
+        return rows, nil, #rows, nil, nativeObservedAt or clock, limits[1], limits[2]
+    end,
+    OpenNative = function(_, filter)
+        nativeFilter = filter
+        return true
+    end,
+}
+addon.RecruitmentWindow = {
+    Attach = function(frame, handle, preferences, key, defaultPosition)
+        assert(frame and handle and preferences == GuildWelcomeForeverDB)
+        frame.layoutKey = key
+        frame.layoutDefault = defaultPosition
+    end,
+    Reset = function(frame, preferences, key)
+        assert(frame.layoutKey == key and preferences == GuildWelcomeForeverDB)
+    end,
+    Reflow = function(frame, beforeRestore)
+        assert(frame.layoutKey)
+        if beforeRestore then beforeRestore(frame) end
+        frame.reflowCount = (rawget(frame, "reflowCount") or 0) + 1
+    end,
+}
+ChatFrameUtil = {
+    GetActiveWindow = function() return activeEdit end,
+    DeactivateChat = function(edit) if activeEdit == edit then activeEdit = nil end end,
+    OpenChat = function(initial, chatFrame)
+        assert(chatFrame == DEFAULT_CHAT_FRAME)
+        opened = {
+            initial = initial, kind = "SAY", text = "",
+            SetText = function(self, text) self.text = text end,
+            SetTellTarget = function(self, name) self.target = name end,
+            SetChatType = function(self, kind) self.kind = kind end,
+            GetChatType = function(self) return wrongChannel and "GUILD" or self.kind end,
+            GetTellTarget = function(self) return badRecipient and "Другой Игрок" or self.target end,
+            GetText = function(self)
+                if self.text ~= "" and draftReadFailures > 0 then
+                    draftReadFailures = draftReadFailures - 1
+                    error("Temporarily unavailable draft text")
+                end
+                return self.text
+            end,
+        }
+        activeEdit = opened
+        return opened
+    end,
+}
+
+hooksecurefunc = function(object, key, callback)
+    local original = object[key]
+    object[key] = function(...)
+        original(...)
+        callback(...)
+    end
+end
+
+local function loadModule(file)
+    assert(loadfile(root .. "/" .. file))("GuildWelcomeForever", addon)
+end
+
+if fullRuntime then
+    if foreverInvite then WOW_PROJECT_ID, WOW_PROJECT_CAMELOT = 18, 18 end
+    if languageRuntime then
+        GetLocale = function() return "enGB" end
+        WOW_PROJECT_ID, WOW_PROJECT_CAMELOT = 18, 18
+    end
+    local whoRows, whoQueries = {}, 0
+    UIParent = CreateFrame("Frame", "UIParent")
+    UIParent:SetSize(1280, 800)
+    Enum = { SocialWhoOrigin = { Social = 1 } }
+    local historyClub, historyRequests = 81, 0
+    if badgeHistory then
+        C_Club = { GetGuildClubId = function() return historyClub end }
+        QueryGuildEventLog = function() historyRequests = historyRequests + 1 end
+        GetNumGuildEvents = function() return 4 end
+        GetGuildEventInfo = function(index)
+            local character = index == 3 and "Другой Рекрутер" or "Моё Имя"
+            return index == 4 and "join" or "invite", character, "Другой Игрок " .. index, nil, 0, 0, 1, 0
+        end
+    end
+    C_FriendList = {
+        SendWho = function(filter, origin)
+            assert(origin == 1)
+            whoQueries, searchFilter = whoQueries + 1, filter
+        end,
+        SetWhoToUi = function() end,
+        GetNumWhoResults = function() return #whoRows, #whoRows end,
+        GetWhoInfo = function(index) return whoRows[index] end,
+    }
+    local toc = assert(io.open(root .. "/GuildWelcomeForever.toc"))
+    for line in toc:lines() do
+        local file = line:match("^([%w]+%.lua)%s*$")
+        if file then loadModule(file) end
+    end
+    toc:close()
+    if languageRuntime then GuildWelcomeForeverDB.forceLocale = "ruRU" end
+    emit("ADDON_LOADED", "GuildWelcomeForever")
+    if languageRuntime then
+        local catalogs = {}
+        assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", {
+            Localization = { AddTranslations = function(locale, strings) catalogs[locale] = strings end },
+        })
+        local function formatSignature(text)
+            local args = {}
+            for specifier in text:gmatch("%%(%d*[ds])") do args[#args + 1] = specifier end
+            return table.concat(args, "/")
+        end
+        for locale, strings in pairs(catalogs) do
+            for key, translated in pairs(strings) do
+                assert(type(translated) == "string" and translated ~= "" and not translated:find("⁇", 1, true),
+                    locale .. " has an unreadable translation for " .. key)
+                equal(formatSignature(translated), formatSignature(key))
+            end
+        end
+        local template = "Моя личка для {first}"
+        GuildWelcomeForeverDB.recruitment = { [guild] = { template = template } }
+        emit("PLAYER_ENTERING_WORLD", true, false)
+        local badge = assert(GuildRecruiterForeverCompact)
+        local panel = assert(GuildRecruiterForeverPanel)
+        equal(badge.toggle.text, "Старт")
+        equal(panel.language.text, "Русский")
+        local arrowFound
+        for _, region in ipairs(frames) do
+            if region.parent == panel.language and rawget(region, "texture") ==
+                "Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up" then
+                arrowFound = true
+            end
+        end
+        assert(arrowFound, "the language selector needs a font-independent arrow")
+        equal(BINDING_NAME_GUILDRECRUITFOREVER_NEXT, "Действие рекрутера (доп. клавиша)")
+
+        click(badge.expand)
+        local tooLong = string.rep("a", 245) .. "{first}"
+        panel.template:SetText(tooLong)
+        equal(panel.saveWhisper.enabled, false)
+        click(panel.language)
+        equal(panel.languageMenu:IsShown(), true)
+        local function selectLanguage(caption)
+            for _, control in ipairs(frames) do
+                if control.parent == panel.languageMenu and control:GetText() == caption then
+                    click(control)
+                    return
+                end
+            end
+            error("missing language option: " .. caption)
+        end
+        selectLanguage("English")
+        equal(GuildWelcomeForeverDB.forceLocale, "enUS")
+        equal(panel.languageMenu:IsShown(), false)
+        equal(panel.sessionToggle.text, "Start")
+        equal(panel.repeatButtons.month.text, "• 30 days")
+        equal(badge.toggle.text, "Start")
+        equal(panel.template:GetText(), tooLong)
+        equal(panel.saveWhisper.enabled, false)
+        equal(GuildWelcomeForeverDB.recruitment[guild].template, template)
+        equal(addon.WhoSearch:GetStatus(), "No Who search has run yet.")
+        assert(addon.WhoSearch:Search("1-30", function() end))
+        assert(addon.WhoSearch:GetStatus():find("waiting for WHO_LIST_UPDATE", 1, true))
+        assert(addon.Localization.Set("ruRU"))
+        assert(addon.WhoSearch:GetStatus():find("жду WHO_LIST_UPDATE", 1, true))
+        emit("WHO_LIST_UPDATE")
+        advance(0)
+        equal(addon.WhoSearch:GetStatus(), "Прямой Who: получено 0 из 0.")
+        assert(addon.Localization.Set("enUS"))
+        equal(addon.WhoSearch:GetStatus(), "Direct Who: received 0 of 0.")
+        equal(addon.RecruitmentModel.New({}):Render("Alex", "Guild", ""), nil)
+        SlashCmdList.GUILDWELCOMEFOREVER()
+        equal(GuildWelcomeForeverPanel.prepare.text, "Draft in chat")
+        equal(GuildWelcomeForeverPanel.status.text, "The queue is empty")
+        SlashCmdList.GUILDRECRUITERFOREVER_MANAGE()
+        equal(GuildRecruiterForeverManagement.activity.text, "Guild Log")
+
+        assert(addon.Localization.Set("ruRU"))
+        equal(GuildWelcomeForeverPanel.prepare.text, "Вставить в чат")
+        equal(GuildRecruiterForeverManagement.activity.text, "Журнал гильдии")
+        addon.OpenRecruitment()
+        click(panel.language)
+        selectLanguage("Авто (English)")
+        equal(panel.language.text, "Auto (English)")
+        equal(GuildWelcomeForeverDB.forceLocale, "auto")
+        local expected = {
+            { "Deutsch", "deDE", "Start", "Gildenprotokoll" },
+            { "Español (España)", "esES", "Iniciar", "Registro de hermandad" },
+            { "Español (Latinoamérica)", "esMX", "Iniciar", "Registro de hermandad" },
+            { "Français", "frFR", "Démarrer", "Journal de guilde" },
+            { "Italiano", "itIT", "Avvia", "Registro gilda" },
+            { "Português (Brasil)", "ptBR", "Iniciar", "Registro da guilda" },
+            { "한국어", "koKR", "시작", "길드 기록", "Fonts\\2002.TTF" },
+            { "简体中文", "zhCN", "开始", "公会日志", "Fonts\\ARKai_T.ttf" },
+            { "繁體中文", "zhTW", "開始", "公會紀錄", "Fonts\\bHEI00M.ttf" },
+        }
+        equal(#addon.Localization.Options, 12)
+        for _, locale in ipairs(expected) do
+            click(panel.language)
+            selectLanguage(locale[1])
+            equal(GuildWelcomeForeverDB.forceLocale, locale[2])
+            equal(panel.sessionToggle.text, locale[3])
+            equal(GuildRecruiterForeverManagement.activity.text, locale[4])
+            equal(panel.language.fontPath, locale[5] or "Fonts\\ARIALN.TTF")
+            equal(GuildWelcomeForeverDB.recruitment[guild].template, template)
+        end
+        assert(addon.Localization.Set("auto"))
+        assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+        equal(addon.Localization.Get(), "auto")
+        equal(addon.Localization.Text("Старт"), "Start")
+        equal(addon.Localization.Name("koKR", false), "Korean")
+        GetLocale = function() return "zhTW" end
+        assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+        assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
+        equal(addon.Localization.Resolve(), "zhTW")
+        equal(addon.Localization.Text("Старт"), "開始")
+        io.write("GuildWelcomeForever: language picker, live refresh, templates and persistence passed\n")
+        return
+    end
+    if badgeHistory then
+        GuildWelcomeForeverDB.recruitmentByClub = {
+            ["81"] = { statistics = { startedAt = clock, guildInvites = 1, recoveredWhispers = 1200 } },
+        }
+        emit("PLAYER_ENTERING_WORLD", true, false)
+        local badge = assert(GuildRecruiterForeverCompact)
+        equal(GuildRecruiterForeverManagement, nil)
+        equal(historyRequests, 1)
+        equal(badge.invites.text, "Инвайты 0/1")
+        equal(badge.summary.text, "Очередь 0 · ЛС 0/1200")
+        emit("GUILD_EVENT_LOG_UPDATE")
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(badge.invites.text, "Инвайты 0/2")
+        equal(GuildWelcomeForeverDB.recruitmentByClub["81"].statistics.guildInvites, 1)
+        equal(GuildWelcomeForeverDB.guildManagement["81"].inviteFloor, 2)
+        addon.OnGuildInviteConfirmed("Другой Игрок 1", 71)
+        equal(badge.invites.text, "Инвайты 0/2")
+        addon.OnGuildInviteConfirmed("Новый Получатель", 72)
+        equal(badge.invites.text, "Инвайты 0/3")
+        historyClub = 82
+        emit("PLAYER_GUILD_UPDATE")
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(badge.invites.text, "Инвайты 0/0")
+        historyClub = 81
+        emit("PLAYER_GUILD_UPDATE")
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(badge.invites.text, "Инвайты 0/3")
+        SlashCmdList.GUILDRECRUITERFOREVER("stats")
+        local panel = assert(GuildRecruiterForeverPanel)
+        equal(panel.statValues[1].text, "0 / 1200")
+        equal(panel.statValues[2].text, "3")
+        io.write("GuildWelcomeForever: compact invite floor from WoW journal passed\n")
+        return
+    end
+    GuildWelcomeForeverDB.recruitment = {
+        [guild] = { announcementEnabled = generalStart or generalRelog, nextAnnouncementAt = clock + 1800 },
+    }
+    local persistedProfile = GuildWelcomeForeverDB.recruitment[guild]
+    if generalStart or generalRelog then publicChannel = 7 end
+    if generalRelog then
+        persistedProfile.lastAnnouncementAt = clock - 60
+        persistedProfile.lastConfirmedAnnouncementAt = clock - 59
+        persistedProfile.lastStartedAt = clock - 60
+        persistedProfile.lastStoppedAt = clock - 10
+    end
+    if resumeAfterRelog then
+        persistedProfile.recruitmentActive = true
+        persistedProfile.lastStartedAt = clock - 90
+        persistedProfile.statistics = { startedAt = clock - 90, guildInvites = 7 }
+    end
+    if hiddenLogin then GuildWelcomeForeverDB.showRecruitmentBadge = false end
+    local initialGuild = guild
+    if lateGuild then guild = nil end
+    emit("PLAYER_ENTERING_WORLD", true, false)
+    if hiddenLogin then
+        equal(GuildRecruiterForeverCompact, nil)
+        equal(GuildRecruiterForeverPanel, nil)
+        if lateGuild then
+            guild = initialGuild
+            emit("PLAYER_GUILD_UPDATE")
+            equal(GuildRecruiterForeverCompact, nil)
+            equal(GuildRecruiterForeverPanel.shown, false)
+            equal(GuildRecruiterForeverInput.shown, true)
+        end
+        SlashCmdList.GUILDRECRUITERFOREVER("compact")
+    end
+    local panel = assert(GuildRecruiterForeverPanel)
+    local badge = assert(GuildRecruiterForeverCompact)
+    equal(badge.shown, true)
+    equal(panel.shown, false)
+    equal(badge.toggle.text, resumeAfterRelog and "Стоп" or "Старт")
+    equal(#announcements, 0)
+    equal(badge.width, 244)
+    equal(badge.height, 84)
+    equal(badge.invites.text, resumeAfterRelog and "Инвайты 0/7" or "Инвайты 0/0")
+    equal(panel.settingsView.shown, true)
+    equal(panel.detailsView.shown, false)
+    equal(rawget(panel, "sessionNext"), nil)
+    equal(panel.repeatButtons.month.text, "• 30 дней")
+    combat = combatStart
+    if resumeAfterRelog then
+        equal(whoQueries, 0)
+        local lastStarted = persistedProfile.lastStartedAt
+        advance(1)
+        press("D")
+        equal(whoQueries, 0)
+        advance(1)
+        press("D")
+        equal(persistedProfile.lastStartedAt, lastStarted)
+    else
+        click(badge.toggle)
+        equal(persistedProfile.lastStartedAt, clock)
+    end
+    if generalRelog then
+        equal(#announcements, 0)
+        equal(persistedProfile.lastAnnouncementAt, clock - 60)
+        equal(persistedProfile.lastConfirmedAnnouncementAt, clock - 59)
+    end
+    if generalStart then
+        equal(#announcements, 1)
+        equal(announcements[1].target, "7")
+        assert(announcements[1].message:find(guild, 1, true))
+        equal(whoQueries, 0)
+        equal(GuildWelcomeForeverDB.recruitment[guild].lastAnnouncementAt, clock)
+        advance(1)
+        press("W")
+    end
+    if combatStart then
+        equal(GuildRecruiterForeverInput, nil)
+        equal(whoQueries, 0)
+        combat = false
+        emit("PLAYER_REGEN_ENABLED")
+        equal(whoQueries, 0)
+        press("W")
+    end
+    equal(searchFilter, "1-30")
+    equal(badge.toggle.text, "Стоп")
+    equal(badge.detail.text, "Идёт поиск")
+    if keyboardFallback then
+        equal(rawget(GuildRecruiterForeverInput, "keyboard"), nil)
+        whoRows = { { fullName = "Кандидат Мышью", fullGuildName = "", level = 15 } }
+        emit("WHO_LIST_UPDATE")
+        advance(1)
+        worldClick()
+        equal(contacts[1].name, "Кандидат Мышью")
+        io.write("GuildWelcomeForever: keyboard fallback after propagation API error passed\n")
+        return
+    end
+    click(badge.expand)
+    equal(badge.shown, false)
+    equal(panel.shown, true)
+    equal(GuildRecruiterForeverInput.keyboard, true)
+    equal(GuildRecruiterForeverInput.propagate, true)
+    press("SPACE")
+    equal(whoQueries, 1)
+
+    whoRows = {
+        { fullName = "Альма Длинная", fullGuildName = "", level = 13, classStr = "Друид" },
+        { fullName = "Из Гильдии", fullGuildName = "Other Guild", level = 14, classStr = "Воин" },
+    }
+    emit("WHO_LIST_UPDATE")
+    equal(opened, nil)
+    advance(0)
+    equal(panel.rows[1].entry.name, "Альма Длинная")
+    equal(panel.rows[2].entry, nil)
+
+    advance(1)
+    equal(#contacts, 0)
+    if combatStart then
+        combat, chatLocked = true, true
+        worldClick()
+        equal(#contacts, 0)
+        advance(1)
+        chatLocked, instanceType = false, "pvp"
+        worldClick()
+        equal(#contacts, 0)
+        advance(1)
+        instanceType = "none"
+    end
+    keyDown("W")
+    equal(contacts[1].name, "Альма Длинная")
+    if combatStart then combat = false end
+    local message = contacts[1].message
+    equal(opened, nil)
+    keyDown("W")
+    equal(#contacts, 1)
+    keyUp("W")
+    local consent = foreverInvite and "Погнали, go!" or "да"
+    emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
+    equal(#notices, 0)
+    emit("CHAT_MSG_WHISPER_INFORM", message, "Альма Длинная")
+    if combatStart then serverOffset = -600 end
+    emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
+    equal(#notices, 1)
+    if combatStart then serverOffset = 0 end
+    if foreverInvite then
+        advance(1)
+        worldClick()
+        equal(inviteCalls, 0)
+        click(panel.collapse)
+        equal(badge.quickReplies.text, "Ответы 1")
+        badge.scripts.OnUpdate(badge, 0.5)
+        local glow = badge.replyGlow.shown
+        advance(0.5)
+        badge.scripts.OnUpdate(badge, 0.5)
+        assert(badge.replyGlow.shown ~= glow, "pending replies pulse")
+        local checkInvite = CanGuildInvite
+        CanGuildInvite = function() return false end
+        click(badge.quickReplies)
+        equal(badge.command.shown, false)
+        assert(panel.mainNotice.text:find("права приглашать", 1, true))
+        CanGuildInvite = checkInvite
+        click(badge.quickReplies)
+        equal(badge.command.focused, true)
+        local previousGuild, previousMembership = guild, guildMembership
+        guild, guildMembership = nil, true -- The membership remains, but the guild identity is unavailable.
+        emit("PLAYER_GUILD_UPDATE")
+        equal(badge.command.shown, false)
+        equal(badge.command.focused, false)
+        guild, guildMembership = previousGuild, previousMembership
+        emit("PLAYER_GUILD_UPDATE")
+        click(badge.quickReplies)
+        equal(badge.command.focused, true)
+        CanGuildInvite = function() return false end
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(badge.command.shown, false)
+        CanGuildInvite = checkInvite
+        click(badge.quickReplies)
+        equal(panel.shown, false)
+        equal(badge.command.text, "/ginvite Альма Длинная")
+        equal(badge.command.focused, true)
+        equal(badge.command.highlighted, true)
+        equal(badge.summary.shown, false)
+        badge.command.scripts.OnKeyDown(badge.command, "C")
+        advance(0)
+        equal(badge.command.focused, true)
+        controlDown = true
+        badge.command.scripts.OnKeyDown(badge.command, "C")
+        equal(badge.command.focused, true) -- Native copy runs before focus is cleared.
+        advance(0)
+        controlDown = false
+        equal(badge.command.focused, false)
+        equal(badge.command.shown, false)
+        equal(badge.summary.shown, true)
+        click(badge.quickReplies)
+        controlDown = true
+        badge.command.scripts.OnKeyDown(badge.command, "C")
+        click(badge.quickReplies)
+        advance(0)
+        controlDown = false
+        equal(badge.command.focused, true) -- An older copy callback cannot close a reopened command.
+        badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
+        equal(panel.primary.text, "Выделить команду")
+        equal(panel.command.text, "/ginvite Альма Длинная")
+        click(panel.primary)
+        equal(panel.command.focused, true)
+        equal(panel.command.highlighted, true)
+        equal(inviteCalls, 0)
+        equal(opened, nil)
+        equal(panel.rows[1].entry.inviteAttempted, false)
+        click(panel.collapse)
+        click(badge.quickReplies)
+        addon.OnGuildJoin("Альма Длинная")
+        equal(badge.command.shown, false)
+        equal(badge.replyGlow.shown, false)
+        equal(panel.rows[1].entry, nil)
+        local function inviteReceipt(message, lineId)
+            emit("CHAT_MSG_SYSTEM", message, "", "", "", "", "", 0, 0, "", 0, lineId)
+        end
+        inviteReceipt("Ты пригласил Альма Длинная в группу.", 101)
+        inviteReceipt(("Ты пригласил |Hplayer:Альма Длинная:2|h[Альма Длинная]|h вступить в гильдию."), 102)
+        inviteReceipt("Ты пригласил Альма Длинная вступить в гильдию.", 102)
+        inviteReceipt("Ты пригласил Второй Игрок вступить в гильдию.", 103)
+        inviteReceipt("Ты пригласил Альма Длинная вступить в гильдию.", 102)
+        inviteReceipt("Ты пригласил Без LineID вступить в гильдию.", 0)
+        inviteReceipt("Ты пригласил Дробный LineID вступить в гильдию.", 104.5)
+        inviteReceipt("Ты пригласил Секретный LineID вступить в гильдию.", restrictedClubID)
+        local recorded = persistedProfile.statistics
+        equal(recorded.whispers, 1)
+        equal(recorded.searches, 1)
+        equal(recorded.scanned, 2)
+        equal(recorded.uniqueScanned, 2)
+        equal(recorded.guildInvites, 2)
+        equal(badge.invites.text, "Инвайты 2/2")
+        assert(badge.summary.text:find("ЛС 1/1", 1, true))
+        click(badge.summaryButton)
+        equal(panel.statisticsView.shown, true)
+        equal(panel.statValues[2].text, "2")
+        equal(panel.statValues[4].text, "2 / 2")
+        local readJournal, journalReads = addon.RecruitmentModel.GetJournalCounts, 0
+        addon.RecruitmentModel.GetJournalCounts = function(self, timestamp)
+            journalReads = journalReads + 1
+            return readJournal(self, timestamp)
+        end
+        click(panel.collapse)
+        assert(panel.statisticsView.shown and not panel.shown)
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(journalReads, 0)
+        click(badge.summaryButton)
+        assert(journalReads > 0)
+        addon.RecruitmentModel.GetJournalCounts = readJournal
+        local originalGuild = guild
+        guild = "Другая Гильдия После Инвайта"
+        emit("PLAYER_GUILD_UPDATE")
+        local secondProfile = GuildWelcomeForeverDB.recruitment[guild]
+        inviteReceipt("Ты пригласил Цель Старой Гильдии вступить в гильдию.", 104)
+        equal(secondProfile.statistics.guildInvites, 0)
+        advance(5)
+        inviteReceipt("Ты пригласил Цель Старой Гильдии вступить в гильдию.", 104)
+        inviteReceipt("Ты пригласил Альма Длинная вступить в гильдию.", 102)
+        equal(secondProfile.statistics.guildInvites, 0)
+        inviteReceipt("Ты пригласил Цель Новой Гильдии вступить в гильдию.", 105)
+        equal(secondProfile.statistics.guildInvites, 1)
+        equal(badge.invites.text, "Инвайты 0/1")
+        guild = originalGuild
+        emit("PLAYER_GUILD_UPDATE")
+        equal(recorded.guildInvites, 2)
+        equal(badge.invites.text, "Инвайты 0/2")
+        click(panel.collapse)
+        click(badge.expand)
+        click(panel.openManagement)
+        equal(GuildRecruiterForeverManagement.shown, true)
+        equal(panel.shown, false)
+        GuildRecruiterForeverManagement:Hide()
+        local testedGuild = "Гильдия перед проверкой прав"
+        guild = testedGuild
+        local testedName = "Старый Отклик"
+        GuildWelcomeForeverDB.recruitment[guild] = { history = {
+            [addon.RecruitmentModel.NameKey(testedName)] = {
+                name = testedName, contactedAt = clock, status = "pending", message = "+", time = clock,
+            },
+        } }
+        emit("PLAYER_GUILD_UPDATE")
+        equal(badge.quickReplies.text, "Ответы 1")
+        CanGuildInvite = function()
+            CanGuildInvite = checkInvite
+            guild = "Гильдия после проверки прав"
+            emit("PLAYER_GUILD_UPDATE")
+            return true
+        end
+        click(badge.quickReplies)
+        equal(badge.command.shown, false)
+        equal(rawget(badge.command, "text") or "", "")
+        guild = testedGuild
+        emit("PLAYER_GUILD_UPDATE")
+        local setCommand = badge.command.SetText
+        badge.command.SetText = function(edit, text)
+            badge.command.SetText = setCommand
+            setCommand(edit, text)
+            guild = "Гильдия при заполнении команды"
+            emit("PLAYER_GUILD_UPDATE")
+        end
+        click(badge.quickReplies)
+        equal(badge.command.shown, false)
+        equal(badge.command.focused, false)
+        equal(badge.summary.shown, true)
+        guild = testedGuild
+        emit("PLAYER_GUILD_UPDATE")
+        local focusCommand = badge.command.SetFocus
+        badge.command.SetFocus = function(edit)
+            badge.command.SetFocus = focusCommand
+            guild = "Гильдия при установке фокуса команды"
+            emit("PLAYER_GUILD_UPDATE")
+            focusCommand(edit)
+        end
+        click(badge.quickReplies)
+        equal(badge.command.shown, false)
+        equal(badge.command.focused, false)
+        guild = testedGuild
+        emit("PLAYER_GUILD_UPDATE")
+        click(badge.quickReplies)
+        local clearCommandFocus = badge.command.ClearFocus
+        badge.command.ClearFocus = function(edit)
+            badge.command.ClearFocus = clearCommandFocus
+            clearCommandFocus(edit)
+            click(badge.quickReplies)
+            equal(edit.text, "/ginvite " .. testedName)
+        end
+        badge.command.scripts.OnEditFocusLost(badge.command)
+        equal(badge.command.text, "/ginvite " .. testedName)
+        equal(badge.command.shown, true)
+        equal(badge.summary.shown, false)
+        io.write("GuildWelcomeForever: Forever reply queue and manual invite command passed\n")
+        return
+    end
+    click(panel.collapse)
+    equal(badge.quickReplies.text, "Ответы 1")
+    click(badge.quickReplies)
+    assert(panel.height < 334)
+    equal(panel.command.text, "")
+    equal(panel.primary.text, "Пригласить")
+    click(panel.primary)
+    equal(invites[1], "Альма Длинная")
+    equal(opened, nil)
+    equal(panel.primary.text, "Запрос отправлен")
+    equal(panel.primary.enabled, false)
+    equal(whoQueries, 1)
+    local oldStop = persistedProfile.lastStoppedAt
+    emit("PLAYER_LOGOUT")
+    equal(persistedProfile.lastStoppedAt, oldStop)
+    equal(persistedProfile.lastDisconnectedAt, clock)
+    equal(persistedProfile.recruitmentActive, true)
+    equal(GuildRecruiterForeverInput.shown, false)
+    click(panel.collapse)
+    equal(badge.shown, true)
+    equal(panel.shown, false)
+    click(badge.expand)
+    equal(panel.settingsView.shown, true)
+    equal(panel.width, 420)
+    equal(panel.height, 365)
+    worldClick()
+    equal(whoQueries, 1)
+    equal(GuildRecruiterForeverInput.shown, false)
+    io.write("GuildWelcomeForever: installed TOC and end-to-end session assertions passed\n")
+    return
+end
+
+loadModule("Localization.lua")
+loadModule("RecruitmentModel.lua")
+loadModule("RecruitmentScan.lua")
+loadModule("RecruitmentSession.lua")
+loadModule("RecruitmentUI.lua")
+SlashCmdList.GUILDRECRUITERFOREVER()
+local panel = assert(GuildRecruiterForeverPanel)
+equal(panel.layoutKey, "recruitmentWindowPosition")
+click(panel.detailsToggle)
+equal(panel.minimum.text, "1")
+equal(panel.maximum.text, "30")
+equal(panel.primary.enabled, false)
+equal(GuildWelcomeForeverDB.template, "Старое приветствие")
+
+panel.zone:SetChecked(true)
+click(panel.search)
+equal(searchFilter, '1-30 z-"Западный Край"')
+equal(panel.search.enabled, false)
+searchCallback({
+    { name = "Лана Лесная-Realm", guild = "", level = 13, class = "Друид" },
+    { name = "Том Длинный", guild = "", level = 19, class = "Воин" },
+    { name = "Союзник", guild = "Demo Guild", level = 12, class = "Жрец" },
+}, nil, 3)
+equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
+equal(panel.rows[3].entry, nil)
+equal(panel.primary.enabled, true)
+
+panel.template:SetText("Привет, {first}! Ответь ginv.")
+equal(panel.primary.enabled, false)
+panel.template.scripts.OnEnterPressed(panel.template)
+equal(panel.primary.enabled, true)
+
+activeEdit = {}
+click(panel.primary)
+equal(opened, nil)
+activeEdit = nil
+chatLocked = true
+click(panel.primary)
+equal(opened, nil)
+chatLocked = false
+badRecipient = true
+click(panel.primary)
+equal(opened.text, "")
+badRecipient, activeEdit = nil, nil
+wrongChannel = true
+click(panel.primary)
+equal(opened.text, "")
+wrongChannel, activeEdit = nil, nil
+click(panel.primary)
+local body = opened.text
+equal(opened.kind, "WHISPER")
+equal(opened.target, "Лана Лесная-Realm")
+equal(body, "Привет, Лана! Ответь ginv.")
+equal(opened.initial, nil)
+emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
+equal(#notices, 0)
+emit("CHAT_MSG_WHISPER_INFORM", body, "Том Длинный")
+equal(panel.rows[1].entry.available, true)
+emit("CHAT_MSG_WHISPER_INFORM", body, "Лана Лесная")
+equal(panel.rows[1].entry.available, false)
+equal(panel.rows[2].entry.available, true)
+emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
+emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
+equal(#notices, 1)
+click(panel.replies)
+equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
+local nativeInvite = C_GuildInfo.Invite
+C_GuildInfo.Invite = nil
+click(panel.replies)
+equal(panel.command.text, "/ginvite Лана Лесная-Realm")
+activeEdit = nil
+click(panel.primary)
+equal(opened.initial, nil)
+equal(opened.text, "/ginvite Лана Лесная-Realm")
+CanGuildInvite = function() return false end
+activeEdit, opened = nil, nil
+click(panel.primary)
+equal(opened, nil)
+C_GuildInfo.Invite = nativeInvite
+
+addon.OnGuildJoin("Лана Лесная")
+equal(panel.rows[1].entry, nil)
+guild = "Другая гильдия"
+emit("PLAYER_GUILD_UPDATE")
+equal(panel.rows[1].entry, nil)
+equal(GuildWelcomeForeverDB.template, "Старое приветствие")
+click(panel.candidates)
+click(panel.nativeWho)
+equal(nativeFilter, "1-30")
+equal(panel.shown, false)
+SlashCmdList.GUILDRECRUITERFOREVER()
+click(panel.import)
+equal(panel.rows[1].entry.name, "Импортированный Игрок")
+clock = clock + 301
+opened = nil
+click(panel.primary)
+equal(opened, nil)
+equal(panel.primary.enabled, false)
+clock = clock + 1
+click(panel.search)
+local currentSearch = searchCallback
+local rememberedGuild = guild
+guild = nil
+currentSearch({}, nil, 0)
+equal(panel.search.enabled, true)
+guild = rememberedGuild
+click(panel.search)
+equal(searchFilter, "1-30")
+searchCallback({ { name = "Том Длинный", guild = "", level = 19 } }, nil, 50)
+equal(panel.search.text, "Далее 1–15")
+click(panel.search)
+equal(searchFilter, "1-15")
+searchCallback({ { name = "Джо Короткий", guild = "", level = 10 } }, nil, 10)
+equal(panel.search.text, "Далее 16–30")
+equal(panel.rows[1].entry.name, "Джо Короткий")
+equal(panel.rows[2].entry.name, "Том Длинный")
+click(panel.search)
+equal(searchFilter, "16-30")
+searchCallback({ { name = "Том Длинный", guild = "Guild", level = 19 },
+    { name = "Хью Новый", guild = "", level = 20 } }, nil, 12)
+equal(panel.search.text, "Поиск /who")
+equal(panel.rows[2].entry.name, "Хью Новый")
+equal(panel.rows[3].entry, nil)
+SlashCmdList.GUILDRECRUITERFOREVER("status")
+assert(notices[#notices - 1]:find("окно: создано", 1, true))
+
+click(panel.detailsToggle)
+equal(panel.settingsView.shown, true)
+equal(panel.detailsView.shown, false)
+click(panel.repeatButtons.never)
+equal(GuildWelcomeForeverDB.recruitment[guild].contactInterval, "never")
+panel.perRound:SetText("2")
+panel.delay:SetText("9")
+panel.autoInvite:SetChecked(true)
+C_GuildInfo.CanGuildInvite = function() return true end
+sendMode = "confirmed"
+click(panel.sessionToggle)
+equal(panel.sessionToggle.text, "Стоп")
+equal(searchFilter, "1-30")
+local firstQuery = searchCallback
+local scoutRows = {
+    { name = "Моё Имя-Realm", guild = "", level = 1 },
+    { name = "Белый Ветер", guild = "", level = 13 },
+    { name = "Красный Ветер", guild = "", level = 19 },
+    { name = "Синий Ветер", guild = "", level = 20 },
+}
+firstQuery(scoutRows, nil, #scoutRows)
+advance(1)
+combat, chatLocked = true, true
+press("W")
+combat, chatLocked, instanceType = false, false, "arena"
+worldClick()
+instanceType, keyboardFocus = "none", {}
+press("W")
+keyboardFocus, chatLocked = nil, true
+worldClick()
+chatLocked = false
+equal(#contacts, 0)
+keyDown("W")
+equal(contacts[1].name, "Белый Ветер")
+assert(panel.sessionSummary.text:find("Отправлено 1", 1, true))
+advance(8)
+worldClick()
+equal(#contacts, 1)
+advance(1)
+keyDown("W") -- Holding a key cannot dispatch even when the cooldown has elapsed.
+equal(#contacts, 1)
+keyUp("W")
+SlashCmdList.GUILDRECRUITERFOREVER()
+equal(panel.shown, false)
+worldClick()
+equal(contacts[2].name, "Красный Ветер")
+assert(panel.sessionSummary.text:find("Отправлено 2", 1, true))
+emit("CHAT_MSG_WHISPER", "ДА!", "Незнакомец")
+emit("CHAT_MSG_WHISPER", "да, но не сегодня", "Белый Ветер")
+emit("CHAT_MSG_WHISPER", "не кидай", "Белый Ветер")
+advance(1)
+press("W")
+equal(#invites, 0)
+assert(searchCallback ~= firstQuery, "the round cap must return to search")
+searchCallback(scoutRows, nil, #scoutRows)
+emit("CHAT_MSG_WHISPER", "Кидай!", "Белый Ветер")
+advance(1)
+press("W")
+equal(invites[1], "Белый Ветер")
+advance(5)
+worldClick()
+equal(#invites, 1)
+equal(#contacts, 2)
+advance(2)
+worldClick()
+equal(contacts[3].name, "Синий Ветер")
+advance(1)
+worldClick()
+local cancelledSearch = searchCallback
+assert(cancelledSearch ~= firstQuery)
+SlashCmdList.GUILDRECRUITERFOREVER("stop")
+cancelledSearch({ { name = "Отменённый Запрос", guild = "", level = 9 } }, nil, 1)
+worldClick()
+equal(#contacts, 3)
+equal(panel.sessionToggle.text, "Старт")
+
+SlashCmdList.GUILDRECRUITERFOREVER()
+advance(1)
+click(panel.sessionToggle)
+searchCallback({ { name = "Тихий Игрок", guild = "", level = 16 } }, nil, 1)
+advance(1)
+sendMode = "silent"
+worldClick()
+equal(#contacts, 3) -- Stop and Start cannot reset the configured whisper delay.
+advance(6)
+worldClick()
+equal(contacts[4].name, "Тихий Игрок")
+emit("CHAT_MSG_WHISPER_INFORM", "different text", "Тихий Игрок")
+emit("CHAT_MSG_WHISPER_INFORM", contacts[4].message, "Другой Игрок")
+advance(9)
+worldClick()
+equal(#contacts, 4)
+advance(1)
+equal(panel.sessionToggle.text, "Стоп")
+assert(panel.mainNotice.text:find("не подтвердил", 1, true))
+assert(GuildWelcomeForeverDB.recruitment[guild].history["тихий игрок"].awaitingEcho)
+emit("CHAT_MSG_WHISPER_INFORM", contacts[4].message, "Тихий Игрок")
+equal(GuildWelcomeForeverDB.recruitment[guild].history["тихий игрок"].awaitingEcho, nil)
+
+advance(1)
+worldClick()
+searchCallback({ { name = "Блокированный Игрок", guild = "", level = 17 } }, nil, 1)
+advance(13)
+worldClick()
+equal(#contacts, 4)
+advance(1)
+sendMode = "forbidden"
+worldClick()
+equal(panel.sessionToggle.text, "Стоп")
+assert(panel.mainNotice.text:find("WoW заблокировал", 1, true))
+equal(GuildWelcomeForeverDB.recruitment[guild].history["блокированный игрок"], nil)
+
+advance(1)
+worldClick()
+local failure = searchCallback
+for index = 1, 3 do
+    failure(nil, "Сервер не ответил.")
+    if index < 3 then
+        advance(11)
+        worldClick()
+        equal(searchCallback, failure)
+        advance(1)
+        worldClick()
+        assert(searchCallback ~= failure, "query retry should wait twelve seconds")
+        failure = searchCallback
+    end
+end
+equal(panel.sessionToggle.text, "Стоп")
+assert(panel.mainNotice.text:find("через 36 сек.", 1, true))
+advance(35)
+worldClick()
+equal(searchCallback, failure)
+advance(1)
+worldClick()
+assert(searchCallback ~= failure, "search resumes after three failed queries")
+local beforeGuildChange = searchCallback
+guild = "Новая Гильдия"
+emit("PLAYER_GUILD_UPDATE")
+beforeGuildChange(scoutRows, nil, #scoutRows)
+worldClick()
+equal(panel.sessionToggle.text, "Старт")
+equal(panel.repeatButtons.month.text, "• 30 дней")
+equal(#contacts, 4)
+
+advance(1)
+panel.zone:SetChecked(true)
+click(panel.sessionToggle)
+equal(searchFilter, '1-30 z-"Западный Край"')
+zone = "Элвиннский лес"
+local inOldZone = searchCallback
+emit("ZONE_CHANGED_NEW_AREA")
+assert(panel.sessionStatus.text:find("новой локации", 1, true))
+inOldZone({ { name = "Игрок Из Другой Зоны", guild = "", level = 13 } }, nil, 1)
+advance(1)
+sendMode = "confirmed"
+worldClick()
+equal(#contacts, 4)
+equal(searchCallback, inOldZone)
+advance(1)
+worldClick()
+assert(searchCallback ~= inOldZone)
+equal(searchFilter, '1-30 z-"Элвиннский лес"')
+click(panel.sessionToggle)
+searchCallback({}, nil, 0)
+
+SlashCmdList.GUILDRECRUITERFOREVER("compact")
+local bar = assert(GuildRecruiterForeverCompact)
+equal(bar.strata, "LOW")
+equal(panel.strata, "DIALOG")
+equal(bar.layoutKey, "recruitmentCompactPosition")
+equal(bar.layoutDefault.x, -0.34)
+equal(bar.layoutDefault.y, -0.08)
+equal(panel.shown, false)
+equal(bar.shown, true)
+emit("DISPLAY_SIZE_CHANGED")
+equal(bar.reflowCount, 1)
+equal(bar.toggle.text, "Старт")
+click(bar.expand)
+equal(panel.shown, true)
+equal(bar.shown, false)
+emit("UI_SCALE_CHANGED")
+equal(panel.reflowCount, 1)
+click(panel.openWhisper)
+equal(panel.whisperView.shown, true)
+equal(panel.settingsView.shown, false)
+equal(panel.height, 286)
+panel.template:SetText("Привет, {first}!")
+equal(panel.saveWhisper.enabled, true)
+click(panel.saveWhisper)
+equal(GuildWelcomeForeverDB.recruitment[guild].template, "Привет, {first}!")
+equal(panel.saveWhisper.enabled, false)
+click(panel.detailsToggle)
+equal(panel.height, 365)
+equal(panel.whisperView.shown, false)
+panel.showOnLogin:SetChecked(false)
+click(panel.showOnLogin)
+equal(GuildWelcomeForeverDB.showRecruitmentBadge, false)
+panel:Hide()
+equal(bar.shown, false)
+SlashCmdList.GUILDRECRUITERFOREVER("compact")
+equal(bar.shown, true)
+SlashCmdList.GUILDRECRUITERFOREVER("hide")
+equal(bar.shown, false)
+emit("PLAYER_ENTERING_WORLD", false, false)
+equal(bar.shown, false)
+
+guild = "Гильдия Объявлений"
+emit("PLAYER_GUILD_UPDATE")
+SlashCmdList.GUILDRECRUITERFOREVER("compact")
+click(bar.expand)
+click(panel.openGeneral)
+equal(panel.generalView.shown, true)
+equal(panel.announcementEnabled.checked, true)
+panel.announcementTemplate:SetText("Набор в {guild}! Для приглашения напиши «+» в личку.")
+equal(panel.saveAnnouncement.enabled, true)
+click(panel.saveAnnouncement)
+equal(GuildWelcomeForeverDB.recruitment[guild].announcementTemplate, "Набор в {guild}! Для приглашения напиши «+» в личку.")
+equal(panel.saveAnnouncement.enabled, false)
+advance(1)
+click(panel.sessionToggle)
+searchCallback({}, nil, 0)
+local profile = GuildWelcomeForeverDB.recruitment[guild]
+equal(profile.lastAnnouncementAt, nil)
+equal(#announcements, 0)
+assert(panel.generalNotice.text:find("недоступен", 1, true))
+advance(1)
+worldClick()
+equal(#announcements, 0) -- No joined General channel.
+searchCallback({}, nil, 0)
+advance(1)
+publicChannel, combat, chatLocked = 7, true, true
+press("W")
+equal(#announcements, 0)
+combat, chatLocked = false, true
+worldClick()
+equal(#announcements, 0)
+searchCallback({}, nil, 0)
+advance(1)
+combat, chatLocked = true, false
+press("W")
+combat = false
+equal(#announcements, 1)
+equal(announcements[1].message, "Набор в Гильдия Объявлений! Для приглашения напиши «+» в личку.")
+equal(announcements[1].target, "7")
+equal(profile.lastAnnouncementAt, clock)
+assert(panel.generalNotice.text:find("Ждём подтверждение", 1, true))
+local function publicEcho(guid, channel)
+    emit("CHAT_MSG_CHANNEL", announcements[1].message, "Тестовое Имя", "", "", "", "", 1, channel, "", 0, 1, guid)
+end
+publicEcho("Player-1-99999999", 7)
+publicEcho(UnitGUID("player"), 8)
+local readGUID = UnitGUID
+UnitGUID = function() error("Temporarily restricted player identity") end
+publicEcho(readGUID("player"), 7)
+UnitGUID = readGUID
+assert(panel.generalNotice.text:find("Ждём подтверждение", 1, true))
+equal(profile.lastConfirmedAnnouncementAt, nil)
+advance(11) -- Current-profile confirmations can arrive after the initial waiting notice.
+serverOffset = -600
+publicEcho(UnitGUID("player"), 7)
+assert(panel.generalNotice.text:find("опубликовано", 1, true))
+equal(profile.lastConfirmedAnnouncementAt, profile.lastAnnouncementAt)
+emit("CHAT_MSG_WHISPER", "+", "Первый Отклик")
+assert(profile.history[addon.RecruitmentModel.NameKey("Первый Отклик")])
+serverOffset = 0
+assert(panel.announcementHistory.text:find("Последняя публикация", 1, true))
+local priorInvites = #invites
+emit("CHAT_MSG_CHANNEL", "+", "Отклик из канала", "", "", "", "", 1, 7, "", 0, 1, "Player-1-99999999")
+emit("CHAT_MSG_WHISPER", "погнали завтра", "Неподтверждённый Отклик")
+advance(1)
+emit("CHAT_MSG_WHISPER", "ГО!", "Второй Отклик")
+equal(#invites, priorInvites)
+advance(1)
+worldClick()
+equal(invites[priorInvites + 1], "Первый Отклик")
+advance(5)
+press("W")
+equal(invites[priorInvites + 2], "Второй Отклик")
+emit("CHAT_MSG_WHISPER", "погнали", "Второй Отклик")
+advance(5)
+press("W")
+equal(#invites, priorInvites + 2)
+searchCallback({}, nil, 0)
+
+local lastPost = profile.lastAnnouncementAt
+click(panel.sessionToggle)
+advance(1)
+click(panel.sessionToggle)
+searchCallback({}, nil, 0)
+equal(profile.lastAnnouncementAt, lastPost)
+equal(#announcements, 1)
+advance(lastPost + 1799 - clock)
+serverOffset = 3600
+panel.scripts.OnUpdate(panel, 0.5)
+assert(panel.announcementCountdown.text:find("00:01", 1, true))
+worldClick()
+equal(#announcements, 1)
+searchCallback({}, nil, 0)
+serverOffset = 0
+panel.announcementEnabled:SetChecked(false)
+click(panel.announcementEnabled)
+advance(1800)
+worldClick()
+equal(#announcements, 1)
+searchCallback({}, nil, 0)
+advance(1)
+panel.announcementEnabled:SetChecked(true)
+click(panel.announcementEnabled)
+publicChannel = 9
+emit("ZONE_CHANGED_NEW_AREA")
+worldClick()
+equal(#announcements, 1)
+advance(1)
+publicChannel = 11
+worldClick()
+equal(#announcements, 1)
+advance(1)
+worldClick()
+equal(#announcements, 2)
+equal(announcements[2].target, "11")
+local acrossZone = profile.lastAnnouncementAt
+emit("PLAYER_ENTERING_WORLD", false, false)
+advance(2)
+worldClick()
+equal(#announcements, 2)
+equal(profile.lastAnnouncementAt, acrossZone)
+searchCallback({}, nil, 0)
+advance(1798)
+publicSendMode = "blocked"
+worldClick()
+equal(#announcements, 2)
+assert(panel.generalNotice.text:find("WoW заблокировал", 1, true))
+equal(panel.sessionToggle.text, "Стоп") -- Public restriction does not stop private recruiting.
+equal(profile.lastAnnouncementAt, clock)
+assert(panel.announcementHistory.text:find("Последняя попытка", 1, true))
+click(panel.sessionToggle)
+equal(profile.lastStoppedAt, clock)
+equal(profile.recruitmentActive, false)
+
+guild = "Проверка Приглашений"
+emit("PLAYER_GUILD_UPDATE")
+panel.announcementEnabled:SetChecked(false)
+click(panel.announcementEnabled)
+advance(1)
+click(panel.sessionToggle)
+searchCallback({ { name = "Последний Отклик", guild = "", level = 14 } }, nil, 1)
+advance(1)
+sendMode = "confirmed"
+worldClick()
+emit("CHAT_MSG_WHISPER", "Погнали!", "Последний Отклик")
+local beforeBlock = #invites
+advance(1)
+blockInvite = true
+worldClick()
+equal(#invites, beforeBlock)
+equal(panel.sessionToggle.text, "Стоп")
+assert(panel.mainNotice.text:find("заблокировал приглашение", 1, true))
+advance(29)
+blockInvite = false
+worldClick()
+equal(#invites, beforeBlock)
+searchCallback({}, nil, 0)
+advance(1)
+worldClick()
+equal(invites[beforeBlock + 1], "Последний Отклик")
+click(panel.sessionToggle)
+
+guild = "Проверка Ручного Поиска"
+emit("PLAYER_GUILD_UPDATE")
+if not panel.settingsView:IsShown() then click(panel.detailsToggle) end
+click(panel.openGeneral)
+panel.announcementEnabled:SetChecked(false)
+click(panel.announcementEnabled)
+click(panel.detailsToggle)
+panel.zone:SetChecked(true)
+zone = "Старая Зона"
+click(panel.detailsToggle)
+click(panel.search)
+local oldManual = searchCallback
+zone = "Новая Зона"
+emit("ZONE_CHANGED_NEW_AREA")
+oldManual({ { name = "Старый Игрок", guild = "", level = 15 } }, nil, 1)
+equal(panel.rows[1].entry, nil)
+click(panel.search)
+local oldRange = searchCallback
+click(panel.detailsToggle)
+panel.minimum:SetText("40")
+panel.maximum:SetText("50")
+panel.zone:SetChecked(false)
+advance(1)
+click(panel.sessionToggle)
+oldRange({ { name = "Игрок Не По Уровню", guild = "", level = 15 } }, nil, 1)
+local beforeScope = #contacts
+advance(1)
+worldClick()
+equal(#contacts, beforeScope)
+equal(searchFilter, "40-50")
+searchCallback({
+    { name = "Подходящий Один", guild = "", level = 42 },
+    { name = "Подходящий Два", guild = "", level = 44 },
+}, nil, 2)
+boundChord, controlDown = "CTRL-G", true
+advance(1)
+press("ENTER")
+equal(#contacts, beforeScope)
+keyDown("LCTRL")
+equal(#contacts, beforeScope)
+keyDown("G")
+equal(#contacts, beforeScope)
+advance(7)
+controlDown = false
+keyDown("G")
+equal(#contacts, beforeScope)
+keyUp("G")
+keyUp("LCTRL")
+GuildRecruiterForeverNext() -- Bindings.xml releases the physical chord once.
+equal(#contacts, beforeScope + 1)
+boundChord, controlDown = nil, nil
+click(panel.sessionToggle)
+
+local namedProfile = function(name, age)
+    local key = addon.RecruitmentModel.NameKey(name)
+    return { announcementEnabled = false, history = {
+        [key] = { name = name, contactedAt = clock - age, status = "pending", message = "ginv", time = clock - age },
+    } }
+end
+local saved = GuildWelcomeForeverDB.recruitment
+saved["Видимая Гильдия"] = namedProfile("Видимый Получатель", 10)
+saved["Новая Гильдия Для Кнопки"] = namedProfile("Сменившийся Получатель", 10)
+guild = "Видимая Гильдия"
+emit("PLAYER_GUILD_UPDATE")
+click(panel.showReplies)
+equal(panel.rows[1].entry.name, "Видимый Получатель")
+local beforeWrongGuild = #invites
+guild = "Новая Гильдия Для Кнопки"
+click(panel.primary)
+equal(#invites, beforeWrongGuild)
+assert(panel.status.text:find("изменились", 1, true))
+click(panel.primary)
+equal(invites[beforeWrongGuild + 1], "Сменившийся Получатель")
+
+guild = "Приглашение Без Who"
+saved[guild] = namedProfile("Свежий Отклик", 20)
+local older = namedProfile("Старый Отклик", 1801)
+for key, person in pairs(older.history) do saved[guild].history[key] = person end
+local withdrawn = namedProfile("Отзывающий Отклик", 30)
+for key, person in pairs(withdrawn.history) do saved[guild].history[key] = person end
+emit("PLAYER_GUILD_UPDATE")
+advance(1)
+click(panel.sessionToggle)
+emit("CHAT_MSG_WHISPER", "Не приглашай.", "Отзывающий Отклик")
+assert(panel.status.text:find("отозван", 1, true))
+searchCallback(nil, "Поиск заблокирован.")
+local beforeIndependentInvite = #invites
+advance(1)
+worldClick()
+equal(invites[beforeIndependentInvite + 1], "Свежий Отклик")
+advance(5)
+worldClick()
+equal(#invites, beforeIndependentInvite + 1)
+click(panel.sessionToggle)
+
+guild = "Описание Гильдии Длинное"
+saved[guild] = { recruitmentActive = true, announcementTemplate = string.rep("a", 245) .. "{guild}" }
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+local beforeInvalidAnnouncement = #announcements
+worldClick()
+equal(#announcements, beforeInvalidAnnouncement)
+assert(panel.generalNotice.text:find("255 байт", 1, true))
+local previousCallback = searchCallback
+advance(1)
+worldClick()
+assert(searchCallback ~= previousCallback, "a resumed invalid broadcast cannot starve search")
+searchCallback({}, nil, 0)
+click(panel.sessionToggle)
+
+guild = "Один Кандидат За Раунд"
+saved[guild] = { announcementEnabled = false, perRound = 1 }
+emit("PLAYER_GUILD_UPDATE")
+advance(1)
+click(panel.sessionToggle)
+local firstRound = searchCallback
+firstRound({
+    { name = "Первый Без Эха", guild = "", level = 15 },
+    { name = "Второй Без Эха", guild = "", level = 16 },
+}, nil, 2)
+advance(1)
+sendMode = "silent"
+local attemptsBefore = #contacts
+boundChord = "BUTTON1"
+worldClick()
+equal(#contacts, attemptsBefore) -- Binding release owns this mouse button.
+GuildRecruiterForeverNext()
+equal(#contacts, attemptsBefore + 1)
+boundChord = nil
+advance(10)
+advance(15)
+worldClick()
+equal(#contacts, attemptsBefore + 1)
+assert(searchCallback ~= firstRound, "an unconfirmed send still exhausts the round's attempt budget")
+searchCallback({}, nil, 0)
+click(panel.sessionToggle)
+
+guild = "Видимая Активная Гильдия"
+saved[guild] = { recruitmentActive = true, announcementEnabled = false }
+saved["Другая Активная Гильдия"] = namedProfile("Из Другой Сессии", 10)
+saved["Другая Активная Гильдия"].recruitmentActive = true
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+local beforeSwitch = #invites
+guild = "Другая Активная Гильдия"
+worldClick()
+equal(#invites, beforeSwitch)
+advance(1)
+worldClick()
+equal(#invites, beforeSwitch)
+advance(1)
+worldClick()
+equal(invites[beforeSwitch + 1], "Из Другой Сессии")
+click(panel.sessionToggle)
+
+guild = "Гильдия Ручных Настроек"
+saved[guild] = {}
+emit("PLAYER_GUILD_UPDATE")
+if not panel.settingsView:IsShown() then click(panel.detailsToggle) end
+panel.minimum:SetText("12")
+panel.maximum:SetText("28")
+panel.perRound:SetText("3")
+panel.delay:SetText("9")
+panel.minimum.scripts.OnEditFocusLost(panel.minimum)
+equal(saved[guild].minimum, 12)
+equal(saved[guild].maximum, 28)
+equal(saved[guild].perRound, 3)
+equal(saved[guild].delay, 9)
+panel.minimum:SetText("55")
+panel.perRound:SetText("0")
+emit("PLAYER_LOGOUT")
+equal(saved[guild].minimum, 12)
+equal(saved[guild].maximum, 28)
+equal(saved[guild].perRound, 3)
+panel.minimum:SetText("13")
+panel.announcementTemplate:SetText("Набор в {guild}.")
+click(panel.sessionToggle)
+equal(panel.sessionToggle.text, "Старт")
+equal(saved[guild].announcementTemplate, nil)
+panel.perRound:SetText("4")
+panel.zone:SetChecked(true)
+emit("PLAYER_LOGOUT")
+equal(saved[guild].minimum, 13)
+equal(saved[guild].perRound, 4)
+equal(saved[guild].localZone, true)
+local previousPreferences = saved[guild]
+guild = "Гильдия Других Настроек"
+saved[guild] = { minimum = 1, maximum = 30 }
+panel.minimum:SetText("17")
+panel.minimum.scripts.OnEditFocusLost(panel.minimum)
+equal(previousPreferences.minimum, 13)
+equal(saved[guild].minimum, 1)
+emit("PLAYER_GUILD_UPDATE")
+
+click(panel.detailsToggle)
+click(panel.search)
+searchCallback({ { name = "Старый Диапазон", guild = "", level = 15 } }, nil, 1)
+equal(panel.primary.enabled, true)
+click(panel.detailsToggle)
+panel.minimum:SetText("40")
+panel.maximum:SetText("50")
+click(panel.detailsToggle)
+equal(panel.primary.enabled, false)
+opened, activeEdit = nil, nil
+click(panel.primary)
+equal(opened, nil)
+click(panel.import)
+equal(panel.rows[1].entry, nil) -- Native Who's level 20 is outside 40–50.
+click(panel.detailsToggle)
+panel.minimum:SetText("10")
+panel.maximum:SetText("30")
+click(panel.detailsToggle)
+nativeObservedAt = clock - 119
+nativeRows = { { name = "Импортированный Игрок", guild = "", level = 20 } }
+local beforeNativeImports = GuildWelcomeForeverDB.recruitment[guild].statistics.searches
+nativeBounds = {10, 20}
+click(panel.import)
+equal(GuildWelcomeForeverDB.recruitment[guild].statistics.searches, beforeNativeImports)
+equal(panel.primary.enabled, false)
+assert(panel.status.text:find("Для этого диапазона уровней", 1, true))
+nativeBounds = {}
+click(panel.import)
+equal(GuildWelcomeForeverDB.recruitment[guild].statistics.searches, beforeNativeImports)
+nativeBounds = {10, 30}
+click(panel.import)
+click(panel.import)
+equal(GuildWelcomeForeverDB.recruitment[guild].statistics.searches, beforeNativeImports + 1)
+equal(panel.rows[1].entry.level, 20)
+equal(panel.primary.enabled, true)
+advance(182)
+opened = nil
+click(panel.primary)
+equal(opened, nil)
+equal(panel.primary.enabled, false)
+nativeObservedAt = nil
+nativeRows = nil
+nativeBounds = nil
+click(panel.import)
+equal(panel.primary.enabled, true)
+click(panel.detailsToggle)
+panel.zone:SetChecked(true)
+click(panel.zone)
+click(panel.detailsToggle)
+equal(panel.primary.enabled, false)
+click(panel.import)
+equal(panel.primary.enabled, false) -- A world-wide result cannot authorize a local draft.
+assert(panel.status.text:find("свежий поиск", 1, true))
+
+click(panel.detailsToggle)
+panel.zone:SetChecked(false)
+click(panel.zone)
+click(panel.detailsToggle)
+nativeRows = {
+    { name = "Строка В Гильдии", guild = "", level = 20 },
+    { name = "СТРОКА В ГИЛЬДИИ", guild = "Known Guild" },
+}
+click(panel.import)
+equal(panel.rows[1].entry, nil)
+
+guild = "Вышедший Из Гильдии"
+saved[guild] = { recruitmentActive = true, announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+worldClick()
+searchCallback({ { name = "Игрок После Выхода", guild = "", level = 20 } }, nil, 1)
+local beforeLeaving = #contacts
+guildMembership = false -- GetGuildInfo still returns the previous guild name.
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+worldClick()
+equal(#contacts, beforeLeaving)
+equal(panel.sessionToggle.enabled, false)
+
+guildMembership, activeEdit, publicChannel, publicSendMode = true, nil, 7, nil
+local sharedAnnouncement = "Набираем игроков. Для приглашения напиши «+» в личку."
+guild = "Объявление Первой Гильдии"
+saved[guild] = { recruitmentActive = true, announcementTemplate = sharedAnnouncement }
+emit("PLAYER_GUILD_UPDATE")
+advance(10)
+local beforeSharedAnnouncement = #announcements
+worldClick()
+equal(#announcements, beforeSharedAnnouncement + 1)
+advance(11) -- A transport timeout alone cannot authorize an identical post in another guild.
+guild = "Объявление Второй Гильдии"
+local nextProfile = { recruitmentActive = true, announcementTemplate = sharedAnnouncement }
+saved[guild] = nextProfile
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+worldClick()
+equal(#announcements, beforeSharedAnnouncement + 1)
+emit("CHAT_MSG_CHANNEL", sharedAnnouncement, "Моё Имя", "", "", "", "", 1, 7, "", 0, 1, UnitGUID("player"))
+equal(nextProfile.lastConfirmedAnnouncementAt, nil)
+emit("CHAT_MSG_WHISPER", "+", "Отклик Из Первой")
+searchCallback({}, nil, 0)
+advance(288)
+worldClick()
+equal(#announcements, beforeSharedAnnouncement + 2)
+local beforeConsent = #invites
+emit("CHAT_MSG_CHANNEL", sharedAnnouncement, "Моё Имя", "", "", "", "", 1, 7, "", 0, 1, UnitGUID("player"))
+equal(nextProfile.lastConfirmedAnnouncementAt, clock)
+emit("CHAT_MSG_WHISPER", "+", "Отклик Из Второй")
+advance(1)
+worldClick()
+equal(#invites, beforeConsent + 1)
+equal(invites[#invites], "Отклик Из Второй")
+click(panel.sessionToggle)
+
+local sharedWhisper = "Привет! Ответь ginv."
+local contactName = "Общий Кандидат"
+guild = "Личка Первой Гильдии"
+saved[guild] = { recruitmentActive = true, announcementEnabled = false, template = sharedWhisper }
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+worldClick()
+searchCallback({ { name = contactName, guild = "", level = 15 } }, nil, 1)
+advance(1)
+local beforeSharedWhisper = #contacts
+sendMode = "silent"
+worldClick()
+equal(#contacts, beforeSharedWhisper + 1)
+guild = "Личка Второй Гильдии"
+saved[guild] = { recruitmentActive = true, announcementEnabled = false, template = sharedWhisper }
+emit("PLAYER_GUILD_UPDATE")
+advance(2)
+worldClick()
+searchCallback({ { name = contactName, guild = "", level = 15 } }, nil, 1)
+advance(12)
+worldClick()
+equal(#contacts, beforeSharedWhisper + 1)
+searchCallback({ { name = contactName, guild = "", level = 15 } }, nil, 1)
+emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, contactName)
+emit("CHAT_MSG_WHISPER", "кидай", contactName)
+equal(saved[guild].history[addon.RecruitmentModel.NameKey(contactName)], nil)
+advance(286)
+worldClick()
+equal(#contacts, beforeSharedWhisper + 2)
+emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, contactName)
+emit("CHAT_MSG_WHISPER", "кидай", contactName)
+advance(1)
+worldClick()
+equal(invites[#invites], contactName)
+click(panel.sessionToggle)
+
+guild = "Гильдия Ручного Черновика"
+saved[guild] = { localZone = true, announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+if panel.settingsView:IsShown() then click(panel.detailsToggle) end
+click(panel.candidates)
+click(panel.search)
+searchCallback({ { name = "Игрок Старой Зоны", guild = "", level = 15 } }, nil, 1)
+click(panel.primary)
+assert(opened.text ~= "")
+draftReadFailures = 1
+zone = "Другая Зона"
+emit("ZONE_CHANGED_NEW_AREA")
+advance(0)
+equal(activeEdit.text, "")
+activeEdit = nil
+click(panel.search)
+searchCallback({ { name = "Игрок Новой Зоны", guild = "", level = 15 } }, nil, 1)
+draftReadFailures = 1
+click(panel.primary)
+equal(activeEdit.text, "")
+activeEdit = nil
+click(panel.primary)
+activeEdit:SetText("Мой ручной ввод")
+guild = "Новая Гильдия Черновика"
+emit("PLAYER_GUILD_UPDATE")
+equal(activeEdit.text, "Мой ручной ввод")
+
+activeEdit = nil
+guild = "Гильдия Ручного Инвайта"
+saved[guild] = namedProfile("Ручной Отклик", 5)
+emit("PLAYER_GUILD_UPDATE")
+click(panel.replies)
+local inviteDirect = C_GuildInfo.Invite
+C_GuildInfo.Invite = nil
+draftReadFailures = 1
+click(panel.primary)
+equal(activeEdit.text, "")
+activeEdit = nil
+click(panel.primary)
+equal(activeEdit.text, "/ginvite Ручной Отклик")
+guild = "После Ручного Инвайта"
+emit("PLAYER_GUILD_UPDATE")
+equal(activeEdit.text, "")
+C_GuildInfo.Invite = inviteDirect
+
+activeEdit = nil
+guild = "Гильдия Одного Ручного Черновика"
+saved[guild] = { localZone = true, template = sharedWhisper, announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+click(panel.candidates)
+click(panel.search)
+local manualCandidate = "Ожидающий Подтверждения Игрок"
+searchCallback({ { name = manualCandidate, guild = "", level = 15 } }, nil, 1)
+click(panel.primary)
+equal(activeEdit.target, manualCandidate)
+local earlierEdit = opened
+ChatFrameUtil.DeactivateChat(earlierEdit) -- Enter closes the edit before CHAT_MSG_WHISPER_INFORM.
+advance(4)
+click(panel.primary)
+equal(activeEdit, nil)
+equal(opened, earlierEdit)
+activeEdit = earlierEdit
+zone = "Зона Перед Подтверждением Черновика"
+emit("ZONE_CHANGED_NEW_AREA")
+equal(activeEdit.text, sharedWhisper)
+activeEdit = nil
+emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, manualCandidate)
+assert(saved[guild].history[addon.RecruitmentModel.NameKey(manualCandidate)])
+earlierEdit:SetText(sharedWhisper)
+activeEdit = earlierEdit -- The game can reuse the confirmed draft's field for independent user input.
+zone = "Следующая Локация"
+emit("ZONE_CHANGED_NEW_AREA")
+equal(activeEdit.text, sharedWhisper)
+activeEdit = nil
+do
+    local name = "Кандидат С Повторно Открытым Чатом"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    click(panel.primary)
+    local reused = assert(activeEdit)
+    equal(reused.target, name)
+    local readText = reused.GetText
+    reused.GetText = function(edit)
+        reused.GetText = readText
+        ChatFrameUtil.DeactivateChat(edit)
+        activeEdit = edit
+        return readText(edit)
+    end
+    zone = "Локация при повторном открытии чата"
+    emit("ZONE_CHANGED_NEW_AREA")
+    equal(reused.text, sharedWhisper)
+    activeEdit = nil
+end
+local unsentCandidate = "Кандидат Без Отправки"
+click(panel.search)
+searchCallback({ { name = unsentCandidate, guild = "", level = 15 } }, nil, 1)
+click(panel.primary)
+equal(activeEdit.target, unsentCandidate)
+zone = "Зона После Очистки"
+emit("ZONE_CHANGED_NEW_AREA")
+equal(activeEdit.text, "") -- The addon can safely release a draft that it actually removed.
+activeEdit = nil
+click(panel.search)
+searchCallback({ { name = unsentCandidate, guild = "", level = 15 } }, nil, 1)
+click(panel.primary)
+equal(activeEdit.target, unsentCandidate)
+
+activeEdit = nil
+guild = "Гильдия Переполненной Очереди"
+saved[guild] = { template = sharedWhisper, announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+click(panel.candidates)
+for index = 1, 17 do
+    local candidate = "Ожидающий Кандидат " .. index
+    click(panel.search)
+    searchCallback({ { name = candidate, guild = "", level = 15 } }, nil, 1)
+    click(panel.primary)
+    equal(activeEdit.target, candidate)
+    equal(activeEdit.text, sharedWhisper)
+    activeEdit = nil
+end
+guild = "После Переполненной Очереди"
+saved[guild] = { template = sharedWhisper, announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+click(panel.search)
+local evictedName = "Ожидающий Кандидат 1"
+searchCallback({ { name = evictedName, guild = "", level = 15 } }, nil, 1)
+click(panel.primary)
+equal(activeEdit, nil)
+emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, evictedName)
+equal(saved[guild].history[addon.RecruitmentModel.NameKey(evictedName)], nil)
+
+guild = "Одноимённые Гильдии"
+guildMembership = true
+local clubID
+C_Club = { GetGuildClubId = function() return clubID end }
+local migrated = { recruitmentActive = true, minimum = 20, maximum = 25, announcementEnabled = false }
+local distinctLegacy = { minimum = 42, maximum = 60 }
+saved[guild] = migrated
+saved["club:101"] = distinctLegacy
+emit("PLAYER_GUILD_UPDATE")
+equal(saved[guild], migrated)
+equal(GuildWelcomeForeverDB.recruitmentByClub, nil)
+clubID = 101
+emit("INITIAL_CLUBS_LOADED")
+local byClub = GuildWelcomeForeverDB.recruitmentByClub
+equal(byClub["101"], migrated)
+equal(saved[guild], nil)
+equal(saved["club:101"], distinctLegacy)
+equal(panel.sessionToggle.text, "Стоп")
+advance(2)
+worldClick()
+equal(searchFilter, "20-25")
+searchCallback({ { name = "Игрок Первой Гильдии", guild = "", level = 21 } }, nil, 1)
+local beforeMissingClub = #contacts
+clubID = "000101"
+emit("PLAYER_GUILD_UPDATE")
+equal(panel.rows[1].entry.name, "Игрок Первой Гильдии")
+equal(byClub["101"], migrated)
+equal(byClub["000101"], nil)
+for _, unreadable in ipairs({ false, restrictedClubID, 9007199254740992, "000" }) do
+    clubID = unreadable or nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(5)
+    worldClick()
+    equal(#contacts, beforeMissingClub)
+    equal(panel.sessionToggle.text, "Стоп")
+end
+equal(byClub["9007199254740992"], nil)
+clubID = "9007199254740993"
+emit("PLAYER_GUILD_UPDATE")
+assert(byClub["9007199254740993"] ~= nil)
+equal(byClub["9007199254740992"], nil)
+clubID = 202
+emit("PLAYER_GUILD_UPDATE")
+assert(byClub["202"] ~= nil and byClub["202"] ~= migrated)
+equal(panel.sessionToggle.text, "Старт")
+equal(panel.rows[1].entry, nil)
+equal(panel.minimum.text, "1")
+guild, clubID = "club:101", 303
+emit("PLAYER_GUILD_UPDATE")
+equal(byClub["303"], distinctLegacy)
+equal(byClub["101"], migrated)
+equal(panel.minimum.text, "42")
+guild = "Одноимённые Гильдии"
+clubID = 101
+emit("PLAYER_GUILD_UPDATE")
+equal(panel.sessionToggle.text, "Стоп")
+equal(panel.minimum.text, "20")
+equal(byClub["101"], migrated)
+click(panel.sessionToggle)
+
+advance(2)
+click(panel.sessionToggle)
+local oldSessionCandidate = "Кандидат Остановленной Сессии"
+searchCallback({ { name = oldSessionCandidate, guild = "", level = 21 } }, nil, 1)
+sendMode = "silent"
+advance(1)
+worldClick()
+assert(panel.mainNotice.text:find("подтверждение лички", 1, true))
+click(panel.sessionToggle)
+advance(1)
+click(panel.sessionToggle)
+assert(panel.mainNotice.text:find("Рекрутинг запущен", 1, true))
+advance(9)
+assert(panel.mainNotice.text:find("Рекрутинг запущен", 1, true), panel.mainNotice.text)
+local previousSessionSearch = searchCallback
+worldClick()
+assert(searchCallback ~= previousSessionSearch, "the new session resumes once old confirmation window ends")
+searchCallback({}, nil, 0)
+click(panel.sessionToggle)
+
+guild, clubID = "Гильдия Проверки Часов", 606
+byClub["606"] = { announcementEnabled = false, template = sharedWhisper }
+emit("PLAYER_GUILD_UPDATE")
+if panel.settingsView:IsShown() then click(panel.detailsToggle) end
+click(panel.candidates)
+local clockCandidate = "Игрок Проверки Часов"
+click(panel.search)
+searchCallback({ { name = clockCandidate, guild = "", level = 15 } }, nil, 1)
+click(panel.finish)
+equal(panel.primary.enabled, false)
+serverOffset = -600
+advance(301)
+click(panel.search)
+searchCallback({ { name = clockCandidate, guild = "", level = 15 } }, nil, 1)
+equal(panel.rows[1].entry.name, clockCandidate)
+equal(panel.primary.enabled, true) -- Old skip expires and a new scan is fresh despite wall-clock rollback.
+click(panel.primary)
+equal(activeEdit.target, clockCandidate)
+activeEdit = nil
+serverOffset = -1200
+advance(301)
+emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, clockCandidate)
+equal(byClub["606"].history[addon.RecruitmentModel.NameKey(clockCandidate)], nil)
+
+advance(1)
+click(panel.sessionToggle)
+local failedOnNewClock = searchCallback
+failedOnNewClock(nil, "Временно недоступен Who")
+equal(bar.detail.text, "Повтор через 12 с")
+assert(panel.sessionStatus.text:find("Повтор поиска", 1, true))
+serverOffset = -1800
+advance(12)
+worldClick()
+assert(searchCallback ~= failedOnNewClock, "Who retry uses elapsed time after a server correction")
+searchCallback({ { name = clockCandidate, guild = "", level = 15 } }, nil, 1)
+equal(panel.rows[1].entry.name, clockCandidate)
+local contactCountBeforeGuildSwitch = #contacts
+local readChatLock = C_ChatInfo.InChatMessagingLockdown
+C_ChatInfo.InChatMessagingLockdown = function()
+    C_ChatInfo.InChatMessagingLockdown = readChatLock
+    guild, clubID = "Гильдия После Проверки Чата", 607
+    emit("PLAYER_GUILD_UPDATE")
+    return false
+end
+advance(1)
+worldClick()
+equal(#contacts, contactCountBeforeGuildSwitch)
+equal(panel.sessionToggle.text, "Старт")
+
+publicChannel = nil
+click(panel.sessionToggle)
+searchCallback({ { name = "Кандидат Второй Проверки", guild = "", level = 15 } }, nil, 1)
+local lockReads = 0
+C_ChatInfo.InChatMessagingLockdown = function()
+    lockReads = lockReads + 1
+    if lockReads == 2 then
+        C_ChatInfo.InChatMessagingLockdown = readChatLock
+        guild, clubID = "Гильдия Перед Отправкой", 608
+        emit("PLAYER_GUILD_UPDATE")
+    end
+    return false
+end
+advance(1)
+worldClick()
+equal(lockReads, 2)
+equal(#contacts, contactCountBeforeGuildSwitch)
+equal(panel.sessionToggle.text, "Старт")
+
+publicChannel = nil
+click(panel.sessionToggle)
+searchCallback({}, nil, 0)
+advance(1)
+publicChannel = 7
+byClub["609"] = { announcementEnabled = true, recruitmentActive = true, template = sharedWhisper }
+local postCountBeforeGuildSwitch = #announcements
+local readGeneralChannel, readCount = C_ChatInfo.GetGeneralChannelLocalID, 0
+C_ChatInfo.GetGeneralChannelLocalID = function()
+    readCount = readCount + 1
+    if readCount == 2 then
+        C_ChatInfo.GetGeneralChannelLocalID = readGeneralChannel
+        guild, clubID = "Гильдия После Проверки Канала", 609
+        emit("PLAYER_GUILD_UPDATE")
+    end
+    return publicChannel
+end
+worldClick()
+equal(readCount, 2)
+equal(#announcements, postCountBeforeGuildSwitch)
+equal(byClub["609"].lastAnnouncementAt, nil)
+
+advance(3)
+lockReads = 0
+C_ChatInfo.InChatMessagingLockdown = function()
+    lockReads = lockReads + 1
+    if lockReads == 2 then
+        C_ChatInfo.InChatMessagingLockdown = readChatLock
+        publicChannel = 8
+    end
+    return false
+end
+worldClick()
+equal(lockReads, 2)
+equal(#announcements, postCountBeforeGuildSwitch)
+advance(1)
+worldClick()
+equal(#announcements, postCountBeforeGuildSwitch + 1)
+equal(announcements[#announcements].target, "8")
+
+guild, clubID = "Гильдия Проверки Смены Зоны", 610
+byClub["610"] = { announcementEnabled = false, recruitmentActive = true, localZone = true, template = sharedWhisper }
+emit("PLAYER_GUILD_UPDATE")
+advance(3)
+worldClick()
+local zoneCandidate = "Кандидат Прежней Зоны"
+searchCallback({ { name = zoneCandidate, guild = "", level = 15 } }, nil, 1)
+lockReads = 0
+C_ChatInfo.InChatMessagingLockdown = function()
+    lockReads = lockReads + 1
+    if lockReads == 2 then
+        C_ChatInfo.InChatMessagingLockdown = readChatLock
+        zone = "Новая зона перед отправкой"
+        emit("ZONE_CHANGED_NEW_AREA")
+    end
+    return false
+end
+advance(1)
+worldClick()
+equal(lockReads, 2)
+equal(#contacts, contactCountBeforeGuildSwitch)
+
+advance(3)
+worldClick()
+searchCallback({ { name = zoneCandidate, guild = "", level = 15 } }, nil, 1)
+local beginWhisper = addon.RecruitmentModel.BeginWhisper
+local reserved
+addon.RecruitmentModel.BeginWhisper = function(self, name, timestamp)
+    local attempt = beginWhisper(self, name, timestamp)
+    reserved = attempt ~= nil
+    guild, clubID = "Гильдия После Резерва", 611
+    emit("PLAYER_GUILD_UPDATE")
+    return attempt
+end
+advance(1)
+worldClick()
+addon.RecruitmentModel.BeginWhisper = beginWhisper
+assert(reserved, "the test must switch guilds after reserving the contact")
+equal(byClub["610"].history[addon.RecruitmentModel.NameKey(zoneCandidate)], nil)
+equal(#contacts, contactCountBeforeGuildSwitch)
+
+publicChannel = 7
+byClub["611"].announcementEnabled = true
+advance(3)
+click(panel.sessionToggle)
+local oldPost = assert(announcements[#announcements]).message
+local postsBeforeNewGuild = #announcements
+local getPlayerGUID = UnitGUID
+byClub["612"] = {
+    recruitmentActive = true, announcementEnabled = true, template = sharedWhisper,
+    announcementTemplate = "Отдельное объявление гильдии {guild}!",
+}
+UnitGUID = function(unit)
+    UnitGUID = getPlayerGUID
+    guild, clubID = "Гильдия Второго Подтверждения", 612
+    emit("PLAYER_GUILD_UPDATE")
+    advance(3)
+    worldClick()
+    return getPlayerGUID(unit)
+end
+emit("CHAT_MSG_CHANNEL", oldPost, "Моё Имя", "", "", "", "", 1, 7, "", 0, 1, "Player-1-00000001")
+equal(#announcements, postsBeforeNewGuild + 1)
+emit("CHAT_MSG_CHANNEL", announcements[#announcements].message, "Моё Имя", "", "", "", "", 1, 7, "", 0, 1, "Player-1-00000001")
+assert(byClub["612"].lastConfirmedAnnouncementAt, "the previous guild's late echo must not clear the new guild's receipt")
+
+do
+    local name = "Отклик При Смене Гильдии"
+    local key = addon.RecruitmentModel.NameKey(name)
+    serverOffset = 0
+    byClub["613"] = namedProfile(name, 5)
+    byClub["614"] = namedProfile(name, 3)
+    guild, clubID = "Гильдия До Отклика", 613
+    emit("PLAYER_GUILD_UPDATE")
+    local getServerTime = GetServerTime
+    GetServerTime = function()
+        GetServerTime = getServerTime
+        guild, clubID = "Гильдия После Отклика", 614
+        emit("PLAYER_GUILD_UPDATE")
+        return getServerTime()
+    end
+    emit("CHAT_MSG_WHISPER", "не приглашай", name)
+    equal(byClub["613"].history[key].status, "pending")
+    equal(byClub["614"].history[key].status, "pending")
+    emit("CHAT_MSG_WHISPER", "не приглашай", name)
+    equal(byClub["614"].history[key].status, "dismissed")
+end
+
+do
+    local name = "Адресат После Смены Гильдии"
+    local key = addon.RecruitmentModel.NameKey(name)
+    byClub["615"] = { template = sharedWhisper, announcementEnabled = false }
+    activeEdit = nil
+    local getTime = GetTime
+    GetTime = function()
+        GetTime = getTime
+        guild, clubID = "Гильдия Нового Черновика", 615
+        emit("PLAYER_GUILD_UPDATE")
+        click(panel.candidates)
+        click(panel.search)
+        searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+        click(panel.primary)
+        equal(activeEdit.target, name)
+        return getTime()
+    end
+    emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, name)
+    equal(byClub["615"].history[key], nil)
+    emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, name)
+    assert(byClub["615"].history[key], "the new guild's prepared whisper must retain its receipt")
+end
+
+do
+    local name = "Адресат При Недоступных Правах"
+    byClub["616"] = namedProfile(name, 5)
+    activeEdit = nil
+    guild, clubID = "Гильдия С Недоступными Правами", 616
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.replies)
+    local canInvite = C_GuildInfo.CanGuildInvite
+    local sent = #invites
+    C_GuildInfo.CanGuildInvite = function() error("Permission unavailable") end
+    click(panel.primary)
+    equal(#invites, sent)
+    assert(panel.status.text:find("нет права", 1, true))
+    C_GuildInfo.CanGuildInvite = canInvite
+    click(panel.primary)
+    equal(invites[sent + 1], name)
+end
+
+do
+    byClub["617"] = { announcementEnabled = false }
+    guild, clubID = "Гильдия Проверки Нечитаемого Поиска", 617
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.candidates)
+    click(panel.search)
+    searchCallback({}, nil, 2)
+    assert(panel.status.text:find("Повтори диапазон", 1, true))
+    advance(12)
+    click(panel.search)
+    searchCallback({}, nil, 2)
+    assert(panel.status.text:find("Часть результатов", 1, true), "first Who range must retain its first unreadable attempt")
+end
+
+do
+    byClub["618"] = { announcementEnabled = false }
+    click(panel.search)
+    local callback = searchCallback
+    local getTime = GetTime
+    GetTime = function()
+        GetTime = getTime
+        guild, clubID = "Гильдия Новой Выдачи", 618
+        emit("PLAYER_GUILD_UPDATE")
+        return getTime()
+    end
+    callback({ { name = "Игрок Чужой Выдачи", guild = "", level = 15 } }, nil, 1)
+    equal(panel.rows[1].entry, nil)
+    equal(byClub["618"].statistics.searches, 0)
+
+    byClub["619"] = { announcementEnabled = false }
+    local import = addon.WhoSearch.ImportLatest
+    addon.WhoSearch.ImportLatest = function(self)
+        addon.WhoSearch.ImportLatest = import
+        guild, clubID = "Гильдия После Импорта", 619
+        emit("PLAYER_GUILD_UPDATE")
+        return import(self)
+    end
+    click(panel.import)
+    equal(panel.rows[1].entry, nil)
+    equal(byClub["619"].statistics.searches, 0)
+end
+
+do
+    local name = "Инвайт При Смене Гильдии"
+    byClub["620"], byClub["621"] = namedProfile(name, 5), namedProfile(name, 3)
+    guild, clubID = "Гильдия До Проверки Приглашения", 620
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.replies)
+    local canInvite = C_GuildInfo.CanGuildInvite
+    C_GuildInfo.CanGuildInvite = function()
+        C_GuildInfo.CanGuildInvite = canInvite
+        guild, clubID = "Гильдия После Проверки Приглашения", 621
+        emit("PLAYER_GUILD_UPDATE")
+        return true
+    end
+    local sent = #invites
+    click(panel.primary)
+    equal(#invites, sent)
+    click(panel.primary)
+    equal(invites[sent + 1], name)
+end
+
+do
+    local name = "Игрок После Поздней Ошибки Чата"
+    local key = addon.RecruitmentModel.NameKey(name)
+    local profile = { announcementEnabled = false, recruitmentActive = true, template = sharedWhisper }
+    byClub["622"] = profile
+    guild, clubID = "Гильдия Поздней Ошибки Чата", 622
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    worldClick()
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local sent = #contacts
+    advance(1)
+    sendMode = "silent"
+    worldClick()
+    equal(#contacts, sent + 1)
+    assert(profile.history[key].awaitingEcho)
+    emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_ChatInfo.SendChatMessage")
+    assert(profile.history[key] and profile.history[key].awaitingEcho,
+        "an unowned block event cannot roll back an outstanding whisper")
+    emit("CHAT_MSG_WHISPER_INFORM", contacts[#contacts].message, name)
+    equal(profile.statistics.whispers, 1)
+
+    local blocked = "Блокировка При Смене Гильдии"
+    local blockedKey = addon.RecruitmentModel.NameKey(blocked)
+    advance(10)
+    worldClick()
+    searchCallback({ { name = blocked, guild = "", level = 15 } }, nil, 1)
+    local send = C_ChatInfo.SendChatMessage
+    C_ChatInfo.SendChatMessage = function(_, kind)
+        equal(kind, "WHISPER")
+        C_ChatInfo.SendChatMessage = send
+        guild, clubID = "Гильдия После Блокировки", 623
+        emit("PLAYER_GUILD_UPDATE")
+        emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_ChatInfo.SendChatMessage")
+    end
+    advance(1)
+    worldClick()
+    equal(clubID, 623)
+    equal(profile.history[blockedKey], nil)
+end
+do
+    local outer, inner = "Приглашение Старой Гильдии", "Приглашение Новой Гильдии"
+    byClub["624"], byClub["625"] = namedProfile(outer, 5), namedProfile(inner, 3)
+    guild, clubID = "Гильдия Внешнего Приглашения", 624
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.replies)
+    local nativeInvite = C_GuildInfo.Invite
+    C_GuildInfo.Invite = function(target)
+        equal(target, outer)
+        C_GuildInfo.Invite = nativeInvite
+        guild, clubID = "Гильдия Вложенного Приглашения", 625
+        emit("PLAYER_GUILD_UPDATE")
+        click(panel.replies)
+        click(panel.primary)
+        emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_GuildInfo.Invite")
+    end
+    click(panel.primary)
+    equal(byClub["624"].history[addon.RecruitmentModel.NameKey(outer)].inviteAttempted, nil)
+    equal(byClub["625"].history[addon.RecruitmentModel.NameKey(inner)].inviteAttempted, true)
+end
+do
+    local profile = { announcementEnabled = true }
+    byClub["626"] = profile
+    guild, clubID = "Гильдия без API чата", 626
+    publicChannel = 7
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local send = C_ChatInfo.SendChatMessage
+    C_ChatInfo.SendChatMessage = nil
+    local posted = #announcements
+    searchCallback = nil
+    click(panel.sessionToggle)
+    equal(#announcements, posted)
+    equal(profile.lastAnnouncementAt, nil)
+    assert(searchCallback, "an unavailable announcement API must not delay the first search")
+    searchCallback({}, nil, 0)
+    C_ChatInfo.SendChatMessage = send
+    advance(1)
+    worldClick()
+    equal(#announcements, posted + 1)
+    local message = announcements[#announcements].message
+    emit("CHAT_MSG_CHANNEL", message, "Моё Имя", "", "", "", "", 1, 7, "", 0, 1, UnitGUID("player"))
+    assert(profile.lastConfirmedAnnouncementAt)
+
+    guild, clubID = "Другая гильдия", 631
+    emit("PLAYER_GUILD_UPDATE")
+    advance(12)
+    serverOffset = 3600
+    guild, clubID = "Гильдия без API чата", 626
+    emit("PLAYER_GUILD_UPDATE")
+    advance(15)
+    worldClick()
+    equal(#announcements, posted + 1)
+    local reply = "Отклик после возврата"
+    emit("CHAT_MSG_WHISPER", "+", reply)
+    local entry = profile.history[addon.RecruitmentModel.NameKey(reply)]
+    assert(entry and entry.status == "pending", "returning to the guild preserves the live announcement reply window")
+    serverOffset = 0
+end
+do
+    local first = { template = "Whisper A", announcementTemplate = "Notice A", minimum = 10, maximum = 20 }
+    local second = { template = "Whisper B", announcementTemplate = "Notice B", minimum = 30, maximum = 40,
+        inviteOnReply = false, inviteOnReplyConfigured = true, announcementEnabled = true }
+    byClub["632"], byClub["633"] = first, second
+    local function selectGuild(id)
+        guild, clubID = "Settings Guild " .. id, id
+        emit("PLAYER_GUILD_UPDATE")
+    end
+    local function switchDuringRead(field, method)
+        local read = field[method]
+        field[method] = function(self)
+            self[method] = nil
+            local value = read(self)
+            selectGuild(633)
+            return value
+        end
+    end
+
+    selectGuild(632)
+    panel.template:SetText("Edited Whisper A")
+    switchDuringRead(panel.template, "GetText")
+    panel.template.scripts.OnEnterPressed(panel.template)
+    equal(second.template, "Whisper B")
+    equal(panel.template:GetText(), "Whisper B")
+
+    selectGuild(632)
+    panel.announcementTemplate:SetText("Edited Notice A")
+    switchDuringRead(panel.announcementTemplate, "GetText")
+    panel.announcementTemplate.scripts.OnEnterPressed(panel.announcementTemplate)
+    equal(first.announcementTemplate, "Notice A")
+    equal(second.announcementTemplate, "Notice B")
+    equal(panel.generalNotice.text, "")
+
+    selectGuild(632)
+    panel.minimum:SetText("13")
+    switchDuringRead(panel.minimum, "GetText")
+    panel.minimum.scripts.OnEditFocusLost(panel.minimum)
+    equal(second.minimum, 30)
+    equal(second.maximum, 40)
+
+    selectGuild(632)
+    panel.autoInvite:SetChecked(true)
+    switchDuringRead(panel.autoInvite, "GetChecked")
+    click(panel.autoInvite)
+    equal(second.inviteOnReply, false)
+
+    selectGuild(632)
+    panel.announcementEnabled:SetChecked(false)
+    switchDuringRead(panel.announcementEnabled, "GetChecked")
+    click(panel.announcementEnabled)
+    equal(second.announcementEnabled, true)
+
+    selectGuild(632)
+    local readClub = C_Club.GetGuildClubId
+    C_Club.GetGuildClubId = function()
+        local previous = readClub()
+        C_Club.GetGuildClubId = readClub
+        selectGuild(633)
+        return previous
+    end
+    click(panel.repeatButtons.never)
+    equal(second.contactInterval, "month")
+end
+do
+    local abandoned = { template = "Старый шаблон", announcementEnabled = false }
+    local current = { template = "Текущий шаблон", announcementEnabled = false }
+    byClub["627"], byClub["628"] = abandoned, current
+    local getTime = GetTime
+    GetTime = function()
+        GetTime = getTime
+        guild, clubID = "Текущая гильдия", 628
+        emit("PLAYER_GUILD_UPDATE")
+        return getTime()
+    end
+    guild, clubID = "Прежняя гильдия", 627
+    emit("PLAYER_GUILD_UPDATE")
+    equal(panel.template:GetText(), current.template)
+end
+do
+    local name = "Участник при смене гильдии"
+    local key = addon.RecruitmentModel.NameKey(name)
+    byClub["629"], byClub["630"] = namedProfile(name, 5), namedProfile(name, 3)
+    guild, clubID = "Гильдия старого отклика", 629
+    emit("PLAYER_GUILD_UPDATE")
+    local getServerTime = GetServerTime
+    GetServerTime = function()
+        GetServerTime = getServerTime
+        guild, clubID = "Гильдия нового отклика", 630
+        emit("PLAYER_GUILD_UPDATE")
+        return getServerTime()
+    end
+    addon.OnGuildJoin(name)
+    equal(byClub["629"].history[key].status, "pending")
+    equal(byClub["630"].history[key].status, "pending")
+    addon.OnGuildJoin(name)
+    equal(byClub["630"].history[key].status, "invited")
+end
+do
+    local starter = { announcementEnabled = false }
+    local destination = { announcementEnabled = false }
+    byClub["632"], byClub["633"] = starter, destination
+    guild, clubID = "Гильдия с кнопкой старта", 632
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local clear = panel.minimum.ClearFocus
+    panel.minimum.ClearFocus = function(self)
+        self.ClearFocus = clear
+        guild, clubID = "Гильдия после старта", 633
+        emit("PLAYER_GUILD_UPDATE")
+        return clear(self)
+    end
+    searchCallback = nil
+    click(panel.sessionToggle)
+    equal(panel.sessionToggle.text, "Старт")
+    equal(destination.recruitmentActive, nil)
+    equal(destination.lastStartedAt, nil)
+    equal(searchCallback, nil)
+end
+do
+    local stopping = { announcementEnabled = false, recruitmentActive = true }
+    local destination = { announcementEnabled = false, recruitmentActive = true }
+    byClub["634"], byClub["635"] = stopping, destination
+    guild, clubID = "Гильдия с кнопкой стоп", 634
+    emit("PLAYER_GUILD_UPDATE")
+    local readClock = GetServerTime
+    GetServerTime = function()
+        GetServerTime = readClock
+        guild, clubID = "Гильдия после стопа", 635
+        emit("PLAYER_GUILD_UPDATE")
+        return readClock()
+    end
+    click(panel.sessionToggle)
+    equal(panel.sessionToggle.text, "Стоп")
+    equal(destination.recruitmentActive, true)
+    equal(destination.lastStoppedAt, nil)
+end
+do
+    local profile = { announcementEnabled = false, recruitmentActive = true, contactInterval = "day", template = sharedWhisper }
+    local name = "Свежий личный отклик"
+    local key = addon.RecruitmentModel.NameKey(name)
+    byClub["636"] = profile
+    guild, clubID = "Гильдия со свежим откликом", 636
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    worldClick()
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    advance(1)
+    sendMode = "confirmed"
+    local sent = #contacts
+    worldClick()
+    equal(#contacts, sent + 1)
+    guild, clubID = "Временная гильдия", 637
+    emit("PLAYER_GUILD_UPDATE")
+    serverOffset = 8 * 24 * 60 * 60
+    guild, clubID = "Гильдия со свежим откликом", 636
+    emit("PLAYER_GUILD_UPDATE")
+    advance(15)
+    emit("CHAT_MSG_WHISPER", "+", name)
+    equal(profile.history[key].status, "pending")
+    serverOffset = 31 * 24 * 60 * 60
+    panel.scripts.OnUpdate(panel, 0.5)
+    click(panel.replies)
+    equal(profile.history[key].status, "pending")
+    equal(panel.rows[1].entry.name, name)
+    serverOffset = 0
+end
+io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

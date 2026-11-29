@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="GUILDRECRUITFOREVER_NEXT" header="GUILDRECRUITFOREVER" category="ADDONS" runOnUp="true">
+        if keystate == "up" and GuildRecruiterForeverNext then GuildRecruiterForeverNext() end
+    </Binding>
+</Bindings>

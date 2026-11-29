@@ -1,0 +1,1119 @@
+local root = assert(arg[1])
+local addon, frames, timers, chatActions = {}, {}, {}, 0
+local methods = {}
+local noop = function() end
+local now, timerClock = 1000000, 0
+local clubId, requests = 100, 0
+local locked, offline, rankAllowed = false, true, true
+local combat = false
+local logRequests, log = 0, {}
+date = os.date
+QueryGuildEventLog = function() logRequests = logRequests + 1 end
+GetNumGuildEvents = function() return #log end
+GetGuildEventInfo = function(index) return unpack(log[index], 1, 8) end
+local secret = {}
+issecretvalue = function(value) return value == secret end
+GuildWelcomeForeverDB, SlashCmdList, UISpecialFrames = {}, {}, {}
+function methods:SetScript(event, handler) self.scripts[event] = handler end
+function methods:HookScript(event, handler)
+    local previous = self.scripts[event]
+    self.scripts[event] = function(...)
+        if previous then previous(...) end
+        handler(...)
+    end
+end
+function methods:SetAttribute(key, value) self.attributes[key] = value end
+function methods:RegisterEvent(event) self.events[event] = true end
+function methods:SetEnabled(value) self.enabled = value end
+function methods:IsShown() return self.shown end
+function methods:IsVisible()
+    return self.shown and (not self.parent or not self.parent.IsVisible or self.parent:IsVisible())
+end
+function methods:Show()
+    if self.shown then return end
+    self.shown = true
+    if self.scripts.OnShow then self.scripts.OnShow(self) end
+end
+function methods:Hide()
+    if not self.shown then return end
+    self.shown = false
+    if self.scripts.OnHide then self.scripts.OnHide() end
+end
+function methods:SetShown(value) self.shown = value end
+function methods:IsProtected() return self.frameName == "GuildRecruiterForeverManagement" end
+function methods:SetHeight(value)
+    assert(not combat or not self:IsProtected())
+    self.height = value
+end
+function methods:SetSize(width, height) self.width = width self:SetHeight(height) end
+function methods:GetWidth() return self.width end
+function methods:GetHeight() return self.height end
+function methods:SetScale(value)
+    assert(not combat or not self:IsProtected())
+    self.scale, self.fits = value, (self.fits or 0) + 1
+end
+function methods:GetEffectiveScale() return self.scale or 1 end
+function methods:SetText(text) self.text = text end
+function methods:SetOwner(owner) self.owner = owner end
+function methods:AddLine(text, _, _, _, wrap) self.tooltipLine, self.tooltipWrap = text, wrap end
+function methods:NumLines() return 2 end
+function methods:GetText() return self.text or "" end
+function methods:SetFocus() self.focus = true end
+function methods:ClearFocus() self.focus = false end
+function methods:HasFocus() return self.focus end
+function methods:HighlightText() self.highlight = true end
+function methods:GetName() return self.frameName end
+function methods:GetFrameLevel() return 1 end
+
+function CreateFrame(_, name, parent)
+    local frame = setmetatable({ frameName = name, parent = parent, shown = true, scripts = {}, events = {}, attributes = {} },
+        { __index = function(_, key) return methods[key] or (key:match("^%u") and noop or nil) end })
+    frame.CreateFontString = function() return CreateFrame("FontString") end
+    frame.CreateTexture = function() return CreateFrame("Texture") end
+    frames[#frames + 1] = frame
+    if name then _G[name] = frame end
+    return frame
+end
+
+local drivers = {}
+RegisterStateDriver = function(frame, attribute, condition)
+    assert(attribute == "visibility" and condition == "[combat] hide; show")
+    drivers[#drivers + 1] = frame
+end
+
+local function driveVisibility()
+    for _, frame in ipairs(drivers) do frame:SetShown(not combat) end
+end
+
+local viewportWidth = 1280
+UIParent = {
+    GetWidth = function() return viewportWidth end,
+    GetHeight = function() return 800 end,
+    GetEffectiveScale = function() return 1 end,
+}
+C_Timer = { After = function(delay, action) timers[#timers + 1] = { at = timerClock + delay, action = action } end }
+GetServerTime = function() return now end
+GetTime = function() return timerClock end
+InCombatLockdown = function() return combat end
+IsInGuild = function() return clubId ~= nil end
+GetGuildInfo = function() return clubId and "Одинаковое имя гильдии" end
+GuildControlGetNumRanks = function() return 4 end
+GuildControlGetRankName = function(order) return ({ "Глава", "Офицер", "Участник", "Новобранец" })[order] end
+Enum = { ClubMemberPresence = { Unknown = 0, Online = 1, OnlineMobile = 2, Offline = 3, Away = 4, Busy = 5 } }
+C_GuildInfo = {
+    GuildRoster = function() requests = requests + 1 end,
+    IsGuildRankAssignmentAllowed = function() return rankAllowed end,
+    Promote = function() chatActions = chatActions + 1 end,
+    Demote = function() chatActions = chatActions + 1 end,
+    RemoveFromGuild = function() chatActions = chatActions + 1 end,
+}
+ChatFrameUtil = { OpenChat = function() chatActions = chatActions + 1 end }
+
+local self = { isSelf = true, guid = "Player-1-00000001", name = "Мой Персонаж", guildRank = "Глава", guildRankOrder = 1, presence = 1 }
+local member = {
+    isSelf = false, guid = "Player-1-00000002", name = "Старый Участник", guildRank = "Участник", guildRankOrder = 3,
+    presence = 3, lastOnlineYear = 0, lastOnlineMonth = 0, lastOnlineDay = 8, lastOnlineHour = 2,
+    memberNote = "  В отпуске до 18 декабря.  ",
+}
+local unreadable = { isSelf = false, guid = "Player-1-00000003", name = secret, guildRankOrder = 4, presence = 3, lastOnlineDay = secret }
+local newcomer = { isSelf = false, guid = "Player-1-00000004", name = "Новый Участник", guildRank = "Новобранец", guildRankOrder = 4, presence = 1 }
+local members = { self, member, unreadable }
+C_Club = {
+    GetGuildClubId = function() return clubId end,
+    GetClubInfo = function() return { memberCount = #members } end,
+    GetClubMembers = function()
+        if locked then return secret end
+        local ids = {}
+        for i = 1, #members do ids[i] = i end
+        return ids
+    end,
+    GetMemberInfo = function(_, id)
+        if id == 2 then member.presence = offline and 3 or 1 end
+        return members[id]
+    end,
+}
+assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+assert(loadfile(root .. "/RecruitmentWindow.lua"))("GuildWelcomeForever", addon)
+assert(loadfile(root .. "/RecruitmentModel.lua"))("GuildWelcomeForever", addon)
+assert(loadfile(root .. "/GuildManagement.lua"))("GuildWelcomeForever", addon)
+
+local function advance(seconds)
+    timerClock = timerClock + seconds
+    local pending = timers
+    timers = {}
+    for _, timer in ipairs(pending) do
+        if timer.at <= timerClock then timer.action() else timers[#timers + 1] = timer end
+    end
+end
+
+local function dispatch(event, ...)
+    for _, frame in ipairs(frames) do
+        if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
+    end
+end
+
+local function emit(event, ...)
+    dispatch(event, ...)
+    advance(0.25)
+end
+
+local function click(control) control.scripts.OnClick(control, "LeftButton") end
+local function rowFor(panel, name)
+    for _, row in ipairs(panel.rows) do
+        if row.shown and row.name.text == name then return row end
+    end
+end
+
+emit("PLAYER_ENTERING_WORLD")
+assert(requests == 1 and GuildRecruiterForeverManagement == nil)
+SlashCmdList.GUILDRECRUITERFOREVER_MANAGE()
+local panel = assert(GuildRecruiterForeverManagement)
+assert(panel:IsShown() and requests == 2)
+driveVisibility()
+assert(rowFor(panel, member.name).remove:IsVisible())
+local compactHeight = panel.height
+assert(not panel.rules.shown and compactHeight < 300)
+click(panel.rulesToggle)
+assert(panel.rules.shown and panel.height > compactHeight)
+click(panel.rulesToggle)
+assert(not panel.rules.shown and panel.height == compactHeight)
+assert(not panel.command and not panel.startReview and not panel.executeReview)
+assert(rowFor(panel, member.name).age.text == "В учёте менее часа")
+assert(rowFor(panel, member.name).note.text == "В отпуске до 18 декабря.")
+assert(rowFor(panel, self.name).note.text == "—")
+assert(rowFor(panel, "Имя недоступно"))
+click(panel.filters[3])
+local noteRow = assert(rowFor(panel, member.name))
+assert(noteRow.note.text == "В отпуске до 18 декабря.")
+noteRow.scripts.OnEnter(noteRow)
+local tooltip = assert(GuildRecruiterForeverNoteTooltip)
+assert(tooltip.shown and tooltip.owner == noteRow and tooltip.text == member.name)
+assert(tooltip.tooltipWrap and tooltip.tooltipLine == "В отпуске до 18 декабря.")
+member.memberNote = "  До понедельника\n|cffff0000в отпуске|r  "
+emit("CLUB_MEMBER_UPDATED", clubId, 2)
+assert(not tooltip.shown, "a stale note must disappear when a roster row is updated")
+noteRow = assert(rowFor(panel, member.name))
+assert(noteRow.note.text == "До понедельника ||cffff0000в отпуске||r")
+noteRow.scripts.OnEnter(noteRow)
+noteRow.scripts.OnLeave(noteRow)
+assert(not tooltip.shown)
+member.memberNote = secret
+emit("GUILD_ROSTER_UPDATE")
+noteRow = assert(rowFor(panel, member.name))
+assert(noteRow.note.text == "—")
+noteRow.scripts.OnEnter(noteRow)
+assert(not tooltip.shown)
+assert(not rowFor(panel, "Имя недоступно") and not rowFor(panel, self.name))
+click(rowFor(panel, member.name))
+assert(rowFor(panel, member.name).promote.enabled and rowFor(panel, member.name).demote.enabled)
+rankAllowed = false
+emit("GUILD_ROSTER_UPDATE")
+assert(not rowFor(panel, member.name).promote.enabled and not rowFor(panel, member.name).demote.enabled)
+assert(rowFor(panel, member.name).remove.enabled, "rank assignment failure must not block removal")
+rankAllowed = true
+emit("GUILD_ROSTER_UPDATE")
+offline = false
+emit("CLUB_MEMBER_PRESENCE_UPDATED", 100, 2)
+assert(not rowFor(panel, member.name))
+assert(chatActions == 0)
+
+click(panel.filters[1])
+members[4] = newcomer
+emit("CLUB_MEMBER_ADDED", 999, 4) -- A community cannot create a guild join.
+emit("CLUB_MEMBER_ADDED", 100, 4)
+assert(rowFor(panel, newcomer.name).age.text == "Менее часа · " .. date("%d.%m.%Y", now))
+now = now + 7 * 86400
+emit("GUILD_ROSTER_UPDATE")
+click(panel.filters[2])
+assert(rowFor(panel, newcomer.name).age.text:find("7 дн. · ", 1, true))
+assert(rowFor(panel, member.name).age.text == "Не менее 7 дн.")
+assert(panel.empty.text == "")
+panel.days:SetText("8")
+panel.days.scripts.OnTextChanged(panel.days, true)
+assert(rowFor(panel, newcomer.name), "tenure sorting must include members under the threshold")
+assert(not panel.days:IsShown() and not panel.daysLabel:IsShown())
+panel.search:SetText("Нет такого игрока")
+panel.search.scripts.OnTextChanged()
+assert(panel.empty.text == "По выбранным фильтрам участников нет.")
+assert(panel.height < compactHeight, "the empty list must shrink the window")
+driveVisibility()
+for _, row in ipairs(panel.rows) do
+    for _, control in ipairs(row.controls) do
+        assert(not control:IsVisible(), "the secure visibility driver must not reveal controls in empty rows")
+    end
+end
+assert(GuildWelcomeForeverDB.guildManagement["100"].reviewDays == 8)
+
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+click(panel.filters[1])
+assert(rowFor(panel, member.name).remove:IsVisible(), "controls must return when the list has members")
+panel.search:SetText("старый")
+panel.search.scripts.OnTextChanged()
+assert(rowFor(panel, member.name) and not rowFor(panel, self.name))
+click(rowFor(panel, member.name))
+locked = true
+emit("GUILD_ROSTER_UPDATE")
+assert(not rowFor(panel, member.name))
+assert(GuildWelcomeForeverDB.guildManagement["100"].members[member.guid])
+locked = false
+clubId = 200
+emit("PLAYER_GUILD_UPDATE")
+assert(GuildWelcomeForeverDB.guildManagement["200"].reviewDays == 7)
+assert(rowFor(panel, member.name).age.text == "В учёте менее часа")
+emit("CLUB_MEMBER_REMOVED", "200", 2)
+assert(not rowFor(panel, member.name), "a stale roster result must not resurrect a removed member")
+assert(not GuildWelcomeForeverDB.guildManagement["200"].members[member.guid])
+emit("CLUB_MEMBER_ADDED", 200, 2)
+assert(rowFor(panel, member.name).age.text:find("Менее часа · ", 1, true))
+assert(chatActions == 0)
+
+member.guildRankOrder = nil
+emit("GUILD_ROSTER_UPDATE")
+click(rowFor(panel, member.name))
+assert(not rowFor(panel, member.name).remove.enabled, "a missing numeric rank must block direct removal")
+member.guildRankOrder = 3
+C_GuildInfo.CanGuildRemove = function() return false end
+emit("GUILD_ROSTER_UPDATE")
+assert(not rowFor(panel, member.name).remove.enabled and panel.actionStatus.text:find("нет права", 1, true))
+C_GuildInfo.CanGuildRemove = nil
+
+self.guildRankOrder = nil
+GetGuildInfo = function() return "Одинаковое имя гильдии", "Глава", 0 end
+offline = true
+newcomer.presence, newcomer.lastOnlineDay = 3, 9
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+emit("GUILD_ROSTER_UPDATE")
+click(panel.filters[3])
+local row = assert(rowFor(panel, member.name))
+assert(row.activity.text == "8 дн. назад" and row.remove.enabled)
+local remove = row.remove
+combat = true
+emit("PLAYER_REGEN_DISABLED")
+driveVisibility()
+assert(not remove:IsVisible())
+remove.scripts.OnMouseDown(remove, "LeftButton")
+remove.scripts.PreClick(remove, "LeftButton", false)
+assert(not remove.attributes.macrotext, "combat must block direct removal")
+combat = false
+emit("PLAYER_REGEN_ENABLED")
+driveVisibility()
+assert(remove:IsVisible())
+click(panel.filters[1])
+assert(not rowFor(panel, self.name).remove.enabled)
+assert(not rowFor(panel, "Имя недоступно").remove.enabled)
+remove = assert(rowFor(panel, member.name)).remove
+assert(remove.enabled)
+remove.scripts.OnMouseDown(remove, "LeftButton")
+panel.search:SetText(self.name)
+panel.search.scripts.OnTextChanged()
+remove.scripts.PreClick(remove, "LeftButton", false)
+assert(not remove.attributes.macrotext, "a row change between mouse-down and release cancels the action")
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+click(panel.filters[3])
+remove = assert(rowFor(panel, member.name)).remove
+remove.scripts.OnMouseDown(remove, "LeftButton")
+remove.scripts.PreClick(remove, "LeftButton", false)
+assert(remove.attributes.macrotext == "/stopmacro [combat]\n/gremove " .. member.name)
+remove.scripts.PostClick(remove)
+assert(not remove.attributes.macrotext and not remove.enabled)
+assert(rowFor(panel, member.name), "the row remains until the roster confirms removal")
+remove.scripts.OnMouseDown(remove, "LeftButton")
+remove.scripts.PreClick(remove, "LeftButton", false)
+assert(not remove.attributes.macrotext, "a second click must not repeat a pending removal")
+emit("CLUB_MEMBER_REMOVED", 200, 2)
+assert(not rowFor(panel, member.name) and panel.actionStatus.text:find("подтверждено", 1, true))
+local nextRemoval = assert(rowFor(panel, newcomer.name)).remove
+assert(nextRemoval.enabled and not nextRemoval.attributes.macrotext, "another participant requires another click")
+emit("CLUB_MEMBER_ADDED", 200, 2)
+remove = assert(rowFor(panel, member.name)).remove
+remove.scripts.OnMouseDown(remove, "LeftButton")
+remove.scripts.PreClick(remove, "LeftButton", false)
+remove.scripts.PostClick(remove)
+advance(5)
+assert(rowFor(panel, member.name) and panel.actionStatus.text:find("не подтвердила", 1, true))
+
+local function setRule(index, value)
+    local field = panel.ruleFields[index]
+    field.scripts.OnEditFocusGained(field)
+    field:SetText(tostring(value))
+    field.scripts.OnEditFocusLost(field)
+end
+
+click(panel.filters[1])
+click(assert(rowFor(panel, member.name)))
+assert(panel.ruleRank.text == "Участник")
+setRule(1, 7)
+setRule(2, 3)
+setRule(3, 0)
+click(panel.filters[3])
+assert(not rowFor(panel, member.name) and rowFor(panel, newcomer.name), "rank-specific offline threshold of zero disables only that rank")
+click(panel.filters[5])
+assert(not rowFor(panel, member.name))
+offline = false
+now = now + 7 * 86400
+emit("CLUB_MEMBER_PRESENCE_UPDATED", 200, 2)
+local eligible = assert(rowFor(panel, member.name))
+assert(eligible.suggested.text == "Офицер" and eligible.promote.enabled)
+eligible.promote.scripts.OnMouseDown(eligible.promote, "LeftButton")
+offline = true
+eligible.promote.scripts.PreClick(eligible.promote, "LeftButton", false)
+assert(not eligible.promote.attributes.macrotext, "click must recheck the active filter against fresh presence")
+offline = false
+emit("CLUB_MEMBER_PRESENCE_UPDATED", 200, 2)
+eligible = assert(rowFor(panel, member.name))
+eligible.promote.scripts.OnMouseDown(eligible.promote, "LeftButton")
+eligible.promote.scripts.PreClick(eligible.promote, "LeftButton", false)
+assert(eligible.promote.attributes.macrotext == "/stopmacro [combat]\n/gpromote " .. member.name)
+eligible.promote.scripts.PostClick(eligible.promote)
+assert(not eligible.promote.enabled)
+member.guildRankOrder, member.guildRank = 2, "Офицер"
+emit("CLUB_MEMBER_ROLE_UPDATED", 200, 2)
+assert(not rowFor(panel, member.name) and panel.actionStatus.text:find("Ранг обновлён", 1, true))
+assert(#GuildWelcomeForeverDB.guildManagement["200"].history == 2)
+assert(not panel.history.shown)
+click(panel.historyToggle)
+assert(panel.history.shown)
+click(panel.historyNext)
+assert(panel.history.text:find("Исключение", 1, true))
+click(panel.historyToggle)
+assert(not panel.history.shown)
+
+click(panel.filters[1])
+click(assert(rowFor(panel, member.name)))
+click(panel.protection)
+assert(not rowFor(panel, member.name).remove.enabled)
+assert(GuildWelcomeForeverDB.guildManagement["200"].members[member.guid].protected)
+click(panel.protection)
+assert(rowFor(panel, member.name).remove.enabled)
+
+now = now + 21
+advance(21)
+clubId = 300
+log = {
+    { "join", member.name, nil, nil, 0, 0, 9, 0 },
+    { "quit", member.name, nil, nil, 0, 0, 12, 0 },
+    { "join", newcomer.name, nil, nil, 0, 0, 16, 0 },
+    { "remove", self.name, newcomer.name, nil, 0, 0, 2, 0 },
+}
+emit("PLAYER_GUILD_UPDATE")
+advance(21)
+assert(logRequests >= 2)
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(rowFor(panel, member.name).age.text:find("~9 дн. · ", 1, true))
+assert(rowFor(panel, newcomer.name).age.text == "В учёте менее часа", "older joins followed by removal must not seed tenure")
+
+for index = 5, 20 do
+    members[index] = { isSelf = false, guid = ("Player-1-%08x"):format(index), name = "Игрок" .. string.char(60 + index),
+        guildRank = "Участник", guildRankOrder = 3, presence = 1 }
+end
+emit("GUILD_ROSTER_UPDATE")
+local firstRow = panel.rows[1]
+local firstName, fourthName = firstRow.name.text, panel.rows[4].name.text
+assert(panel.count.text:find("1–8 / 20", 1, true))
+assert(panel.height < 400 and panel.wheelArea.height == 8 * 24)
+firstRow.remove.scripts.OnMouseDown(firstRow.remove, "LeftButton")
+firstRow.scripts.OnMouseWheel(firstRow, -1)
+assert(firstRow.name.text == fourthName and panel.count.text:find("4–11 / 20", 1, true))
+firstRow.remove.scripts.PreClick(firstRow.remove, "LeftButton", false)
+assert(not firstRow.remove.attributes.macrotext, "scrolling between press and release must cancel a recycled row action")
+firstRow.remove.scripts.OnMouseWheel(firstRow.remove, 1)
+assert(firstRow.name.text == firstName)
+click(panel.next)
+assert(panel.count.text:find("9–16 / 20", 1, true))
+click(panel.next)
+assert(panel.count.text:find("13–20 / 20", 1, true) and not panel.next.enabled)
+firstRow.scripts.OnMouseWheel(firstRow, -1)
+assert(panel.count.text:find("13–20 / 20", 1, true))
+panel.search:SetText("игрок")
+panel.search.scripts.OnTextChanged()
+assert(panel.count.text:find("1–8 / 16", 1, true) and not panel.previous.enabled)
+
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+local originalName = newcomer.name
+newcomer.name = "СТАРЫЙ  УЧАСТНИК"
+emit("GUILD_ROSTER_UPDATE")
+panel.search:SetText("Старый Участник")
+panel.search.scripts.OnTextChanged()
+local firstAlias, secondAlias = assert(rowFor(panel, member.name)), assert(rowFor(panel, newcomer.name))
+assert(firstAlias.member.guid ~= secondAlias.member.guid)
+for _, target in ipairs({ firstAlias, secondAlias }) do
+    assert(not target.remove.enabled and not target.demote.enabled and not target.promote.enabled)
+    target.remove.scripts.OnMouseDown(target.remove, "LeftButton")
+    target.remove.scripts.PreClick(target.remove, "LeftButton", false)
+    assert(not target.remove.attributes.macrotext, "a name alias cannot resolve two GUIDs for a slash action")
+end
+local getMember = C_Club.GetMemberInfo
+C_Club.GetMemberInfo = function(club, id)
+    if id ~= 4 then return getMember(club, id) end
+end
+emit("GUILD_ROSTER_UPDATE")
+firstAlias = assert(rowFor(panel, member.name))
+assert(not firstAlias.remove.enabled, "missing roster entries can conceal an ambiguous name")
+firstAlias.remove.scripts.OnMouseDown(firstAlias.remove, "LeftButton")
+firstAlias.remove.scripts.PreClick(firstAlias.remove, "LeftButton", false)
+assert(not firstAlias.remove.attributes.macrotext, "an incomplete roster cannot arm a slash action")
+C_Club.GetMemberInfo = getMember
+newcomer.name = originalName
+emit("GUILD_ROSTER_UPDATE")
+assert(rowFor(panel, member.name).remove.enabled)
+
+local beforeTemporaryLoss = #GuildWelcomeForeverDB.guildManagement["300"].history
+local pendingRemoval = rowFor(panel, member.name).remove
+pendingRemoval.scripts.OnMouseDown(pendingRemoval, "LeftButton")
+pendingRemoval.scripts.PreClick(pendingRemoval, "LeftButton", false)
+assert(pendingRemoval.attributes.macrotext)
+pendingRemoval.scripts.PostClick(pendingRemoval)
+local readClub = C_Club.GetGuildClubId
+C_Club.GetGuildClubId = function() return nil end
+emit("GUILD_ROSTER_UPDATE")
+assert(not rowFor(panel, member.name), "unavailable guild identity must prevent further actions")
+C_Club.GetGuildClubId = readClub
+emit("CLUB_MEMBER_REMOVED", 300, 2)
+assert(not rowFor(panel, member.name), "the restored context must still apply a removal event")
+assert(#GuildWelcomeForeverDB.guildManagement["300"].history == beforeTemporaryLoss + 1)
+
+now = now + 30
+advance(30)
+clubId, log = 401, {}
+emit("PLAYER_GUILD_UPDATE")
+local duringOldJournal = logRequests
+clubId = 402
+emit("PLAYER_GUILD_UPDATE")
+assert(logRequests == duringOldJournal, "the next guild must wait for the old reply window")
+log = { { "join", newcomer.name, nil, nil, 0, 0, 10, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(not GuildWelcomeForeverDB.guildManagement["402"].members[newcomer.guid].journalJoined)
+now = now + 21
+advance(21)
+assert(logRequests == duringOldJournal + 1, "the current guild must request its own journal after the fence")
+log = { { "join", newcomer.name, nil, nil, 0, 0, 2, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(GuildWelcomeForeverDB.guildManagement["402"].members[newcomer.guid].journalJoined == now - 2 * 86400)
+
+local fitsBeforeCombat = panel.fits
+combat = true
+viewportWidth = 520
+emit("DISPLAY_SIZE_CHANGED")
+viewportWidth = 400
+emit("UI_SCALE_CHANGED")
+assert(panel.fits == fitsBeforeCombat, "protected window cannot rescale during combat")
+combat = false
+emit("PLAYER_REGEN_ENABLED")
+assert(panel.fits == fitsBeforeCombat + 1 and panel.scale == (400 - 24) / panel:GetWidth())
+emit("PLAYER_REGEN_ENABLED")
+assert(panel.fits == fitsBeforeCombat + 1, "the deferred fit must run once")
+
+panel:Hide()
+combat = true
+viewportWidth = 490
+emit("DISPLAY_SIZE_CHANGED")
+combat = false
+emit("PLAYER_REGEN_ENABLED")
+assert(panel.fits == fitsBeforeCombat + 1, "a hidden window fits on opening")
+SlashCmdList.GUILDRECRUITERFOREVER_MANAGE()
+assert(panel.fits == fitsBeforeCombat + 2 and panel.scale == (490 - 24) / panel:GetWidth())
+
+now = now + 30
+advance(30)
+combat = true
+clubId = 403
+local beforeCombatJournal = logRequests
+emit("PLAYER_GUILD_UPDATE")
+assert(logRequests == beforeCombatJournal, "a guild discovered in combat cannot query the log yet")
+combat = false
+emit("PLAYER_REGEN_ENABLED")
+assert(logRequests == beforeCombatJournal + 1, "an open window resumes its deferred journal query")
+emit("PLAYER_REGEN_ENABLED")
+assert(logRequests == beforeCombatJournal + 1, "a pending journal query cannot restart on each combat exit")
+
+local refreshButton
+for _, frame in ipairs(frames) do
+    if frame.parent == panel and frame.text == "Обновить" then refreshButton = frame break end
+end
+assert(refreshButton)
+now = now + 4
+advance(4)
+click(refreshButton)
+assert(logRequests == beforeCombatJournal + 1, "a manual refresh must not overlap a pending reply")
+log = {}
+emit("GUILD_EVENT_LOG_UPDATE")
+click(refreshButton)
+assert(logRequests == beforeCombatJournal + 2, "manual refresh can request the journal after the last reply")
+log = { { "join", newcomer.name, nil, nil, 0, 0, 7, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(GuildWelcomeForeverDB.guildManagement["403"].members[newcomer.guid].journalJoined == now - 7 * 86400)
+
+local lastClub = clubId
+local secureRemoval = assert(rowFor(panel, member.name)).remove
+assert(secureRemoval.enabled)
+secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+local getClubInfo = C_Club.GetClubInfo
+C_Club.GetClubInfo = function(id)
+    local result = getClubInfo(id)
+    clubId = 404
+    return result
+end
+secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+assert(not secureRemoval.attributes.macrotext, "a guild change during roster verification must cancel the action")
+clubId, C_Club.GetClubInfo = lastClub, getClubInfo
+
+secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+C_GuildInfo.CanGuildRemove = function()
+    clubId = 405
+    return true
+end
+secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+assert(not secureRemoval.attributes.macrotext, "a guild change during permission verification must cancel the action")
+clubId, C_GuildInfo.CanGuildRemove = lastClub, nil
+
+secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+C_GuildInfo.CanGuildRemove = function()
+    C_GuildInfo.CanGuildRemove = function() return true end
+    emit("GUILD_ROSTER_UPDATE")
+    return true
+end
+secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+assert(not secureRemoval.attributes.macrotext, "a nested same-guild roster refresh invalidates the checked snapshot")
+C_GuildInfo.CanGuildRemove = nil
+
+advance(25)
+clubId = 406
+local beforeWallClockChange = logRequests
+emit("PLAYER_GUILD_UPDATE")
+assert(logRequests == beforeWallClockChange + 1)
+now = now - 600
+advance(1)
+log = { { "join", newcomer.name, nil, nil, 0, 0, 4, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(GuildWelcomeForeverDB.guildManagement["406"].members[newcomer.guid].journalJoined == now - 4 * 86400,
+    "server-time corrections cannot invalidate an in-flight journal response")
+
+advance(25)
+clubId = 407
+emit("PLAYER_GUILD_UPDATE")
+local oldJournalRead = GetGuildEventInfo
+GetGuildEventInfo = function(index)
+    clubId = 408
+    emit("PLAYER_GUILD_UPDATE")
+    return oldJournalRead(index)
+end
+log = { { "join", newcomer.name, nil, nil, 0, 0, 11, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+GetGuildEventInfo = oldJournalRead
+assert(not GuildWelcomeForeverDB.guildManagement["408"].members[newcomer.guid].journalJoined,
+    "switching guilds during journal reads cannot modify the new profile")
+
+advance(25)
+local originalMembers = members
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+clubId, members = 409, { self, member }
+GuildWelcomeForeverDB.guildManagement["410"] = {
+    members = { [newcomer.guid] = { seen = now - 86400, protected = true } },
+}
+C_Club.GetClubInfo = function(id)
+    local info = getClubInfo(id)
+    if id == 409 then
+        clubId, members = 410, { self, newcomer }
+        emit("PLAYER_GUILD_UPDATE")
+    end
+    return info
+end
+emit("PLAYER_GUILD_UPDATE")
+C_Club.GetClubInfo, members = getClubInfo, originalMembers
+assert(GuildWelcomeForeverDB.guildManagement["410"].members[newcomer.guid].protected,
+    "switching guilds during roster reads cannot prune the new profile")
+assert(rowFor(panel, newcomer.name) and not rowFor(panel, member.name),
+    "the stale roster cannot replace the newer guild's roster")
+
+advance(30)
+clubId = 415
+emit("PLAYER_GUILD_UPDATE")
+advance(22)
+local beforeRosterRecovery = logRequests
+locked = true
+log = { { "join", newcomer.name, nil, nil, 0, 0, 8, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+locked = false
+emit("GUILD_ROSTER_UPDATE")
+assert(logRequests == beforeRosterRecovery, "roster recovery must respect the request cooldown")
+assert(not GuildWelcomeForeverDB.guildManagement["415"].members[newcomer.guid].journalJoined)
+advance(3)
+assert(logRequests == beforeRosterRecovery + 1, "the recovered roster must request a fresh response")
+log = { { "join", newcomer.name, nil, nil, 0, 0, 2, 0 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(GuildWelcomeForeverDB.guildManagement["415"].members[newcomer.guid].journalJoined == now - 2 * 86400)
+
+panel.search:SetText(newcomer.name)
+panel.search.scripts.OnTextChanged()
+secureRemoval = assert(rowFor(panel, newcomer.name)).remove
+secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+C_GuildInfo.CanGuildRemove = function() return secret end
+secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+assert(not secureRemoval.attributes.macrotext, "unreadable permissions cannot authorize a command")
+
+secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+C_GuildInfo.CanGuildRemove = function()
+    combat = true
+    return true
+end
+secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+assert(not secureRemoval.attributes.macrotext, "combat beginning during permission verification must cancel the action")
+combat, C_GuildInfo.CanGuildRemove = false, nil
+
+secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+assert(secureRemoval.attributes.macrotext)
+clubId = 416
+emit("PLAYER_GUILD_UPDATE")
+secureRemoval.scripts.PostClick(secureRemoval)
+assert(#GuildWelcomeForeverDB.guildManagement["416"].history == 0)
+assert(not panel.actionStatus.text:find("Ждём обновления", 1, true))
+clubId = 415
+emit("PLAYER_GUILD_UPDATE")
+
+C_GuildInfo.CanGuildRemove = function()
+    C_GuildInfo.CanGuildRemove = function() return true end
+    locked = true
+    emit("GUILD_ROSTER_UPDATE")
+    return true
+end
+click(panel.filters[1])
+assert(not panel.rows[1]:IsShown(), "a nested refresh must not publish rows from the invalidated snapshot")
+locked, C_GuildInfo.CanGuildRemove = false, nil
+emit("GUILD_ROSTER_UPDATE")
+
+offline = false
+newcomer.presence = Enum.ClubMemberPresence.Online
+emit("GUILD_ROSTER_UPDATE")
+local setEnabled = methods.SetEnabled
+methods.SetEnabled = function(self, value)
+    assert(not combat or not self.action, "protected action state cannot change during combat")
+    return setEnabled(self, value)
+end
+local checkedWhileRendering
+C_GuildInfo.CanGuildRemove = function()
+    checkedWhileRendering, combat = true, true
+    return true
+end
+click(panel.filters[1])
+assert(checkedWhileRendering and combat, "the test must enter combat during permission verification")
+combat, C_GuildInfo.CanGuildRemove = false, nil
+emit("PLAYER_REGEN_ENABLED")
+assert(rowFor(panel, newcomer.name).remove.enabled)
+methods.SetEnabled = setEnabled
+
+panel.search:SetText(self.name)
+panel.search.scripts.OnTextChanged()
+click(assert(rowFor(panel, self.name)))
+assert(panel.ruleRank.text == "Глава")
+local tenureField = panel.ruleFields[1]
+tenureField.scripts.OnEditFocusGained(tenureField)
+tenureField:SetText("123")
+local canReadMembership = IsInGuild
+IsInGuild = function()
+    IsInGuild = canReadMembership
+    clubId = 9943
+    emit("PLAYER_GUILD_UPDATE")
+    return true
+end
+tenureField.scripts.OnEditFocusLost(tenureField)
+assert(not GuildWelcomeForeverDB.guildManagement["9943"].rules["Глава"],
+    "a focused rank rule edit cannot escape its owning guild")
+
+clubId = 9981
+panel.search:SetText(newcomer.name)
+panel.search.scripts.OnTextChanged()
+emit("PLAYER_GUILD_UPDATE")
+local firstSeen = now
+local newcomerRecord = GuildWelcomeForeverDB.guildManagement["9981"].members[newcomer.guid]
+assert(newcomerRecord.seen == firstSeen)
+now = firstSeen - 600
+emit("GUILD_ROSTER_UPDATE")
+assert(newcomerRecord.seen == firstSeen, "a clock correction cannot backdate first observation")
+assert(rowFor(panel, newcomer.name).age.text == "В учёте менее часа")
+now = firstSeen + 86400 - 300
+emit("GUILD_ROSTER_UPDATE")
+panel.days:SetText("1")
+panel.days.scripts.OnTextChanged(panel.days, true)
+click(panel.filters[2])
+assert(rowFor(panel, newcomer.name).age.text == "Не менее 23 ч.",
+    "short tenure remains visible without claiming a full observed day")
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+members = { self, member, newcomer }
+local otherRecord = GuildWelcomeForeverDB.guildManagement["9981"].members[member.guid]
+otherRecord.seen, otherRecord.joined, otherRecord.journalJoined = now - 2 * 3600, nil, nil
+emit("GUILD_ROSTER_UPDATE")
+assert(rowFor(panel, member.name).age.text == "Не менее 2 ч.")
+local previousAge = math.huge
+for _, row in ipairs(panel.rows) do
+    if row.member then
+        assert(row.member.ageSeconds <= previousAge, "sorting uses hours within the same day")
+        previousAge = row.member.ageSeconds
+    end
+end
+now = firstSeen + 86400
+emit("GUILD_ROSTER_UPDATE")
+assert(rowFor(panel, newcomer.name).age.text == "Не менее 1 дн.")
+
+assert(chatActions == 0, "the addon never invokes an administrative API on its own")
+do
+    clubId, members = 701, { self, member, newcomer }
+    log = {
+        { "invite", self.name, member.name, nil, 0, 0, 2, 0 },
+        { "invite", self.name, newcomer.name, nil, 0, 0, 2, 0 },
+        { "join", newcomer.name, nil, nil, 0, 0, 2, 0 },
+        { "invite", member.name, "Другой Игрок", nil, 0, 0, 1, 0 },
+        { "remove", member.name, "Удалённый Игрок", nil, 0, 0, 0, 2 },
+    }
+    emit("PLAYER_GUILD_UPDATE")
+    advance(25)
+    addon.OpenGuildManagement()
+    click(panel.activity)
+    local activity = assert(GuildRecruiterForeverActivity)
+    assert(activity:IsShown())
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(activity.summary.text:find("5 событий", 1, true))
+    assert(activity.entries[1].columns[1].text == member.name)
+    assert(activity.entries[1].columns[2].text == "Исключил")
+    assert(activity.entries[1].columns[3].text == "Удалённый Игрок")
+    assert(activity.personal.text:find("приглашения 2", 1, true))
+    local firstTargets = assert(addon.GetPersonalGuildInviteTargets("club:701"))
+    local memberKey, newcomerKey = addon.RecruitmentModel.NameKey(member.name), addon.RecruitmentModel.NameKey(newcomer.name)
+    assert(firstTargets[memberKey] == 1 and firstTargets[newcomerKey] == 1)
+    assert(not firstTargets[addon.RecruitmentModel.NameKey("Другой Игрок")])
+    assert(addon.GetPersonalGuildInviteFloor("club:701") == 2)
+    click(activity.invitesTab)
+    assert(activity.entries[1].columns[1].text == self.name)
+    assert(activity.entries[1].columns[2].text == "2")
+    assert(activity.entries[1].columns[3].text == "0")
+    assert(activity.entries[2].columns[2].text == "1")
+    click(activity.removalsTab)
+    assert(activity.entries[1].columns[1].text == member.name)
+    assert(activity.entries[1].columns[3].text == "1")
+    assert(not activity.entries[2].shown)
+    for index = 6, 13 do
+        log[index] = { "quit", "Участник " .. index, nil, nil, 0, 0, 0, 1 }
+    end
+    advance(3)
+    click(panel.activity)
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(activity.entries[1].columns[3].text == "1", "replayed snapshot cannot double counts")
+    assert(addon.GetPersonalGuildInviteTargets("club:701") == firstTargets, "unchanged counts keep the cached map")
+    click(activity.eventsTab)
+    assert(activity.paging.text == "1 / 2")
+    activity.scripts.OnMouseWheel(activity, -1)
+    assert(activity.paging.text == "2 / 2")
+    assert(activity.entries[1].columns[2].text == "Исключил")
+    log = {
+        { "invite", self.name, member.name, nil, 0, 0, 1, 0 },
+        { "invite", self.name, member.name, nil, 0, 0, 0, 4 },
+        { "invite", self.name, secret, nil, 0, 0, 0, 1 },
+    }
+    advance(3)
+    click(panel.activity)
+    emit("GUILD_EVENT_LOG_UPDATE")
+    local rotated = addon.GetPersonalGuildInviteTargets("club:701")
+    assert(rotated ~= firstTargets and firstTargets[memberKey] == 1)
+    assert(rotated[memberKey] == 2 and rotated[newcomerKey] == 1, "rotation preserves per-target historical max")
+    assert(addon.GetPersonalGuildInviteFloor("club:701") == 3, "an unnamed target can still contribute to the total floor")
+    clubId = 702
+    emit("PLAYER_GUILD_UPDATE")
+    assert(not activity.entries[1].shown)
+    assert(activity.personal.text == "", "another guild must not inherit earlier log counts")
+    assert(not addon.GetPersonalGuildInviteTargets("club:702") and not addon.GetPersonalGuildInviteTargets("club:701"))
+end
+
+panel:Hide()
+GuildRecruiterForeverActivity:Hide()
+addon.RequestPersonalGuildInvites()
+advance(30)
+clubId = 801
+local beforeReadStart = logRequests
+emit("PLAYER_GUILD_UPDATE")
+if logRequests == beforeReadStart then advance(22) end
+assert(logRequests == beforeReadStart + 1)
+local beforeReadRecovery = logRequests
+local getNumGuildEvents = GetNumGuildEvents
+GetNumGuildEvents = function() return secret end
+emit("GUILD_EVENT_LOG_UPDATE")
+GetNumGuildEvents = getNumGuildEvents
+log = { { "invite", self.name, member.name, nil, 0, 0, 0, 1 } }
+advance(3)
+assert(logRequests == beforeReadRecovery + 1, "an unreadable count permits a bounded retry for the compact badge")
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(addon.GetPersonalGuildInviteFloor("club:801") == 1)
+
+advance(30)
+clubId = 802
+beforeReadStart = logRequests
+emit("PLAYER_GUILD_UPDATE")
+if logRequests == beforeReadStart then advance(22) end
+assert(logRequests == beforeReadStart + 1)
+local beforeRepeatedRead = logRequests
+GetNumGuildEvents = function() return secret end
+emit("GUILD_EVENT_LOG_UPDATE")
+advance(3)
+assert(logRequests == beforeRepeatedRead + 1)
+emit("GUILD_EVENT_LOG_UPDATE")
+advance(30)
+emit("PLAYER_REGEN_ENABLED")
+assert(logRequests == beforeRepeatedRead + 1, "a repeated unreadable count must not create a retry loop")
+GetNumGuildEvents = getNumGuildEvents
+
+advance(30)
+clubId = 803
+beforeReadStart = logRequests
+emit("PLAYER_GUILD_UPDATE")
+if logRequests == beforeReadStart then advance(22) end
+assert(logRequests == beforeReadStart + 1)
+local getGuildEventInfo = GetGuildEventInfo
+log = {
+    { "invite", self.name, member.name, nil, 0, 0, 0, 1 },
+    { "invite", self.name, newcomer.name, nil, 0, 0, 0, 1 },
+}
+GetGuildEventInfo = function() return secret end
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(not addon.GetPersonalGuildInviteTargets("club:803"))
+advance(3)
+assert(logRequests == beforeReadStart + 2, "an entirely unreadable row snapshot gets one retry")
+GetGuildEventInfo = function(index)
+    if index ~= 2 then return getGuildEventInfo(index) end
+end
+emit("GUILD_EVENT_LOG_UPDATE")
+local partialCounts = assert(addon.GetPersonalGuildInviteTargets("club:803"))
+assert(partialCounts[addon.RecruitmentModel.NameKey(member.name)] == 1)
+advance(10)
+emit("PLAYER_REGEN_ENABLED")
+assert(logRequests == beforeReadStart + 2, "a readable partial snapshot must not loop")
+GetGuildEventInfo = getGuildEventInfo
+
+advance(30)
+clubId = 804
+local getUnitName = UnitName
+UnitName = function() return self.name end
+beforeReadStart = logRequests
+emit("PLAYER_GUILD_UPDATE")
+if logRequests == beforeReadStart then advance(22) end
+assert(logRequests == beforeReadStart + 1)
+addon.OpenGuildManagement()
+locked = true
+log = {
+    { "invite", self.name, member.name, nil, 0, 0, 0, 1 },
+    { "join", newcomer.name, nil, nil, 0, 0, 2, 0 },
+}
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(addon.GetPersonalGuildInviteFloor("club:804") == 1)
+advance(10)
+emit("GUILD_ROSTER_UPDATE")
+advance(10)
+assert(logRequests == beforeReadStart + 1, "a persistently unreadable roster cannot start a periodic journal query")
+locked = false
+emit("GUILD_ROSTER_UPDATE")
+assert(logRequests == beforeReadStart + 2, "recovered roster needs one new journal for tenure")
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(GuildWelcomeForeverDB.guildManagement["804"].members[newcomer.guid].journalJoined == now - 2 * 86400)
+emit("GUILD_ROSTER_UPDATE")
+assert(logRequests == beforeReadStart + 2, "the completed roster and journal are latched")
+UnitName = getUnitName
+
+clubId, members = 9901, { self, member, newcomer }
+addon.OpenGuildManagement()
+panel.search:SetText("Старый Участник")
+panel.search.scripts.OnTextChanged()
+click(panel.filters[1])
+member.memberNote = "В отпуске."
+emit("CLUB_MEMBER_UPDATED", clubId, 2)
+noteRow = assert(rowFor(panel, member.name))
+noteRow.scripts.OnEnter(noteRow)
+assert(tooltip.shown)
+member.name = "Старый Участник Переименован"
+emit("GUILD_ROSTER_UPDATE")
+assert(noteRow == rowFor(panel, member.name), "the rename reuses the same row")
+assert(not tooltip.shown, "a renamed member cannot retain the previous tooltip title")
+
+local setTooltipText = tooltip.SetText
+tooltip.SetText = function(tip, value)
+    tooltip.SetText = setTooltipText
+    member.memberNote = secret
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    return setTooltipText(tip, value)
+end
+noteRow.scripts.OnEnter(noteRow)
+assert(noteRow.note.text == "—")
+assert(not tooltip.shown, "an invalidated hover cannot republish an unreadable note")
+
+advance(30)
+click(panel.activity)
+local activeJournal = GuildRecruiterForeverActivity
+log = { { "invite", self.name, "Старый Адресат Журнала", nil, 0, 0, 0, 1 } }
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(activeJournal.entries[1]:IsShown())
+local readGuildMembership = IsInGuild
+IsInGuild = function()
+    IsInGuild = readGuildMembership
+    clubId = 9902
+    emit("PLAYER_GUILD_UPDATE")
+    advance(25)
+    log = { { "invite", self.name, "Новый Адресат Журнала", nil, 0, 0, 0, 1 } }
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(activeJournal.entries[1].columns[3].text == "Новый Адресат Журнала")
+    return true
+end
+activeJournal.scripts.OnMouseWheel(activeJournal, -1)
+assert(activeJournal.entries[1]:IsShown(), "an older journal render cannot erase the new guild's visible result")
+assert(activeJournal.entries[1].columns[3].text == "Новый Адресат Журнала")
+
+clubId = 9971
+panel.search:SetText(member.name)
+panel.search.scripts.OnTextChanged()
+emit("PLAYER_GUILD_UPDATE")
+assert(rowFor(panel, member.name).age.text == "В учёте менее часа")
+now = now + 3 * 3600
+click(panel.filters[2])
+assert(rowFor(panel, member.name).age.text == "Не менее 3 ч.",
+    "changing tabs must refresh tenure without another roster request")
+
+local originalClubReader = C_Club.GetClubInfo
+C_Club.GetClubInfo = function(id)
+    C_Club.GetClubInfo = originalClubReader
+    dispatch("CLUB_MEMBER_REMOVED", id, 2)
+    return originalClubReader(id)
+end
+emit("GUILD_ROSTER_UPDATE")
+advance(1)
+assert(not rowFor(panel, member.name), "an in-flight snapshot cannot discard a synchronous removal")
+assert(not GuildWelcomeForeverDB.guildManagement["9971"].members[member.guid])
+
+advance(30)
+clubId = 9972
+local beforeJournalRemoval = logRequests
+emit("PLAYER_GUILD_UPDATE")
+if logRequests == beforeJournalRemoval then advance(22) end
+assert(logRequests == beforeJournalRemoval + 1, "the regression needs a journal request in flight")
+log = { { "join", member.name, nil, nil, 0, 0, 1, 0 } }
+local originalEventReader = GetGuildEventInfo
+local removedDuringRead
+GetGuildEventInfo = function(index)
+    GetGuildEventInfo = originalEventReader
+    removedDuringRead = true
+    dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+    return originalEventReader(index)
+end
+emit("GUILD_EVENT_LOG_UPDATE")
+assert(removedDuringRead)
+advance(1)
+assert(not rowFor(panel, member.name), "a journal read invalidated by a removal must not commit old tenure")
+assert(not GuildWelcomeForeverDB.guildManagement["9972"].members[member.guid])
+
+local clockBeforeJoin = GetServerTime
+GetServerTime = function()
+    GetServerTime = clockBeforeJoin
+    dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+    return clockBeforeJoin()
+end
+emit("CLUB_MEMBER_ADDED", clubId, 2)
+advance(1)
+assert(not rowFor(panel, member.name), "an older join timestamp cannot erase a newer removal")
+emit("CLUB_MEMBER_ADDED", clubId, 2)
+assert(rowFor(panel, member.name), "a later real rejoin can clear the removal")
+
+emit("CLUB_MEMBER_REMOVED", clubId, 2)
+emit("CLUB_MEMBER_REMOVED", clubId, 3)
+GetServerTime = function()
+    GetServerTime = clockBeforeJoin
+    dispatch("CLUB_MEMBER_ADDED", clubId, 3)
+    return clockBeforeJoin()
+end
+emit("CLUB_MEMBER_ADDED", clubId, 2)
+advance(1)
+local rejoinedMembers = GuildWelcomeForeverDB.guildManagement[tostring(clubId)].members
+assert(rejoinedMembers[member.guid].joined == now, "another member cannot supersede this rejoin")
+assert(rejoinedMembers[newcomer.guid].joined == now, "both members keep their own join evidence")
+
+local membershipClubRead = C_Club.GetGuildClubId
+C_Club.GetGuildClubId = function()
+    C_Club.GetGuildClubId = membershipClubRead
+    dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+    return membershipClubRead()
+end
+emit("CLUB_MEMBER_ADDED", clubId, 2)
+advance(1)
+assert(not rowFor(panel, member.name) and not rejoinedMembers[member.guid],
+    "a removal during the guild lookup supersedes the earlier add")
+
+clubId = 9988
+emit("PLAYER_GUILD_UPDATE")
+local readDays = panel.days.GetText
+panel.days.GetText = function(field)
+    field.GetText = readDays
+    local value = readDays(field)
+    clubId = 9989
+    emit("PLAYER_GUILD_UPDATE")
+    return value
+end
+panel.days:SetText("122")
+panel.days.scripts.OnTextChanged(panel.days, true)
+assert(GuildWelcomeForeverDB.guildManagement["9988"].reviewDays == 7)
+assert(GuildWelcomeForeverDB.guildManagement["9989"].reviewDays == 7,
+    "the old field value cannot write to a newly active guild profile")
+panel.days:SetText("12")
+panel.days.scripts.OnTextChanged(panel.days, true)
+assert(GuildWelcomeForeverDB.guildManagement["9989"].reviewDays == 12)
+
+clubId, members = 9908, { self, member, newcomer }
+member.guildRank, member.guildRankOrder = "Участник", 3
+panel.search:SetText(member.name)
+panel.search.scripts.OnTextChanged()
+emit("PLAYER_GUILD_UPDATE")
+local recencyProfile = GuildWelcomeForeverDB.guildManagement["9908"]
+recencyProfile.members[member.guid].seen = now - 5 * 86400
+recencyProfile.rules[member.guildRank] = { tenure = 1, recent = 365 }
+offline = true
+member.lastOnlineYear, member.lastOnlineMonth, member.lastOnlineDay, member.lastOnlineHour = 1, 9, 0, 0
+emit("GUILD_ROSTER_UPDATE")
+click(panel.filters[5])
+assert(not rowFor(panel, member.name), "the one-year lower estimate cannot prove login within 365 days")
+
+member.lastOnlineYear, member.lastOnlineMonth = 0, 1
+recencyProfile.rules[member.guildRank].recent = 30
+emit("GUILD_ROSTER_UPDATE")
+assert(not rowFor(panel, member.name), "the lower estimate for a month cannot prove login within 30 days")
+recencyProfile.rules[member.guildRank].recent = 65
+emit("GUILD_ROSTER_UPDATE")
+assert(rowFor(panel, member.name), "the entire month bucket fits inside 65 days")
+click(panel.filters[3])
+assert(rowFor(panel, member.name), "inactivity uses the lower estimate")
+
+clubId, members = 9910, { self }
+for index = 2, 451 do
+    members[index] = {
+        isSelf = false, guid = ("Player-1-%08x"):format(index + 1000), name = ("Member %03d"):format(index),
+        guildRank = "Участник", guildRankOrder = 3, presence = Enum.ClubMemberPresence.Offline, lastOnlineDay = 8,
+    }
+end
+members[451].lastOnlineDay = secret
+emit("PLAYER_GUILD_UPDATE")
+panel.search:SetText("")
+panel.search.scripts.OnTextChanged()
+click(panel.filters[1])
+local permissionReads = 0
+C_GuildInfo.CanGuildRemove = function() permissionReads = permissionReads + 1 return true end
+click(panel.filters[3])
+assert(panel.count.text:find("1–8 / 449", 1, true), "a large roster cannot treat unreadable activity as inactivity")
+assert(permissionReads == 1, "rendering a large roster must not repeat an identical guild-wide permission read")
+local largeRosterRemove = panel.rows[1].remove
+assert(largeRosterRemove.enabled)
+C_GuildInfo.CanGuildRemove = function() permissionReads = permissionReads + 1 return false end
+largeRosterRemove.scripts.OnMouseDown(largeRosterRemove, "LeftButton")
+largeRosterRemove.scripts.PreClick(largeRosterRemove, "LeftButton", false)
+assert(permissionReads == 2 and not largeRosterRemove.attributes.macrotext,
+    "a secure click must recheck permission after a cached render")
+C_GuildInfo.CanGuildRemove = nil
+
+io.write("GuildManagement: roster, tenure, journal, leaderboard, rank rules, protection, scrolling and direct actions passed\n")

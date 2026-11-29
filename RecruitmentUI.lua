@@ -1,0 +1,2426 @@
+local addonName, addon = ...
+local Locale = addon.Localization
+local L = Locale.Text
+local Model = addon.RecruitmentModel
+local WhoSearch = addon.WhoSearch
+local Scan, Session, Window = addon.RecruitmentScan, addon.RecruitmentSession, addon.RecruitmentWindow
+local isSecret = issecretvalue or function() return false end
+local pageSize = 6
+local maxLevel = 60
+local sampleName = "Арсений"
+local sampleGuild = "Название гильдии"
+local panelWidth, panelHeight = 420, 365
+local candidateHeight, whisperHeight, announcementHeight = 420, 286, 340
+local statisticsHeight = 367
+local compactWidth, compactHeight = 244, 84
+local locationSettleSeconds = 2
+local chatConfirmationSeconds = 10
+local chatEchoLifetime = 300
+local inviteReceiptLimit, inviteReceiptSettle = 128, 5
+local automaticInviteLifetime = 30 * 60
+local forever = WOW_PROJECT_ID == (WOW_PROJECT_CAMELOT or 18)
+local compactActivity = {
+    search = "Поиск доступен", waiting = "Идёт поиск", searchCooldown = "Пауза поиска",
+    whisper = "Личка в очереди", confirming = "Подтверждение", contactCooldown = "Пауза отправки",
+    combat = "Поиск после боя", pvp = "Пауза в PvP", chat = "Пауза при вводе", chatLocked = "Чат ограничен",
+    invite = "Инвайт в очереди", whoWindow = "Открыто окно Who", announce = "Общий чат готов",
+    locationChanging = "Смена локации",
+}
+local candidateLifetime = 300
+local pendingDraftLimit = 16
+local state = { tab = "candidates", page = 1 }
+local recentInviteLines, inviteLineRing, nextInviteLine = {}, {}, 1
+local panel, compact
+local paintSession, loadSettings, setInputActive, runNext, ensurePanel, resizePanel
+local closeCompactCommand
+local inviteAPI
+local lastError
+
+local function cleanString(value)
+    return not isSecret(value) and type(value) == "string" and value or nil
+end
+
+local function currentZone()
+    return GetRealZoneText and cleanString(GetRealZoneText())
+end
+
+local function now()
+    return GetServerTime and GetServerTime() or time()
+end
+
+local function runtimeClock()
+    return GetTime and GetTime() or now()
+end
+
+local function formatSavedTime(value, pattern)
+    local formatter = date or (os and os.date)
+    if not formatter or isSecret(value) or type(value) ~= "number" then return end
+    local ok, formatted = pcall(formatter, pattern or "%d.%m %H:%M", value)
+    if ok then return cleanString(formatted) end
+end
+
+local function combatLocked()
+    local combat = InCombatLockdown and InCombatLockdown()
+    return isSecret(combat) or combat == true
+end
+
+local function hasInvitePermission()
+    local check = (C_GuildInfo and C_GuildInfo.CanGuildInvite) or CanGuildInvite
+    if not check then return nil end
+    local ok, allowed = pcall(check)
+    return ok and not isSecret(allowed) and allowed == true
+end
+
+local function canonicalClubID(value)
+    if isSecret(value) then return end
+    if type(value) == "number" and value >= 1 and value <= 9007199254740991 and value % 1 == 0 then
+        value = ("%.0f"):format(value)
+    end
+    if type(value) ~= "string" or not value:match("^%d+$") then return end
+    local digits = value:gsub("^0+", "")
+    if digits ~= "" then return digits end
+end
+
+local function readGuild()
+    local membership = IsInGuild and IsInGuild()
+    if not isSecret(membership) and membership == false then return nil, false end
+    local guild = cleanString(GetGuildInfo("player"))
+    if not guild or guild == "" or guild:find("%c") then return end
+    local getClubID = C_Club and C_Club.GetGuildClubId
+    if not getClubID then return guild, true, "name:" .. guild end
+    local ok, clubID = pcall(getClubID)
+    local id = ok and canonicalClubID(clubID)
+    if id then return guild, true, "club:" .. id, id end
+end
+
+local function ownsGuild(key)
+    local _, _, current = readGuild()
+    return key ~= nil and current == key
+end
+
+local function activeChatReader()
+    return (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
+end
+
+local clearingManualEdits = {}
+if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(hooksecurefunc) == "function" then
+    pcall(hooksecurefunc, ChatFrameUtil, "DeactivateChat", function(edit)
+        if isSecret(edit) then return end
+        local draft, deferred = state.manualEdit, state.deferredManualClear
+        if draft and draft.edit == edit then draft.detached = true end
+        if deferred and deferred.edit == edit then deferred.detached = true end
+        for clearing in pairs(clearingManualEdits) do
+            if clearing.edit == edit then clearing.detached = true end
+        end
+    end)
+end
+
+local function ownsManualEdit(record, getActive)
+    if record.detached then return false end
+    local edit = getActive()
+    if isSecret(edit) then return nil end
+    if edit ~= record.edit then return false end
+    local kind = cleanString(edit:GetChatType())
+    if not kind then return nil end
+    if kind ~= record.kind then return false end
+    if record.target then
+        local target = Model.NameKey(cleanString(edit:GetTellTarget()))
+        if not target then return nil end
+        return target == record.target
+    end
+    return true
+end
+
+local function forgetManualDraft(record)
+    if not record.pending then return end
+    for index, pending in ipairs(state.pendingDrafts) do
+        if pending == record.pending then
+            table.remove(state.pendingDrafts, index)
+            return
+        end
+    end
+end
+
+local function clearManualEdit(record, retry)
+    local getActive = activeChatReader()
+    if not getActive then return end
+    clearingManualEdits[record] = true
+    local ok, readable = pcall(function()
+        local owned = ownsManualEdit(record, getActive)
+        if not owned then return owned ~= nil end
+        local text = cleanString(record.edit:GetText())
+        if not text then return false end
+        if text == record.text then
+            owned = ownsManualEdit(record, getActive)
+            if not owned or record.detached then return owned ~= nil end
+            record.edit:SetText("")
+            if cleanString(record.edit:GetText()) == "" then forgetManualDraft(record) end
+        end
+        return true
+    end)
+    clearingManualEdits[record] = nil
+    if (not ok or not readable) and retry and C_Timer and C_Timer.After then
+        state.deferredManualClear = record
+        C_Timer.After(0, function()
+            if state.deferredManualClear ~= record then return end
+            state.deferredManualClear = nil
+            clearManualEdit(record, false)
+        end)
+    end
+end
+
+local function cancelManualEdit()
+    local record = state.manualEdit
+    state.manualEdit = nil
+    if record then clearManualEdit(record, true) end
+end
+
+local function stageManualEdit(record, getActive)
+    local ok, written = pcall(function()
+        if not ownsManualEdit(record, getActive) or cleanString(record.edit:GetText()) ~= "" then return false end
+        state.deferredManualClear = nil
+        state.manualEdit = record
+        record.edit:SetText(record.text)
+        local actual = cleanString(record.edit:GetText())
+        local owned = ownsManualEdit(record, getActive)
+        if actual == record.text and owned and state.manualEdit == record then return true end
+        -- A client can truncate the inserted text synchronously.
+        if owned and actual and actual ~= "" and record.text:sub(1, #actual) == actual then
+            record.text = actual
+        end
+        return false
+    end)
+    if ok and written then return true end
+    if state.manualEdit == record then cancelManualEdit() end
+    return false
+end
+
+local function rememberRetiredChat(key, text, expires)
+    local retired = state.retiredChat
+    if not retired then retired = {} state.retiredChat = retired end
+    local texts = retired[key]
+    if not texts then texts = {} retired[key] = texts end
+    texts[text] = math.max(expires, texts[text] or 0)
+end
+
+local function retiredChatTexts(key, timestamp)
+    local retired = state.retiredChat
+    local texts = retired and retired[key]
+    if not texts then return end
+    for text, expires in pairs(texts) do
+        if timestamp >= expires then texts[text] = nil end
+    end
+    if next(texts) then return texts end
+    retired[key] = nil
+end
+
+local function pruneRetiredChat(timestamp)
+    if not state.retiredChat then return end
+    for key in pairs(state.retiredChat) do retiredChatTexts(key, timestamp) end
+end
+
+local function sessionFromSettings(settings, guild)
+    local session = Session.New()
+    if not guild or settings.recruitmentActive ~= true then return session end
+    local low, high = tonumber(settings.minimum), tonumber(settings.maximum)
+    if not low or not high or low % 1 ~= 0 or high % 1 ~= 0 or low < 1 or high > maxLevel or low > high then
+        low, high = 1, 30
+    end
+    local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
+    session.options = {
+        minimum = low, maximum = high, localZone = settings.localZone == true,
+        perRound = perRound, delay = delay, inviteOnReply = settings.inviteOnReply == true,
+    }
+    session:SetRunning(true)
+    return session
+end
+
+local function syncGuild()
+    local previousModel = state.model
+    local guild, membership, guildKey, clubID = readGuild()
+    if state.model ~= previousModel then return nil end
+    if not guildKey and state.guildKey and membership ~= false then
+        cancelManualEdit()
+        if state.model == previousModel then closeCompactCommand() end
+        return nil
+    end
+    if guildKey == state.guildKey and state.model then
+        state.guild = guild
+        return guild
+    end
+
+    local db = GuildWelcomeForeverDB
+    if not db then return nil end
+    local timestamp = runtimeClock()
+    if state.model ~= previousModel then return nil end
+    cancelManualEdit()
+    if state.model ~= previousModel then return nil end
+    closeCompactCommand()
+    if state.model ~= previousModel then return nil end
+    if setInputActive then setInputActive(false) end
+    if state.model ~= previousModel then return nil end
+
+    db.recruitment = type(db.recruitment) == "table" and db.recruitment or {}
+    local profiles, key = db.recruitment, guild or ""
+    if clubID then
+        db.recruitmentByClub = type(db.recruitmentByClub) == "table" and db.recruitmentByClub or {}
+        profiles, key = db.recruitmentByClub, clubID
+    end
+    local settings = profiles[key]
+    if clubID and type(settings) ~= "table" and type(db.recruitment[guild]) == "table" then
+        settings = db.recruitment[guild]
+        profiles[key], db.recruitment[guild] = settings, nil
+    end
+    if type(settings) ~= "table" then
+        settings = { template = state.model and state.model:GetTemplate() or nil }
+        profiles[key] = settings
+    end
+    -- Chat echoes carry no request identity. Keep unresolved payloads out of another profile.
+    pruneRetiredChat(timestamp)
+    for _, draft in ipairs(state.pendingDrafts or {}) do
+        if timestamp < draft.expires then rememberRetiredChat("w" .. draft.key, draft.message, draft.expires) end
+    end
+    local previousPost = state.lastUnconfirmedPost
+    if previousPost and timestamp < previousPost.expires then
+        rememberRetiredChat("p" .. previousPost.channel, previousPost.message, previousPost.expires)
+    end
+    if guildKey then
+        if state.lastKnownGuildKey and guildKey ~= state.lastKnownGuildKey then
+            state.inviteReceiptReadyAt = timestamp + inviteReceiptSettle
+        end
+        state.lastKnownGuildKey = guildKey
+    end
+    local model = Model.New(settings)
+    state.guild, state.guildKey, state.model = guild, guildKey, model
+    state.session = sessionFromSettings(settings, guild)
+    state.settings, state.pendingDrafts, state.selection = settings, {}, nil
+    state.search, state.status, state.candidatesAt, state.scan, state.page = nil, nil, nil, nil, 1
+    state.candidateScope = nil
+    state.outbound, state.inviteAt = nil, nil
+    state.inviteRetryAt = nil
+    state.publicSend, state.announcementNotice = nil, nil
+    state.lastUnconfirmedPost = nil
+    state.announcementInvalid = nil
+    if panel then loadSettings() end
+    if state.welcomedIntoWorld and state.session.running then setInputActive(true) end
+    if state.model == model then return guild end
+end
+
+local function manualScope()
+    local low, high = tonumber(panel.minimum:GetText()), tonumber(panel.maximum:GetText())
+    local localZone = panel.zone:GetChecked() == true
+    if low and high and low % 1 == 0 and high % 1 == 0 and low >= 1 and high <= maxLevel and low <= high then
+        return low, high, localZone
+    end
+end
+
+local function ownsSettings(model, guildKey)
+    return state.model == model and ownsGuild(guildKey) and state.model == model
+end
+
+local function saveManualPreferences()
+    if not panel or state.loadingSettings or not state.guild or state.session.running then return end
+    local model, guildKey = state.model, state.guildKey
+    local low, high, localZone = manualScope()
+    local perRound, delay = tonumber(panel.perRound:GetText()), tonumber(panel.delay:GetText())
+    local validRound, validDelay = Session.Pacing(perRound, delay)
+    if not ownsSettings(model, guildKey) or state.loadingSettings or state.session.running then return end
+    local settings = state.settings
+    if low then settings.minimum, settings.maximum, settings.localZone = low, high, localZone end
+    if perRound == validRound and delay == validDelay then
+        settings.perRound, settings.delay = perRound, delay
+    end
+end
+
+local function candidateScopeMatches()
+    local scope = state.candidateScope
+    if not scope or (scope.zone and currentZone() ~= scope.zone) then return false end
+    if state.session.running then return true end
+    local low, high, localZone = manualScope()
+    return low == scope.low and high == scope.high and localZone == (scope.zone ~= nil)
+end
+
+local function hasFreshCandidates(name)
+    local scope = state.candidateScope
+    if not candidateScopeMatches() or state.candidateScope ~= scope then return false end
+    local observedAt = scope.observedAt
+    if observedAt then
+        local age = runtimeClock() - observedAt
+        return age >= 0 and age < candidateLifetime
+    end
+    local timestamp = runtimeClock()
+    if name and state.scan then return state.scan:IsFresh(name, timestamp) end
+    return state.candidatesAt and timestamp >= state.candidatesAt and timestamp - state.candidatesAt < candidateLifetime
+end
+
+local function display(text)
+    state.status = text
+    if panel then
+        panel.status:SetText(text or "")
+        panel.mainNotice:SetText(text or "")
+        panel.whisperNotice:SetText(text or "")
+    end
+end
+
+local function announcementNotice(text)
+    state.announcementNotice = text
+    if panel then panel.generalNotice:SetText(text or "") end
+end
+
+local function pendingFor(key, message, timestamp)
+    if not key then return nil end
+    for index = #state.pendingDrafts, 1, -1 do
+        local draft = state.pendingDrafts[index]
+        if timestamp < draft.expires and draft.key == key
+            and (message == nil or draft.message == message) then
+            return draft, index
+        end
+    end
+end
+
+local function rememberDraft(name, key, message, timestamp, session)
+    local _, repeated = pendingFor(key, message, timestamp)
+    if repeated then table.remove(state.pendingDrafts, repeated) end
+    if #state.pendingDrafts >= pendingDraftLimit then
+        local evicted = table.remove(state.pendingDrafts, 1)
+        pruneRetiredChat(timestamp)
+        if timestamp < evicted.expires then rememberRetiredChat("w" .. evicted.key, evicted.message, evicted.expires) end
+    end
+    local draft = {
+        name = name, key = key, message = message,
+        expires = timestamp + chatEchoLifetime,
+        session = session,
+    }
+    state.pendingDrafts[#state.pendingDrafts + 1] = draft
+    return draft
+end
+
+local function isAvailable(candidate)
+    local timestamp = runtimeClock()
+    local key = Model.NameKey(candidate.name)
+    local pending = pendingFor(key, nil, timestamp)
+    local retired = key and retiredChatTexts("w" .. key, timestamp)
+    if retired and retired[state.model:Render(candidate.name, state.guild)] then return false end
+    return candidate.available and not pending and hasFreshCandidates(candidate.name)
+        and not state.session:IsSkipped(key, timestamp)
+end
+
+local function playerKeys()
+    local fullName, realm
+    if UnitFullName then fullName, realm = UnitFullName("player") end
+    fullName, realm = cleanString(fullName), cleanString(realm)
+    if not fullName then return end
+    return Model.NameKey(fullName), realm and realm ~= "" and Model.NameKey(fullName .. "-" .. realm)
+end
+
+local function refresh()
+    if not panel or not state.model then return end
+    local isCandidate = state.tab == "candidates"
+    local timestamp, elapsed = now(), runtimeClock()
+    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
+    local pages = math.max(1, math.ceil(#list / pageSize))
+    state.page = math.min(state.page, pages)
+    resizePanel(not isCandidate and math.min(pageSize, #list - (state.page - 1) * pageSize) or nil)
+    local selected
+    for _, entry in ipairs(list) do
+        if entry.name == state.selection then selected = entry break end
+    end
+    if not selected then
+        selected = list[(state.page - 1) * pageSize + 1]
+        state.selection = selected and selected.name
+    end
+
+    local replyCount = isCandidate and state.model:GetReplyCount(timestamp, elapsed) or #list
+    panel.candidates:SetText(isCandidate and L("• Кандидаты") or L("Кандидаты"))
+    panel.replies:SetText((isCandidate and L("Ответы (%d)") or L("• Ответы (%d)")):format(replyCount))
+    panel.pages:SetText(("%d / %d"):format(state.page, pages))
+    panel.previous:SetEnabled(state.page > 1)
+    panel.next:SetEnabled(state.page < pages)
+    local manualSearch = state.guild ~= nil and not state.session.running and state.search == nil
+    panel.search:SetEnabled(manualSearch)
+    panel.nativeWho:SetEnabled(manualSearch)
+    panel.import:SetEnabled(manualSearch)
+    panel.search:SetShown(isCandidate)
+    panel.nativeWho:SetShown(isCandidate)
+    panel.import:SetShown(isCandidate)
+    local nextRange = state.scan and candidateScopeMatches() and state.scan:Next()
+    panel.search:SetText(nextRange and (L("Далее %d–%d")):format(nextRange.low, nextRange.high) or L("Поиск /who"))
+    panel.empty:SetShown(#list == 0)
+    panel.empty:SetText(isCandidate and L("Нажми «Поиск /who», чтобы найти игроков без гильдии.")
+        or L("Согласия от тех, кому ты написал, появятся здесь."))
+    panel.status:SetText(state.status or "")
+    panel.mainNotice:SetText(state.status or "")
+    panel.whisperNotice:SetText(state.status or "")
+
+    for index, row in ipairs(panel.rows) do
+        local entry = list[(state.page - 1) * pageSize + index]
+        row.entry = entry
+        row:SetShown(entry ~= nil)
+        if entry then
+            local active = entry == selected
+            row.background:SetColorTexture(active and 0.28 or 0.12, active and 0.23 or 0.13, 0.13, 1)
+            row.label:SetText(entry.name)
+            if isCandidate then
+                local detail = ("%s  %s"):format(entry.level or "", entry.class or "")
+                if not hasFreshCandidates(entry.name) then
+                    detail = L("Нужен свежий поиск")
+                elseif state.session:IsSkipped(Model.NameKey(entry.name), runtimeClock()) then
+                    detail = L("Пропущен")
+                elseif entry.available == false then
+                    detail = entry.unavailableReason or L("Уже писали")
+                end
+                row.detail:SetText(detail)
+            else
+                local answer = entry.message or "ginv"
+                row.detail:SetText(entry.source == "announcement" and (L("Общий · ") .. answer) or answer)
+            end
+        end
+    end
+
+    local sample = selected and selected.name or sampleName
+    local template = panel.template:GetText()
+    local preview, err = state.model:Render(sample, state.guild or sampleGuild, template)
+    local changed = template ~= state.model:GetTemplate()
+    local sampleMessage, sampleError = state.model:Render(sampleName, state.guild or sampleGuild, template)
+    panel.example:SetText(sampleMessage or sampleError or "")
+    panel.example:SetTextColor(sampleMessage and 0.92 or 1, sampleMessage and 0.87 or 0.37, sampleMessage and 0.73 or 0.37)
+    panel.length:SetText(sampleMessage and (L("%d / 255 байт")):format(#sampleMessage) or "")
+    panel.saveWhisper:SetEnabled(not state.session.running and changed and sampleMessage ~= nil)
+    local publicSample, publicError = state.model:RenderAnnouncement(state.guild, panel.announcementTemplate:GetText())
+    panel.announcementPreview:SetText(publicSample or publicError or "")
+    panel.announcementPreview:SetTextColor(publicSample and 0.92 or 1, publicSample and 0.87 or 0.37, publicSample and 0.73 or 0.37)
+    panel.saveAnnouncement:SetEnabled(not state.session.running and publicSample ~= nil
+        and panel.announcementTemplate:GetText() ~= state.model:GetAnnouncementTemplate())
+    panel.generalNotice:SetText(state.announcementNotice or "")
+    if isCandidate then
+        panel.preview:SetText(selected and (preview or err or "") or "")
+        panel.preview:SetTextColor(preview and 0.92 or 1, preview and 0.87 or 0.37, preview and 0.73 or 0.37)
+    end
+    panel.preview:SetShown(isCandidate and selected ~= nil)
+    local directInvite = type(inviteAPI()) == "function"
+    local inviteText = L("Пригласить")
+    if selected and selected.inviteAttempted then
+        inviteText = selected.inviteAttemptUncertain and L("Инвайт не подтверждён") or L("Запрос отправлен")
+    end
+    panel.primary:SetText(isCandidate and L("Подготовить личку")
+        or (forever and L("Выделить команду") or (directInvite and inviteText or L("Подготовить инвайт"))))
+    panel.primary:SetEnabled(state.guild ~= nil and selected ~= nil and
+        ((not isCandidate and (forever or not selected.inviteAttempted))
+            or (isCandidate and not state.session.running and isAvailable(selected) and preview ~= nil and not changed)))
+    panel.finish:SetText(isCandidate and L("Пропустить") or L("Закрыть отклик"))
+    panel.finish:SetEnabled(selected ~= nil and (not isCandidate or isAvailable(selected)))
+    panel.primary:SetShown(selected ~= nil)
+    panel.finish:SetShown(selected ~= nil)
+    local command = not isCandidate and selected and not directInvite and ("/ginvite " .. selected.name) or ""
+    if panel.command:GetText() ~= command then panel.command:SetText(command) end
+    panel.command:SetShown(command ~= "")
+    if paintSession then paintSession() end
+end
+
+local function setTab(tab)
+    state.tab, state.page, state.selection = tab, 1, nil
+    refresh()
+end
+
+local function acceptResults(rows, total, additional, returned, scope)
+    local model, session, guildKey = state.model, state.session, state.guildKey
+    local elapsed, timestamp = runtimeClock(), now()
+    if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
+    model:SetCandidates(rows, scope.low, scope.high)
+    if state.model ~= model or state.session ~= session then return end
+    state.candidatesAt = elapsed
+    state.candidateScope = scope
+    if state.tab == "candidates" then state.selection, state.page = nil, 1 end
+    local count = #model:GetCandidates(timestamp, elapsed)
+    local note = additional or ((total and total > #rows)
+        and L(" Доступна часть выдачи WoW. Для остальных сузь поиск.") or ""
+    )
+    display((L("Без гильдии в списке: %d. В ответе WoW: %d.%s")):format(count, returned or #rows, note))
+    refresh()
+end
+
+local function importWho()
+    if not syncGuild() then display(L("Для рекрутинга нужно состоять в гильдии.")) return end
+    local model, session, guildKey = state.model, state.session, state.guildKey
+    if session.running or state.search then return end
+    local rows, failure, total, zone, observedAt, observedLow, observedHigh = WhoSearch:ImportLatest()
+    if state.model ~= model or state.session ~= session or session.running or state.search then return end
+    if rows then
+        if isSecret(observedAt) or type(observedAt) ~= "number" or observedAt < 0
+            or observedAt ~= observedAt or observedAt == math.huge then
+            display(L("Не удалось проверить время штатного поиска Who."))
+            return
+        end
+        local low, high, localZone = manualScope()
+        if not low then display(L("Укажи диапазон уровней от 1 до 60.")) return end
+        if localZone ~= (zone ~= nil) or (zone and zone ~= currentZone()) then
+            display(L("Для этой зоны нужен свежий поиск через «Открыть Who»."))
+            return
+        end
+        if isSecret(observedLow) or isSecret(observedHigh) or observedLow ~= low or observedHigh ~= high then
+            display(L("Для этого диапазона уровней нужен свежий поиск через «Открыть Who»."))
+            return
+        end
+        local timestamp, elapsed = now(), runtimeClock()
+        if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session
+            or session.running or state.search then return end
+        state.scan = nil
+        state.tab, state.page, state.selection = "candidates", 1, nil
+        if state.countedNativeRows ~= rows then
+            state.countedNativeRows = rows
+            model:RecordScan(rows, timestamp, elapsed)
+        end
+        if state.model == model and state.session == session then
+            acceptResults(rows, total, nil, #rows, { low = low, high = high, zone = zone, observedAt = observedAt })
+        end
+    else
+        display(failure)
+    end
+end
+
+local function actionSelection()
+    local model, selected = state.model, state.selection
+    local guild = syncGuild()
+    if not guild then return end
+    if state.model ~= model or state.selection ~= selected then
+        display(L("Гильдия или выбранный игрок изменились. Выбери отклик заново."))
+        refresh()
+        return
+    end
+    return guild, selected
+end
+
+local function advanceCandidate()
+    local first = (state.page - 1) * pageSize + 1
+    local candidates = state.model:GetCandidates(now(), runtimeClock())
+    for offset = 0, #candidates - 1 do
+        local index = (first + offset - 1) % #candidates + 1
+        local candidate = candidates[index]
+        if isAvailable(candidate) then
+            state.selection = candidate.name
+            state.page = math.ceil(index / pageSize)
+            return
+        end
+    end
+end
+
+local function zoneSuffix()
+    local zone = currentZone()
+    if zone and zone ~= "" and not zone:find('[%c"]') and WHO_TAG_ZONE then
+        return " " .. WHO_TAG_ZONE .. '"' .. zone .. '"', zone
+    end
+end
+
+local function clearCandidates()
+    state.scan, state.candidatesAt, state.selection, state.page = nil, nil, nil, 1
+    state.candidateScope = nil
+    state.model:SetCandidates({})
+end
+
+local function changeLocation()
+    if not state.session then return end
+    if state.manualEdit and state.manualEdit.zone then cancelManualEdit() end
+    if state.session.running then state.locationReadyAt = runtimeClock() + locationSettleSeconds end
+    if state.search and state.search.zone then state.search.cancelled = true end
+    if state.candidateScope and state.candidateScope.zone then
+        clearCandidates()
+    end
+    refresh()
+end
+
+local function levelFilter(low, high, suffix)
+    return ("%d-%d"):format(low, high) .. suffix
+end
+
+local function searchCriteria(automated)
+    local guild = syncGuild()
+    if not guild then display(L("Для рекрутинга нужно состоять в гильдии.")) refresh() return end
+    local options = automated and state.session.options
+    local low, high, localZone
+    if options then low, high, localZone = options.minimum, options.maximum, options.localZone
+    else low, high, localZone = manualScope() end
+    if not low then
+        display(L("Укажи диапазон уровней от 1 до 60."))
+        return
+    end
+    local suffix, zone = "", nil
+    if localZone then
+        suffix, zone = zoneSuffix()
+        if not suffix then
+            display(L("Текущая зона недоступна. Попробуй поиск по всему миру."))
+            return
+        end
+    end
+    return levelFilter(low, high, suffix), guild, low, high, localZone, suffix, zone
+end
+
+local function stopSession(message)
+    local session, model, settings, search = state.session, state.model, state.settings, state.search
+    if session.running then model:RecordSessionStop(now()) end
+    settings.recruitmentActive = false
+    session:SetRunning(false)
+    if search and search.automatic and search.owner == session then search.cancelled = true end
+    if state.session ~= session then return end
+    setInputActive(false)
+    if state.session ~= session then return end
+    display(message)
+    refresh()
+end
+
+local function searchFailure(message, automated)
+    if automated then
+        local session = state.session
+        session.searchFailures = (session.searchFailures or 0) + 1
+        local wait = session.searchFailures < 3 and 12 or math.min(60, session.searchFailures * 12)
+        session.retryAt = runtimeClock() + wait
+        message = (L("Поиск повторится через %d сек. %s")):format(wait, message)
+    end
+    display(message)
+end
+
+local function openNativeWho()
+    local filter, _, _, _, _, _, zone = searchCriteria()
+    if not filter or state.session.running or state.search then return end
+    local session, guildKey = state.session, state.guildKey
+    local ok, err = WhoSearch:OpenNative(filter, zone)
+    if not ownsGuild(guildKey) or state.session ~= session or session.running or state.search then return end
+    if not ok then display(err) return end
+    clearCandidates()
+    refresh()
+    display(L("Нажми Search или Enter в штатном Who. Затем вернись сюда и нажми «Импорт Who»."))
+    panel:Hide()
+end
+
+local function search(automated)
+    if state.search then return end
+    automated = automated == true
+    if not automated and state.session.running then return end
+    local filter, guild, low, high, localZone, suffix, zone = searchCriteria(automated)
+    if not filter then
+        if automated then searchFailure(state.status or L("Фильтр /who недоступен."), true) end
+        return
+    end
+    local scan = state.scan
+    if not scan or not scan:Matches(filter) then scan = Scan.New(filter, low, high, suffix) end
+    if not scan then searchFailure(L("Фильтр /who недоступен."), automated) return end
+    state.scan = scan
+    if not scan:Next() then scan:Restart() end
+    local range = scan:Next()
+    local model, guildKey = state.model, state.guildKey
+    local ticket = { automatic = automated, owner = state.session, zone = zone }
+    state.search = ticket
+    local started, err = WhoSearch:Search(range.query, function(rows, failure, total)
+        local current = syncGuild()
+        if state.search ~= ticket then return end
+        if ticket.cancelled or state.session ~= ticket.owner then state.search = nil refresh() return end
+        if current ~= guild then
+            state.search = nil
+            if automated then searchFailure(L("Гильдия временно недоступна."), true)
+            else display(L("Не удалось проверить гильдию. Запусти поиск ещё раз.")) end
+            refresh()
+            return
+        end
+        local elapsed, timestamp = runtimeClock(), now()
+        local location = zone and currentZone()
+        local sameGuild = ownsGuild(guildKey)
+        if state.search ~= ticket then return end
+        if ticket.cancelled or state.session ~= ticket.owner or not sameGuild then state.search = nil refresh() return end
+        if zone and location ~= zone then
+            state.search = nil
+            clearCandidates()
+            refresh()
+            return
+        end
+        if rows then
+            local candidates, note = scan:Accept(range, rows, total, elapsed)
+            if state.search ~= ticket then return end
+            state.search = nil
+            if ticket.cancelled or state.session ~= ticket.owner then refresh() return end
+            if candidates then
+                ticket.owner.searchFailures, ticket.owner.retryAt = nil, nil
+                ticket.owner:RecordSearch()
+                model:RecordScan(rows, timestamp, elapsed)
+                if state.model == model and state.session == ticket.owner and state.scan == scan then
+                    acceptResults(candidates, nil, note, #rows, { low = low, high = high, zone = zone })
+                end
+            else
+                searchFailure(note, automated)
+            end
+        else
+            state.search = nil
+            searchFailure((failure or L("Поиск не завершился.")) .. L(" Штатный Who доступен в «Подробностях»."), automated)
+        end
+        refresh()
+    end, automated, zone)
+    if state.model ~= model or state.session ~= ticket.owner then return end
+    if started then
+        if not automated then
+            state.settings.minimum, state.settings.maximum, state.settings.localZone = low, high, localZone
+            panel.minimum:ClearFocus()
+            panel.maximum:ClearFocus()
+            setTab("candidates")
+        end
+        if state.search == ticket then display(L("Ждём ответ /who…")) end
+    elseif state.search == ticket then
+        state.search = nil
+        searchFailure((err or L("Поиск недоступен.")) .. L(" Штатный Who доступен в «Подробностях»."), automated)
+    end
+    refresh()
+end
+
+local function prepare()
+    local guild, name = actionSelection()
+    if not guild or not name then refresh() return end
+    local guildKey = state.guildKey
+    local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+    local active = activeChatReader()
+    if not open or not active then display(L("Игровое поле чата недоступно.")) return end
+    local readable, activeEdit = pcall(active)
+    if not readable or isSecret(activeEdit) or activeEdit then
+        display(L("Сначала закрой текущий ввод в чате."))
+        return
+    end
+
+    if state.tab == "replies" then
+        if hasInvitePermission() == false then
+            display(L("У твоего ранга нет права приглашать в гильдию."))
+            return
+        end
+        local text = "/ginvite " .. name
+        local ok, edit = pcall(open, nil, DEFAULT_CHAT_FRAME)
+        local verified, kind = pcall(function()
+            if not ok or isSecret(edit) or not edit then return end
+            return cleanString(edit:GetChatType())
+        end)
+        if not verified or not kind or not stageManualEdit({ edit = edit, kind = kind, text = text }, active) then
+            display(L("Введи команду в игровом чате: /ginvite ") .. name)
+            return
+        end
+        if not ownsGuild(guildKey) then cancelManualEdit() return end
+        display(L("Проверь имя и нажми Enter. После инвайта закрой отклик."))
+        return
+    end
+    if state.session.running then return end
+    if not hasFreshCandidates(name) then
+        display(L("Список кандидатов устарел. Обнови поиск /who."))
+        refresh()
+        return
+    end
+    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
+    if isSecret(locked) or locked == true then
+        display(L("Чат сейчас ограничен. Подготовь личку, когда ограничение снимется."))
+        return
+    end
+    if panel.template:GetText() ~= state.model:GetTemplate() then
+        display(L("Сначала сохрани изменённый шаблон."))
+        return
+    end
+    local allowed, reason = state.model:CanContact(name, now(), runtimeClock())
+    if not allowed then display(reason) return end
+    local expectedKey = Model.NameKey(name)
+    local pending = pendingFor(expectedKey, nil, runtimeClock())
+    if pending then
+        display(L("Подожди подтверждения предыдущей лички этому игроку."))
+        return
+    end
+    local message, err = state.model:Render(name, guild)
+    if not message then display(err) return end
+    local retired = expectedKey and retiredChatTexts("w" .. expectedKey, runtimeClock())
+    if retired and retired[message] then
+        display(L("Ждём подтверждение такой же лички из предыдущей сессии."))
+        return
+    end
+
+    -- The native whisper edit box carries the recipient separately from the text.
+    -- A space in a Forever character name must never become part of the draft.
+    local scope = state.candidateScope
+    local ok, edit = pcall(open, nil, DEFAULT_CHAT_FRAME)
+    local configured, recipientReady = pcall(function()
+        if not ok or isSecret(edit) or not edit or active() ~= edit
+            or not expectedKey or cleanString(edit:GetText()) ~= "" then return false end
+        edit:SetTellTarget(name)
+        edit:SetChatType("WHISPER")
+        return true
+    end)
+    if not configured or not recipientReady then
+        display(L("Игровой чат не подтвердил адресата."))
+        return
+    end
+    local record = { edit = edit, kind = "WHISPER", text = message, target = expectedKey, zone = scope.zone }
+    if not stageManualEdit(record, active) then
+        display(L("Игровой чат не подтвердил адресата или текст."))
+        return
+    end
+    if edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
+    if state.manualEdit ~= record or not ownsGuild(guildKey) or (scope.zone and currentZone() ~= scope.zone) then
+        if state.manualEdit == record then cancelManualEdit() end
+        return
+    end
+    record.pending = rememberDraft(name, expectedKey, message, runtimeClock())
+    display(L("Проверь адресата и нажми Enter. Чтобы отклик попал в очередь, отправь подготовленный текст."))
+end
+
+local function finish()
+    local guild, name = actionSelection()
+    if not guild or not name then return end
+    if state.tab == "replies" then
+        state.model:Dismiss(name, now(), runtimeClock())
+        state.selection = nil
+        display(L("Отклик закрыт."))
+    else
+        state.session:Skip(Model.NameKey(name), runtimeClock())
+        display(L("Кандидат пропущен в этом проходе."))
+        advanceCandidate()
+    end
+    refresh()
+end
+
+local function chatIsActive()
+    local active = activeChatReader()
+    return active and active() ~= nil
+end
+
+local function chatIsLocked()
+    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
+    return isSecret(locked) or locked == true
+end
+
+local function whisperAPI()
+    return (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+end
+
+local function generalChannel()
+    local read = C_ChatInfo and C_ChatInfo.GetGeneralChannelLocalID
+    local id = read and read()
+    if not isSecret(id) and type(id) == "number" and id >= 1 and id < math.huge and id % 1 == 0 then
+        return id
+    end
+end
+
+local function readyAnnouncementChannel(timestamp, elapsed)
+    if state.publicSend or state.announcementInvalid or not state.session.running
+        or type(whisperAPI()) ~= "function"
+        or state.model:AnnouncementRemaining(timestamp, elapsed) ~= 0 then return end
+    local channel = generalChannel()
+    local retired = channel and retiredChatTexts("p" .. channel, elapsed)
+    if retired and retired[state.model:RenderAnnouncement(state.guild)] then return end
+    return channel
+end
+
+local function ownsRunningSession(session, guildKey)
+    return ownsGuild(guildKey) and state.session == session and session.running
+end
+
+local function invokeChat(send, request, message, kind, target)
+    local previous = state.chatInvocation
+    state.chatInvocation = request
+    local ok = pcall(send, message, kind, nil, target)
+    state.chatInvocation = previous
+    return ok
+end
+
+local function sendAnnouncement(channel)
+    local session, guildKey = state.session, state.guildKey
+    local timestamp, elapsed = now(), runtimeClock()
+    if chatIsLocked() or readyAnnouncementChannel(timestamp, elapsed) ~= channel then return end
+    if not ownsRunningSession(session, guildKey) then return end
+    local send = whisperAPI()
+    if type(send) ~= "function" then return end
+    local message, err = state.model:RenderAnnouncement(state.guild)
+    if not message then
+        state.announcementInvalid = true
+        announcementNotice(err)
+        return
+    end
+    if not state.model:ReserveAnnouncement(timestamp, elapsed) then return end
+
+    local receipt = {
+        message = message, channel = channel, model = state.model, guildKey = state.guildKey,
+        attemptedAt = timestamp,
+        expires = elapsed + chatEchoLifetime,
+        acceptsShortReplies = Model.AnnouncementRequestsPlus(state.model:GetAnnouncementTemplate()),
+    }
+    state.publicSend, state.lastUnconfirmedPost = receipt, receipt
+    local ok = invokeChat(send, receipt, message, "CHANNEL", tostring(channel))
+    if state.publicSend ~= receipt then return end
+    if not ok then
+        state.publicSend, state.lastUnconfirmedPost = nil, nil
+        if state.model == receipt.model then
+            announcementNotice(L("Клиент отклонил объявление. Следующая попытка через 30 минут."))
+        end
+        return
+    end
+    if state.model == receipt.model then announcementNotice(L("Ждём подтверждение общего чата…")) end
+    C_Timer.After(chatConfirmationSeconds, function()
+        if state.publicSend ~= receipt then return end
+        state.publicSend = nil
+        if state.model == receipt.model then
+            announcementNotice(L("Чат не подтвердил объявление. Следующая попытка через 30 минут."))
+        end
+    end)
+end
+
+inviteAPI = function()
+    if forever then return nil end
+    return (C_GuildInfo and C_GuildInfo.Invite) or GuildInvite
+end
+
+local function pauseWhispers(session, message, elapsed)
+    elapsed = elapsed or runtimeClock()
+    if state.session ~= session or not session.running then return end
+    session.whisperRetryAt = elapsed + 15
+    display(message)
+end
+
+local function sendWhisper(name)
+    local session, guildKey = state.session, state.guildKey
+    local model, guild, scope = state.model, state.guild, state.candidateScope
+    local timestamp, elapsed = now(), runtimeClock()
+    if chatIsLocked() or not hasFreshCandidates(name) or not ownsRunningSession(session, guildKey)
+        or state.candidateScope ~= scope then return end
+    local send = whisperAPI()
+    if type(send) ~= "function" then pauseWhispers(session, L("Отправка личек временно недоступна.")) return end
+    local message, err = model:Render(name, guild)
+    if not message then
+        session:Skip(Model.NameKey(name), elapsed)
+        display(err)
+        return
+    end
+    local attempt, reason = model:BeginWhisper(name, timestamp, elapsed)
+    if (scope.zone and currentZone() ~= scope.zone) or not ownsRunningSession(session, guildKey)
+        or state.candidateScope ~= scope then
+        if attempt then model:ResolveWhisper(attempt, false) end
+        return
+    end
+    if not attempt then display(reason) return end
+    local draft = rememberDraft(name, attempt.key, message, elapsed, session)
+    draft.attempt, draft.model = attempt, model
+    state.outbound = draft
+    state.lastWhisperAt = elapsed
+    session:RecordContactAttempt()
+    local ok = invokeChat(send, draft, message, "WHISPER", name)
+    if state.outbound ~= draft then return end -- The acknowledgement can be synchronous.
+    if not ok then
+        state.outbound = nil
+        pauseWhispers(draft.session, L("Клиент отклонил личку. Рекрутинг продолжится после паузы."))
+        return
+    end
+    C_Timer.After(chatConfirmationSeconds, function()
+        if state.outbound ~= draft then return end
+        state.outbound = nil
+        pauseWhispers(draft.session, L("Клиент не подтвердил личку. Этому игроку повторно не пишем."))
+    end)
+    if state.session == draft.session and state.session.running then display(L("Ждём подтверждение лички…")) end
+end
+
+local function sendInvite(name)
+    local token = { model = state.model, session = state.session }
+    local previous = state.invokingInvite
+    state.invokingInvite = token
+    local ok = pcall(inviteAPI(), name)
+    state.invokingInvite = previous
+    if token.blocked then return end
+    local elapsed = runtimeClock()
+    token.model:RecordInviteAttempt(name, not ok)
+    if state.model ~= token.model or state.session ~= token.session then return end
+    if not ok then
+        state.inviteRetryAt = elapsed + 30
+        display(L("Клиент не подтвердил приглашение. Отклик остался в «Ответах»."))
+        return
+    end
+    state.inviteAt = elapsed
+    display(L("Запрос приглашения для ") .. name .. ".")
+end
+
+local function primaryAction()
+    if forever and state.tab == "replies" then
+        local guild, name = actionSelection()
+        if not guild or not name then return end
+        local model, guildKey = state.model, state.guildKey
+        if hasInvitePermission() == false then
+            display(L("У твоего ранга нет права приглашать в гильдию."))
+            return
+        end
+        local replies = model:GetReplies(now(), runtimeClock())
+        if not ownsGuild(guildKey) or state.model ~= model or state.selection ~= name or state.tab ~= "replies" then return end
+        for _, entry in ipairs(replies) do
+            if entry.name == name then
+                panel.command:SetText("/ginvite " .. name)
+                panel.command:SetFocus()
+                panel.command:HighlightText()
+                display(L("Скопируй Ctrl+C. Нажми Esc, открой чат, вставь Ctrl+V и отправь Enter."))
+                return
+            end
+        end
+        refresh()
+        return
+    end
+    if state.tab ~= "replies" or type(inviteAPI()) ~= "function" then prepare() return end
+    local guild, name = actionSelection()
+    if not guild or not name then return end
+    local model, guildKey = state.model, state.guildKey
+    if hasInvitePermission() ~= true then
+        display(L("У твоего ранга нет права приглашать в гильдию."))
+        return
+    end
+    if combatLocked() then display(L("Приглашение доступно после боя.")) return end
+    local replies = model:GetReplies(now(), runtimeClock())
+    if not ownsGuild(guildKey) or state.model ~= model or state.selection ~= name or state.tab ~= "replies" then return end
+    for _, reply in ipairs(replies) do
+        if reply.name == name and not reply.inviteAttempted then
+            sendInvite(reply.name)
+            refresh()
+            return
+        end
+    end
+end
+
+local function focusedInput()
+    for _, editor in ipairs(panel.settingsEditors) do
+        if editor.HasFocus and editor:HasFocus() then return true end
+    end
+    if panel.command:HasFocus() then return true end
+    if forever and compact and compact.command:HasFocus() then return true end
+    local focused = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    return isSecret(focused) or focused ~= nil
+end
+
+closeCompactCommand = function()
+    if not compact or type(compact.commandReply) ~= "string" then return end
+    local generation = compact.commandGeneration
+    compact.commandReply, compact.commandModel = nil, nil
+    compact.command:ClearFocus()
+    if compact.commandGeneration ~= generation then return end
+    compact.command:SetText("")
+    if compact.commandGeneration ~= generation then return end
+    compact.command:Hide()
+    if compact.commandGeneration ~= generation then return end
+    compact.summary:Show()
+    if compact.commandGeneration == generation then compact.summaryButton:Show() end
+end
+
+local function sessionView(firstSearch)
+    local timestamp = now()
+    local elapsed = runtimeClock()
+    local session = state.session
+    local options = session.options or {}
+    local scopeMatches = true
+    if session.running then
+        local suffix = options.localZone and zoneSuffix() or ""
+        scopeMatches = (not options.localZone or suffix ~= "") and state.scan
+            and state.scan:Matches(levelFilter(options.minimum, options.maximum, suffix))
+    end
+    local candidates = scopeMatches and state.model:GetCandidates(timestamp, elapsed) or {}
+    local playerKey, playerRealmKey = playerKeys()
+    local picked, availableCount
+    availableCount = 0
+    for _, candidate in ipairs(candidates) do
+        local key = Model.NameKey(candidate.name)
+        if key ~= playerKey and key ~= playerRealmKey and isAvailable(candidate) then
+            availableCount = availableCount + 1
+            if not picked then picked = candidate.name end
+        end
+    end
+
+    local instanceKind = IsInInstance and cleanString(select(2, IsInInstance()))
+    local cooldown = WhoSearch.CooldownRemaining and WhoSearch:CooldownRemaining() or 0
+    local invite
+    if not firstSearch and options.inviteOnReply and hasInvitePermission() == true
+        and type(inviteAPI()) == "function"
+        and (not state.inviteRetryAt or elapsed >= state.inviteRetryAt)
+        and (not state.inviteAt or elapsed - state.inviteAt >= 5) then
+        invite = state.model:NextInviteName(timestamp, automaticInviteLifetime, elapsed)
+    end
+    local action, data = state.session:Next({
+        candidate = picked,
+        now = timestamp,
+        searchCooldown = math.max(cooldown, math.ceil((session.retryAt or elapsed) - elapsed)),
+        whoWindowOpen = WhoSearch.IsWindowOpen and WhoSearch:IsWindowOpen(),
+        searchPending = state.search ~= nil,
+        contactPending = state.outbound ~= nil,
+        invite = invite,
+        announcementChannel = readyAnnouncementChannel(timestamp, elapsed),
+        perRound = options.perRound,
+        delay = options.delay,
+        lastContactAt = state.lastWhisperAt,
+        pacingNow = elapsed,
+        contactBackoff = session.whisperRetryAt and math.ceil(session.whisperRetryAt - elapsed),
+        chatActive = chatIsActive() or focusedInput(),
+        chatLocked = chatIsLocked(),
+        locationChanging = state.locationReadyAt and elapsed < state.locationReadyAt,
+        inCombat = combatLocked(),
+        inPvP = instanceKind == "pvp" or instanceKind == "arena",
+    })
+    return action, data, availableCount
+end
+
+local function actionLabel(action, data)
+    if action == "search" then
+        local range = state.scan and state.scan:Next()
+        return range and (L("Поиск %d–%d")):format(range.low, range.high) or L("Поиск игроков")
+    end
+    if action == "whisper" then return L("Личка: ") .. (Model.DisplayName(data) or data) end
+    if action == "invite" then return L("Приглашение: ") .. (Model.DisplayName(data) or data) end
+    if action == "announce" then return L("Готово объявление в общий чат") end
+    if action == "waiting" then return L("Ждём ответ /who…") end
+    if action == "confirming" then return L("Ждём подтверждение лички…") end
+    if action == "whoWindow" then return L("Закрой окно поиска группы") end
+    if action == "searchCooldown" then
+        return (state.session.searchFailures and L("Повтор поиска через %d сек.") or L("Следующий поиск через %d сек.")):format(data)
+    end
+    if action == "contactCooldown" then return (L("Следующая личка через %d сек.")):format(data) end
+    if action == "chat" then return L("Ждём завершения ввода текста") end
+    if action == "chatLocked" then return L("Клиент временно ограничил отправку сообщений") end
+    if action == "combat" then return L("Следующий поиск /who доступен после боя") end
+    if action == "pvp" then return L("Сессия на паузе на арене или поле боя") end
+    if action == "locationChanging" then return L("Ждём загрузки новой локации") end
+    return L("Рекрутинг остановлен")
+end
+
+paintSession = function()
+    if not panel or not state.session then return end
+    local action, data, available = sessionView()
+    local session = state.session
+    local timestamp, elapsed = now(), runtimeClock()
+    local stats = state.model:GetStatistics(timestamp, elapsed)
+    local inviteFloor = addon.GetPersonalGuildInviteFloor and addon.GetPersonalGuildInviteFloor(state.guildKey)
+    local inviteTargets = addon.GetPersonalGuildInviteTargets and addon.GetPersonalGuildInviteTargets(state.guildKey)
+    local inviteTotal = stats and tostring(state.model:GetGuildInviteTotal(stats, inviteFloor, inviteTargets)) or "—"
+    local whisperTotal = stats and stats.whispers + stats.recoveredWhispers or 0
+    local replyCount = state.model:GetReplyCount(timestamp, elapsed)
+    local summary = (L("Очередь %d   ·   Отправлено %d   ·   Поисков %d")):format(available, session.sent, session.searched)
+    local labelText = state.guild and actionLabel(action, data) or L("Ты пока не состоишь в гильдии")
+    panel.sessionStatus:SetText(labelText)
+    panel.sessionSummary:SetText(summary)
+    panel.sessionToggle:SetText(session.running and L("Стоп") or L("Старт"))
+    panel.sessionToggle:SetEnabled(state.guild ~= nil)
+    panel.showReplies:SetText((L("Ответы (%d)")):format(replyCount))
+    if stats and panel:IsShown() and panel.statisticsView:IsShown() then
+        local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
+        local values = {
+            ("%d / %d"):format(session.sent, whisperTotal),
+            inviteTotal, stats.searches, ("%d / %d"):format(stats.uniqueScanned, stats.scanned),
+            journal, confirmed, held, uncertain,
+        }
+        for index, value in ipairs(values) do panel.statValues[index]:SetText(tostring(value)) end
+        local since = formatSavedTime(stats.startedAt, "%d.%m.%Y")
+        panel.statFootnote:SetText(since and (L("Личный учёт с %s.")):format(since) or "")
+        panel.statRecovery:SetText(stats.recoveredWhispers > 0
+            and (L("Из прежней базы восстановлено: %d личек минимум.")):format(stats.recoveredWhispers)
+            or L("История до начала учёта может быть неполной."))
+    end
+    local remaining = state.model:AnnouncementRemaining(timestamp, elapsed)
+    if not state.model:IsAnnouncementEnabled() then
+        panel.announcementCountdown:SetText(L("Объявления выключены"))
+    elseif state.announcementInvalid then
+        panel.announcementCountdown:SetText(L("Текст объявления требует правки"))
+    elseif not session.running then
+        if remaining and remaining > 0 then
+            panel.announcementCountdown:SetText((L("До следующего объявления %02d:%02d")):format(math.floor(remaining / 60), remaining % 60))
+        else
+            panel.announcementCountdown:SetText(L("Объявление готово к отправке по «Старту»"))
+        end
+    elseif not remaining or type(whisperAPI()) ~= "function" then
+        panel.announcementCountdown:SetText(L("Клиент ещё загружает API рекрутинга."))
+    elseif remaining > 0 then
+        panel.announcementCountdown:SetText((L("Следующее объявление через %02d:%02d")):format(math.floor(remaining / 60), remaining % 60))
+    elseif state.publicSend then
+        panel.announcementCountdown:SetText(L("Ждём завершения предыдущей публикации"))
+    elseif not generalChannel() then
+        panel.announcementCountdown:SetText(L("Ждём доступный канал «Общий»"))
+    elseif not readyAnnouncementChannel(timestamp, elapsed) then
+        panel.announcementCountdown:SetText(L("Ждём подтверждения прежнего объявления"))
+    else
+        panel.announcementCountdown:SetText(L("Объявление ждёт игрового ввода"))
+    end
+    panel.openGeneral:SetText(state.model:IsAnnouncementEnabled() and L("Общий чат · 30 мин") or L("Общий чат · выкл."))
+    if panel.generalView:IsShown() then
+        local lastAttempt, lastConfirmed = state.settings.lastAnnouncementAt, state.settings.lastConfirmedAnnouncementAt
+        local confirmed = type(lastConfirmed) == "number" and type(lastAttempt) == "number" and lastConfirmed >= lastAttempt
+        local stamp = formatSavedTime(confirmed and lastConfirmed or lastAttempt)
+        panel.announcementHistory:SetText(stamp and ((confirmed and L("Последняя публикация ") or L("Последняя попытка ")) .. stamp) or "")
+    end
+    if panel.editorsLocked ~= session.running then
+        panel.editorsLocked = session.running
+        for _, editor in ipairs(panel.settingsEditors) do
+            editor:EnableMouse(not session.running)
+            if session.running then editor:ClearFocus() end
+            local shade = session.running and 0.64 or 1
+            editor:SetTextColor(shade, shade, shade)
+        end
+        panel.zone:SetEnabled(not session.running)
+        panel.autoInvite:SetEnabled(forever or not session.running)
+    end
+    if compact then
+        local activity = L(compactActivity[action] or "Работает")
+        if action == "searchCooldown" then
+            activity = (session.searchFailures and L("Повтор через %d с") or L("Поиск через %d с")):format(data)
+        end
+        if action == "contactCooldown" then activity = (L("Личка через %d с")):format(data) end
+        compact.detail:SetText(state.guild and (session.running and activity or L("Остановлен")) or L("Нет гильдии"))
+        compact.summary:SetText((L("Очередь %d · ЛС %d/%d")):format(available, session.sent, whisperTotal))
+        compact.invites:SetText((L("Инвайты %d/%s")):format(session.invited, inviteTotal))
+        compact.quickReplies:SetText((L("Ответы %d")):format(replyCount))
+        compact.replyGlow:SetShown(replyCount > 0 and math.floor(runtimeClock() * 2) % 2 == 0)
+        if type(compact.commandReply) == "string" then
+            local generation, name = compact.commandGeneration, compact.commandReply
+            local stillPending
+            if compact.commandModel == state.model and ownsGuild(state.guildKey) and hasInvitePermission() ~= false then
+                for _, reply in ipairs(state.model:GetReplies(timestamp, elapsed)) do
+                    if reply.name == name then stillPending = true break end
+                end
+            end
+            if not stillPending and compact.commandGeneration == generation then closeCompactCommand() end
+        end
+        compact.quickReplies:GetFontString():SetTextColor(replyCount > 0 and 0.97 or 0.68,
+            replyCount > 0 and 0.84 or 0.76, replyCount > 0 and 0.61 or 0.80)
+        compact.dot:SetColorTexture(session.running and 0.31 or 0.44, session.running and 0.78 or 0.51,
+            session.running and 0.60 or 0.56, 1)
+        compact.toggle:SetText(session.running and L("Стоп") or L("Старт"))
+        compact.toggle:SetEnabled(state.guild ~= nil)
+    end
+end
+
+local function toggleSession()
+    if state.session and state.session.running then stopSession(L("Отправка и поиск остановлены.")) return end
+    local model, previous = state.model, state.session
+    if not syncGuild() then display(L("Рекрутинг доступен участникам гильдии.")) return end
+    if state.model ~= model then display(L("Гильдия изменилась. Проверь настройки и нажми «Старт» снова.")) return end
+    local filter, guild, low, high, localZone = searchCriteria()
+    if not filter then return end
+    local template = panel.template:GetText()
+    local preview, err = state.model:Render(sampleName, guild, template)
+    if not preview then display(err) return end
+    local publicTemplate = panel.announcementTemplate:GetText()
+    local announcementEnabled = state.model:IsAnnouncementEnabled()
+    if announcementEnabled then
+        local message, publicError = state.model:RenderAnnouncement(guild, publicTemplate)
+        if not message then
+            announcementNotice(publicError)
+            display(L("Проверь текст объявления в настройках общего чата."))
+            return
+        end
+    end
+    local perRound, delay = tonumber(panel.perRound:GetText()), tonumber(panel.delay:GetText())
+    local validRound, validDelay = Session.Pacing(perRound, delay)
+    if perRound ~= validRound or delay ~= validDelay then
+        display(L("Укажи 1–5 личек за раунд и паузу 5–60 секунд."))
+        return
+    end
+    local wantsInvites = panel.autoInvite:GetChecked() == true
+    if not C_Timer or not C_Timer.After then
+        display(L("Клиент ещё загружает API рекрутинга."))
+        return
+    end
+    local timestamp, elapsed = now(), runtimeClock()
+    if state.model ~= model or state.session ~= previous then return end
+    if announcementEnabled then model:SetAnnouncementTemplate(publicTemplate) end
+    state.announcementInvalid = nil
+    model:SetTemplate(template)
+    local settings = state.settings
+    settings.minimum, settings.maximum, settings.localZone = low, high, localZone
+    settings.perRound, settings.delay = perRound, delay
+    settings.inviteOnReply = wantsInvites
+    settings.recruitmentActive = true
+    if state.search then state.search.cancelled = true end
+    clearCandidates()
+    local session = sessionFromSettings(settings, guild)
+    state.session = session
+    model:RecordSessionStart(timestamp)
+    loadSettings()
+    if state.session ~= session then return end
+    local missingChannel = model:AnnouncementRemaining(timestamp, elapsed) == 0 and not generalChannel()
+    if state.session ~= session then return end
+    if missingChannel then
+        announcementNotice(L("Канал «Общий» недоступен. Объявление ждёт подключения к каналу."))
+        print(L("|cffffd100Рекрутер:|r канал «Общий» сейчас недоступен. Поиск игроков продолжится."))
+    end
+    setInputActive(true)
+    if state.session ~= session then return end
+    display(L("Рекрутинг запущен. Продолжай играть."))
+    runNext(true)
+    refresh()
+end
+
+local lastActionAt
+runNext = function(firstSearch)
+    local owner = state.session
+    if not panel or not owner.running or not syncGuild() then return end
+    if state.session ~= owner then changeLocation() return end
+    local guildKey = state.guildKey
+    if GameMenuFrame and GameMenuFrame:IsShown() then return end
+    local timeNow = runtimeClock()
+    if lastActionAt and timeNow - lastActionAt < 0.25 then return end
+    local action, data = sessionView(firstSearch == true)
+    if action ~= "search" and action ~= "whisper" and action ~= "invite" and action ~= "announce" then return end
+    if not ownsRunningSession(owner, guildKey) then return end
+    lastActionAt = timeNow
+    if action == "search" then
+        search(true)
+    elseif action == "whisper" then
+        sendWhisper(data)
+    elseif action == "invite" then
+        sendInvite(data)
+    elseif action == "announce" then
+        sendAnnouncement(data)
+    end
+    paintSession()
+end
+
+local keyboard
+local heldKeys = {}
+local fallbackBinding = "GUILDRECRUITFOREVER_NEXT"
+local worldButtonKeys = { LeftButton = "BUTTON1", RightButton = "BUTTON2" }
+local ignoredKeys = {
+    ESCAPE = true, ENTER = true, NUMPADENTER = true,
+    LCTRL = true, RCTRL = true, LSHIFT = true, RSHIFT = true, LALT = true, RALT = true,
+}
+
+local function hasFallbackBinding(key)
+    if not GetBindingAction then return false end
+    local chord = key
+    if IsShiftKeyDown and IsShiftKeyDown() then chord = "SHIFT-" .. chord end
+    if IsControlKeyDown and IsControlKeyDown() then chord = "CTRL-" .. chord end
+    if IsAltKeyDown and IsAltKeyDown() then chord = "ALT-" .. chord end
+    return cleanString(GetBindingAction(chord, true)) == fallbackBinding
+end
+
+setInputActive = function(active)
+    if not keyboard and active then
+        if combatLocked() then return end
+        local keys = CreateFrame("Frame", "GuildRecruiterForeverInput", UIParent)
+        keys:Hide()
+        local ok, propagating = pcall(function()
+            keys:SetPropagateKeyboardInput(true)
+            return not keys.GetPropagateKeyboardInput or keys:GetPropagateKeyboardInput()
+        end)
+        if ok and not isSecret(propagating) and propagating == true then
+            keys:EnableKeyboard(true)
+            keys:SetFrameStrata("TOOLTIP")
+            keys:SetScript("OnKeyDown", function(_, key)
+                key = cleanString(key)
+                if not key or heldKeys[key] or ignoredKeys[key] then return end
+                heldKeys[key] = true
+                if hasFallbackBinding(key) then return end
+                runNext()
+            end)
+            keys:SetScript("OnKeyUp", function(_, key)
+                key = cleanString(key)
+                if key then heldKeys[key] = nil end
+            end)
+            if IsKeyDown then
+                keys:SetScript("OnUpdate", function()
+                    for key in pairs(heldKeys) do
+                        local down = IsKeyDown(key)
+                        if not isSecret(down) and down == false then heldKeys[key] = nil end
+                    end
+                end)
+            end
+        end
+        if WorldFrame and WorldFrame.HookScript then
+            WorldFrame:HookScript("OnMouseDown", function(_, mouseButton)
+                local key = worldButtonKeys[cleanString(mouseButton)]
+                if key and not hasFallbackBinding(key) then runNext() end
+            end)
+        end
+        keyboard = keys
+    end
+    if keyboard then keyboard:SetShown(active) end
+    if not active then heldKeys = {} end
+end
+
+local function label(parent, text, size, point, x, y)
+    local item = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    Locale.Font(item, size)
+    item:SetJustifyH("LEFT")
+    item:SetPoint(point or "TOPLEFT", x or 0, y or 0)
+    Locale.Bind(item, text)
+    return item
+end
+
+local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
+
+local function tintButton(item, hover)
+    if item:IsEnabled() == false then
+        item:SetBackdropColor(0.08, 0.11, 0.13, 1)
+        item:SetBackdropBorderColor(0.17, 0.23, 0.26, 1)
+        item:GetFontString():SetTextColor(0.52, 0.58, 0.61)
+        return
+    end
+    local lift = hover and 0.035 or 0
+    if item.accent then
+        item:SetBackdropColor(0.15 + lift, 0.34 + lift, 0.29 + lift, 1)
+        item:SetBackdropBorderColor(0.29, 0.58, 0.49, 1)
+    elseif item.selected then
+        item:SetBackdropColor(0.26 + lift, 0.21 + lift, 0.12 + lift, 1)
+        item:SetBackdropBorderColor(0.65, 0.51, 0.29, 1)
+    else
+        item:SetBackdropColor(0.10 + lift, 0.15 + lift, 0.18 + lift, 1)
+        item:SetBackdropBorderColor(0.24, 0.33, 0.38, 1)
+    end
+    item:GetFontString():SetTextColor(item.selected and 1 or 0.92, item.selected and 0.84 or 0.95,
+        item.selected and 0.48 or 0.96)
+end
+
+local function button(parent, text, width, x, y, callback, accent)
+    local item = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    item:SetSize(width, 26)
+    item:SetPoint("TOPLEFT", x, y)
+    item:SetBackdrop(surface)
+    item.accent = accent == true
+    local caption = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    caption:SetPoint("CENTER", 0, 0)
+    item:SetFontString(caption)
+    item:SetNormalFontObject(GameFontHighlight)
+    item:SetDisabledFontObject(GameFontDisable)
+    Locale.Font(item:GetFontString(), 14)
+    Locale.Bind(item, text)
+    item:SetScript("OnClick", callback)
+    item:SetScript("OnEnter", function(self) tintButton(self, true) end)
+    item:SetScript("OnLeave", function(self) tintButton(self, false) end)
+    item:SetScript("OnEnable", function(self) tintButton(self, false) end)
+    item:SetScript("OnDisable", function(self) tintButton(self, false) end)
+    tintButton(item, false)
+    return item
+end
+
+local function input(parent, width, x, y, maximum)
+    local item = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    item:SetSize(width, 26)
+    item:SetPoint("TOPLEFT", x, y)
+    Locale.Font(item, 14)
+    item:SetMaxLetters(maximum)
+    item:SetAutoFocus(false)
+    item:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    return item
+end
+
+local function titleBar(frame, title, width)
+    local handle = CreateFrame("Frame", nil, frame)
+    handle:SetPoint("TOPLEFT", 0, 0)
+    handle:SetSize(width, 43)
+    local heading = label(handle, title, 20, "TOPLEFT", 18, -14)
+    heading:SetTextColor(0.99, 0.83, 0.5)
+    return handle
+end
+
+local function divider(frame, y)
+    local line = frame:CreateTexture(nil, "BACKGROUND")
+    line:SetPoint("TOPLEFT", 20, y)
+    line:SetPoint("TOPRIGHT", -20, y)
+    line:SetHeight(1)
+    line:SetColorTexture(0.30, 0.25, 0.17, 1)
+end
+
+local function fitViewport(frame, width, height)
+    if not UIParent then return end
+    local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
+    if not isSecret(screenWidth) and not isSecret(screenHeight) and type(screenWidth) == "number"
+        and type(screenHeight) == "number" and screenWidth > 24 and screenHeight > 24 then
+        frame:SetScale(math.min(1, (screenWidth - 24) / width, (screenHeight - 24) / height))
+    end
+end
+
+resizePanel = function(replyRows)
+    local compactReplies = panel.detailsView:IsShown() and replyRows ~= nil
+    local offset = compactReplies and 186 + (math.max(1, replyRows) - 1) * 23 or nil
+    local height = panelHeight
+    if panel.generalView:IsShown() then height = announcementHeight
+    elseif panel.statisticsView:IsShown() then height = statisticsHeight
+    elseif panel.whisperView:IsShown() then height = whisperHeight
+    elseif panel.detailsView:IsShown() then height = offset and offset + 74 or candidateHeight end
+    if panel.currentHeight == height then return end
+    panel.currentHeight = height
+    panel:SetSize(panelWidth, height)
+    fitViewport(panel, panelWidth, height)
+    local statusY = offset and -offset - 10 or -345
+    local buttonY = offset and -offset - 40 or -382
+    for _, item in ipairs({ panel.status, panel.primary, panel.finish, panel.command }) do
+        item:ClearAllPoints()
+    end
+    panel.status:SetPoint("TOPLEFT", 18, statusY)
+    panel.primary:SetPoint("TOPLEFT", 18, buttonY)
+    panel.finish:SetPoint("TOPLEFT", 158, buttonY)
+    panel.command:SetPoint("TOPLEFT", 281, buttonY)
+end
+
+local function updateVisibleStatus(self, elapsed)
+    self.elapsed = (self.elapsed or 0) + elapsed
+    if self.elapsed < 0.5 then return end
+    self.elapsed = 0
+    paintSession()
+end
+
+local recruiterTooltip
+local function tooltip(control, heading, detail)
+    control:HookScript("OnEnter", function(self)
+        if not recruiterTooltip then
+            recruiterTooltip = CreateFrame("GameTooltip", "GuildRecruiterForeverTooltip", UIParent, "GameTooltipTemplate")
+        end
+        recruiterTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        recruiterTooltip:SetText(L(heading))
+        local text = detail and detail()
+        if text and text ~= "" then recruiterTooltip:AddLine(text, 0.83, 0.87, 0.90, true) end
+        for index = 1, recruiterTooltip:NumLines() do
+            local line = _G["GuildRecruiterForeverTooltipTextLeft" .. index]
+            if line then Locale.Font(line, index == 1 and 14 or 13) end
+        end
+        recruiterTooltip:Show()
+    end)
+    local function hide(self)
+        if recruiterTooltip and recruiterTooltip:IsOwned(self) then recruiterTooltip:Hide() end
+    end
+    control:HookScript("OnLeave", hide)
+    control:HookScript("OnHide", hide)
+end
+
+local repeatChoices = {
+    { "day", "1 день", 70 }, { "threeDays", "3 дня", 70 },
+    { "week", "7 дней", 70 }, { "month", "30 дней", 76 }, { "never", "Никогда", 82 },
+}
+
+local function paintRepeat()
+    local current = state.model:GetContactInterval()
+    for key, control in pairs(panel.repeatButtons) do
+        local selected = key == current
+        control.selected = selected
+        tintButton(control, false)
+        local caption = L(control.caption)
+        control:SetText(selected and ("• " .. caption) or caption)
+    end
+end
+
+loadSettings = function()
+    local settings = state.settings
+    local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
+    state.loadingSettings = true
+    panel.minimum:SetText(tostring(settings.minimum or 1))
+    panel.maximum:SetText(tostring(settings.maximum or 30))
+    panel.zone:SetChecked(settings.localZone == true)
+    panel.perRound:SetText(tostring(perRound))
+    panel.delay:SetText(tostring(delay))
+    panel.autoInvite:SetChecked(settings.inviteOnReply == true)
+    panel.announcementEnabled:SetChecked(state.model:IsAnnouncementEnabled())
+    for _, editor in ipairs(panel.settingsEditors) do
+        editor:ClearFocus()
+    end
+    paintRepeat()
+    panel.template:SetText(state.model:GetTemplate())
+    panel.announcementTemplate:SetText(state.model:GetAnnouncementTemplate())
+    state.loadingSettings = nil
+end
+
+local function showView(tab)
+    if panel.languageMenu then panel.languageMenu:Hide() end
+    panel.settingsView:SetShown(tab == nil)
+    local isDetails = tab == "candidates" or tab == "replies"
+    panel.detailsView:SetShown(isDetails)
+    panel.generalView:SetShown(tab == "general")
+    panel.statisticsView:SetShown(tab == "statistics")
+    panel.whisperView:SetShown(tab == "whisper")
+    panel.showReplies:SetShown(tab == nil)
+    panel.detailsToggle:SetText(tab and L("Настройки") or L("Кандидаты"))
+    for _, editor in ipairs(panel.settingsEditors) do editor:ClearFocus() end
+    if isDetails then
+        setTab(tab)
+    else
+        panel.command:ClearFocus()
+        resizePanel()
+        if tab == "general" or tab == "statistics" then paintSession() end
+    end
+end
+
+local function showCompact()
+    if not ensurePanel() then return end
+    if not compact then
+        local bar = CreateFrame("Frame", "GuildRecruiterForeverCompact", UIParent, "BackdropTemplate")
+        bar:Hide()
+        bar.elapsed = 0
+        bar:SetSize(compactWidth, compactHeight)
+        bar:SetFrameStrata("LOW")
+        bar:SetBackdrop(surface)
+        bar:SetBackdropColor(0.043, 0.065, 0.082, 0.98)
+        bar:SetBackdropBorderColor(0.36, 0.46, 0.50, 1)
+        local handle = CreateFrame("Frame", nil, bar)
+        handle:SetPoint("TOPLEFT", 0, 0)
+        handle:SetSize(133, 39)
+        bar.handle = handle
+        bar.dot = handle:CreateTexture(nil, "ARTWORK")
+        bar.dot:SetPoint("TOPLEFT", 12, -14)
+        bar.dot:SetSize(7, 7)
+        local title = label(handle, "Рекрутер гильдии", 15, "TOPLEFT", 25, -10)
+        title:SetWidth(108)
+        title:SetMaxLines(1)
+        title:SetTextColor(0.97, 0.84, 0.61)
+        bar.detail = label(handle, "", 12, "TOPLEFT", 25, -27)
+        bar.detail:SetWidth(106)
+        bar.detail:SetMaxLines(1)
+        bar.detail:SetTextColor(0.68, 0.76, 0.80)
+        bar.summaryButton = CreateFrame("Button", nil, bar)
+        bar.summaryButton:SetSize(220, 19)
+        bar.summaryButton:SetPoint("TOPLEFT", 12, -43)
+        bar.summary = label(bar.summaryButton, "", 13, "LEFT", 0, 0)
+        bar.summary:SetWidth(220)
+        bar.summary:SetMaxLines(1)
+        bar.summary:SetJustifyH("LEFT")
+        local function openStatistics()
+            addon.OpenRecruitment()
+            if panel:IsShown() then showView("statistics") end
+        end
+        bar.summaryButton:SetScript("OnClick", openStatistics)
+        tooltip(bar.summaryButton, "Статистика рекрутинга", function()
+            return L("ЛС — отправлено за сессию / всего. Нажми для подробностей.")
+        end)
+        local inviteButton = CreateFrame("Button", nil, bar)
+        inviteButton:SetSize(134, 20)
+        inviteButton:SetPoint("TOPLEFT", 12, -62)
+        bar.invites = label(inviteButton, "", 13, "LEFT", 0, 0)
+        inviteButton:SetScript("OnClick", openStatistics)
+        tooltip(inviteButton, "Подтверждённые приглашения", function()
+            return L("За сессию / известный итог. Старые записи доступны в /gmanage → Журнал гильдии.")
+        end)
+        bar.toggle = button(bar, "Старт", 65, 135, -9, toggleSession, true)
+        bar.expand = button(bar, "»", 28, 205, -9, function()
+            addon.OpenRecruitment()
+            if panel:IsShown() then showView() end
+        end)
+        Locale.Font(bar.expand:GetFontString(), 18)
+        bar.quickReplies = CreateFrame("Button", nil, bar)
+        bar.quickReplies:SetSize(85, 21)
+        bar.quickReplies:SetPoint("TOPRIGHT", -12, -62)
+        bar.replyGlow = bar.quickReplies:CreateTexture(nil, "BACKGROUND")
+        bar.replyGlow:SetAllPoints()
+        bar.replyGlow:SetColorTexture(0.72, 0.49, 0.15, 0.42)
+        bar.replyGlow:Hide()
+        local replyLabel = label(bar.quickReplies, "", 13, "RIGHT", 0, 0)
+        bar.quickReplies:SetFontString(replyLabel)
+        if forever then
+            bar.commandGeneration = 0
+            bar.command = input(bar, 218, 13, -41, 145)
+            bar.command:SetHeight(21)
+            bar.command:EnableKeyboard(true)
+            bar.command:Hide()
+            bar.command:SetScript("OnEditFocusLost", closeCompactCommand)
+            bar.command:SetScript("OnKeyDown", function(edit, key)
+                local generation, model, reply = bar.commandGeneration, bar.commandModel, bar.commandReply
+                if key ~= "C" or not edit:HasFocus() or not IsControlKeyDown or not IsControlKeyDown()
+                    or (IsShiftKeyDown and IsShiftKeyDown()) or (IsAltKeyDown and IsAltKeyDown())
+                    or type(reply) ~= "string" or edit:GetText() ~= "/ginvite " .. reply
+                    or bar.commandGeneration ~= generation then return end
+                local allowed = syncGuild() and model == state.model and hasInvitePermission() ~= false
+                if bar.commandGeneration ~= generation then return end
+                if not allowed or model ~= state.model or bar.commandReply ~= reply then
+                    closeCompactCommand()
+                    return
+                end
+                -- Let the client's copy shortcut finish before hiding its edit box.
+                C_Timer.After(0, function()
+                    if bar.commandGeneration == generation and edit:HasFocus() then closeCompactCommand() end
+                end)
+            end)
+            bar:HookScript("OnHide", closeCompactCommand)
+            bar.quickReplies:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        end
+        bar.quickReplies:SetScript("OnClick", function(_, mouseButton)
+            if forever and mouseButton ~= "RightButton" then
+                local model = state.model
+                if not syncGuild() or model ~= state.model then closeCompactCommand() return end
+                local guildKey = state.guildKey
+                local allowed = hasInvitePermission()
+                if model ~= state.model then return end
+                if allowed == false then
+                    closeCompactCommand()
+                    display(L("У твоего ранга нет права приглашать в гильдию."))
+                    return
+                end
+                local reply = model:GetReplies(now(), runtimeClock())[1]
+                if not ownsGuild(guildKey) or model ~= state.model or not bar:IsShown() then return end
+                if reply then
+                    local generation = bar.commandGeneration + 1
+                    bar.commandGeneration = generation
+                    bar.commandReply, bar.commandModel = reply.name, model
+                    local function ownsCommand()
+                        return bar.commandGeneration == generation and bar.commandModel == model
+                            and state.model == model and bar:IsShown()
+                    end
+                    bar.summary:Hide()
+                    bar.summaryButton:Hide()
+                    bar.command:SetText("/ginvite " .. reply.name)
+                    if not ownsCommand() then return end
+                    bar.command:Show()
+                    if not ownsCommand() then return end
+                    bar.command:SetFocus()
+                    if ownsCommand() then
+                        bar.command:HighlightText()
+                    elseif bar.commandGeneration == generation and type(bar.commandReply) ~= "string"
+                        and not bar.command:IsShown() then
+                        bar.command:ClearFocus()
+                    end
+                    return
+                end
+            end
+            addon.OpenRecruitment()
+            if panel:IsShown() then showView("replies") end
+        end)
+        tooltip(bar.expand, "Развернуть настройки")
+        tooltip(bar.quickReplies, forever and "Ответы рекрутера" or "Открыть ответы", function()
+            if forever then return L("ЛКМ — выделить команду. Ctrl+C, Enter, Ctrl+V, Enter. ПКМ — весь список.") end
+        end)
+        tooltip(handle, "Перетащи, чтобы переместить", function()
+            local status = state.status or ""
+            if state.announcementNotice then
+                status = status ~= "" and status .. "\n" .. state.announcementNotice or state.announcementNotice
+            end
+            local started = formatSavedTime(state.settings.lastStartedAt)
+            if started then status = status .. (status ~= "" and "\n" or "") .. L("Последний запуск ") .. started end
+            local stopped = formatSavedTime(state.settings.lastStoppedAt)
+            if stopped then status = status .. (status ~= "" and "\n" or "") .. L("Последняя остановка ") .. stopped end
+            return status
+        end)
+        local line = bar:CreateTexture(nil, "BACKGROUND")
+        line:SetPoint("TOPLEFT", 12, -40)
+        line:SetPoint("TOPRIGHT", -12, -40)
+        line:SetHeight(1)
+        line:SetColorTexture(0.20, 0.29, 0.33, 1)
+        bar:SetScript("OnUpdate", updateVisibleStatus)
+        fitViewport(bar, compactWidth, compactHeight)
+        Window.Attach(bar, handle, GuildWelcomeForeverDB, "recruitmentCompactPosition", { x = -0.34, y = -0.08 })
+        compact = bar
+    end
+    if panel:IsShown() then panel:Hide() end
+    fitViewport(compact, compactWidth, compactHeight)
+    compact:Show()
+    if addon.RequestPersonalGuildInvites then addon.RequestPersonalGuildInvites() end
+    paintSession()
+end
+
+local function build()
+    local panel = CreateFrame("Frame", "GuildRecruiterForeverPanel", UIParent, "BackdropTemplate")
+    panel:Hide()
+    panel.elapsed = 0
+    panel:SetSize(panelWidth, panelHeight)
+    panel:SetPoint("CENTER")
+    panel:SetFrameStrata("DIALOG")
+    panel:SetClampedToScreen(true)
+    panel:EnableMouse(true)
+    panel:SetBackdrop(surface)
+    panel:SetBackdropColor(0.043, 0.065, 0.082, 0.98)
+    panel:SetBackdropBorderColor(0.36, 0.46, 0.50, 1)
+    local handle = titleBar(panel, "Рекрутер гильдии", 177)
+    panel.showReplies = button(panel, "Ответы (0)", 85, 183, -11, function() showView("replies") end)
+    panel.detailsToggle = button(panel, "Кандидаты", 94, 275, -11, function()
+        if panel.settingsView:IsShown() then showView("candidates") else showView() end
+    end)
+    panel.collapse = button(panel, "«", 27, 375, -11, showCompact)
+    Locale.Font(panel.collapse:GetFontString(), 18)
+    tooltip(panel.collapse, "Свернуть до плашки")
+    local settingsView = CreateFrame("Frame", nil, panel)
+    settingsView:SetAllPoints()
+    panel.settingsView = settingsView
+    local details = CreateFrame("Frame", nil, panel)
+    details:SetAllPoints()
+    details:Hide()
+    panel.detailsView = details
+    local general = CreateFrame("Frame", nil, panel)
+    general:SetAllPoints()
+    general:Hide()
+    panel.generalView = general
+    local statistics = CreateFrame("Frame", nil, panel)
+    statistics:SetAllPoints()
+    statistics:Hide()
+    panel.statisticsView = statistics
+    panel.statValues = {}
+    for index, title in ipairs({
+        L("Лички · за сессию / всего"), L("Подтверждённые инвайты в гильдию"), L("Ответы на поиск /who"),
+        L("Игроки в /who · уникальные / все строки"), L("Игроков в журнале контактов"), L("Из них с подтверждённой личкой"),
+        L("На паузе по сроку повтора"), L("Из записей без подтверждения лички"),
+    }) do
+        local y = -110 - (index - 1) * 24
+        label(statistics, title, 14, "TOPLEFT", 18, y)
+        panel.statValues[index] = label(statistics, "", 14, "TOPRIGHT", -18, y)
+        panel.statValues[index]:SetTextColor(0.99, 0.83, 0.5)
+    end
+    divider(statistics, -304)
+    panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -315)
+    panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -340)
+    panel.statRecovery:SetTextColor(0.68, 0.76, 0.80)
+    local whisper = CreateFrame("Frame", nil, panel)
+    whisper:SetAllPoints()
+    whisper:Hide()
+    panel.whisperView = whisper
+
+    panel.sessionStatus = label(panel, "", 16, "TOPLEFT", 18, -49)
+    panel.sessionStatus:SetWidth(271)
+    panel.sessionStatus:SetMaxLines(1)
+    panel.sessionStatus:SetTextColor(0.99, 0.83, 0.56)
+    panel.sessionSummary = label(panel, "", 13, "TOPLEFT", 18, -72)
+    panel.sessionSummary:SetTextColor(0.79, 0.77, 0.73)
+    panel.sessionToggle = button(panel, "Старт", 103, 299, -50, toggleSession, true)
+    divider(panel, -94)
+
+    label(settingsView, "Уровни", 14, "TOPLEFT", 18, -114)
+    panel.minimum = input(settingsView, 35, 75, -106, 2)
+    label(settingsView, "–", 14, "TOPLEFT", 118, -113)
+    panel.maximum = input(settingsView, 35, 133, -106, 2)
+    panel.minimum:SetNumeric(true)
+    panel.maximum:SetNumeric(true)
+    panel.zone = CreateFrame("CheckButton", nil, settingsView, "UICheckButtonTemplate")
+    panel.zone:SetPoint("TOPLEFT", 225, -104)
+    panel.zone:SetScript("OnClick", saveManualPreferences)
+    label(settingsView, "Только текущая зона", 14, "TOPLEFT", 258, -114)
+    label(settingsView, "Личек за раунд", 14, "TOPLEFT", 18, -146)
+    panel.perRound = input(settingsView, 34, 128, -138, 1)
+    panel.perRound:SetNumeric(true)
+    label(settingsView, "Пауза, сек.", 14, "TOPLEFT", 225, -146)
+    panel.delay = input(settingsView, 37, 307, -138, 2)
+    panel.delay:SetNumeric(true)
+    for _, editor in ipairs({ panel.minimum, panel.maximum, panel.perRound, panel.delay }) do
+        editor:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+        editor:SetScript("OnEditFocusLost", saveManualPreferences)
+    end
+
+    divider(settingsView, -175)
+    label(whisper, "Шаблон лички · {first}, {name}, {guild}", 14, "TOPLEFT", 18, -110)
+    panel.length = label(whisper, "", 13, "TOPRIGHT", -18, -110)
+    panel.template = input(whisper, 379, 22, -134, 255)
+    panel.template:SetScript("OnTextChanged", refresh)
+    local function saveWhisper()
+        local editor, model, guildKey = panel.template, state.model, state.guildKey
+        if state.session.running then editor:ClearFocus() return end
+        local text = editor:GetText()
+        if not ownsSettings(model, guildKey) or state.session.running then return end
+        local valid, err = model:Render(sampleName, state.guild, text)
+        local saved = valid and model:SetTemplate(text)
+        if saved then
+            editor:SetText(model:GetTemplate())
+            if state.model ~= model then return end
+            editor:ClearFocus()
+        end
+        if state.model ~= model then return end
+        display(saved and L("Шаблон сохранён.") or err)
+        refresh()
+    end
+    panel.template:SetScript("OnEnterPressed", saveWhisper)
+    panel.example = label(whisper, "", 14, "TOPLEFT", 18, -175)
+    panel.example:SetWidth(384)
+    panel.example:SetMaxLines(3)
+    panel.saveWhisper = button(whisper, "Сохранить", 96, 306, -240, saveWhisper, true)
+    panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -241)
+    panel.whisperNotice:SetWidth(275)
+    panel.whisperNotice:SetMaxLines(2)
+    label(settingsView, "Не писать повторно", 14, "TOPLEFT", 18, -188)
+    panel.repeatButtons = {}
+    local x = 18
+    for _, choice in ipairs(repeatChoices) do
+        local key, caption, width = choice[1], choice[2], choice[3]
+        local control = button(settingsView, caption, width, x, -207, function()
+            local model, guildKey = state.model, state.guildKey
+            if not ownsSettings(model, guildKey) then return end
+            model:SetContactInterval(key)
+            paintRepeat()
+            refresh()
+        end)
+        control.caption = caption
+        panel.repeatButtons[key] = control
+        x = x + width + 4
+    end
+    panel.autoInvite = CreateFrame("CheckButton", nil, settingsView, "UICheckButtonTemplate")
+    panel.autoInvite:SetPoint("TOPLEFT", 14, -235)
+    panel.autoInvite:SetScript("OnClick", function(self)
+        local model, guildKey = state.model, state.guildKey
+        local checked = self:GetChecked() == true
+        if ownsSettings(model, guildKey) then
+            state.settings.inviteOnReply = checked
+        elseif state.model == model then
+            self:SetChecked(state.settings.inviteOnReply == true)
+        end
+    end)
+    label(settingsView, forever and "Оповещать об отклике" or "Автоинвайт", 14, "TOPLEFT", 47, -245)
+    tooltip(panel.autoInvite, forever and "Оповещать об отклике" or "Приглашать после согласия", function()
+        return forever and L("При согласии аддон подскажет открыть «Ответы» и скопировать /ginvite.")
+            or L("Срабатывает на +, го, go, погнали и кидай.")
+    end)
+    panel.showOnLogin = CreateFrame("CheckButton", nil, settingsView, "UICheckButtonTemplate")
+    panel.showOnLogin:SetPoint("TOPLEFT", 225, -235)
+    panel.showOnLogin:SetChecked(GuildWelcomeForeverDB.showRecruitmentBadge ~= false)
+    panel.showOnLogin:SetScript("OnClick", function(self)
+        GuildWelcomeForeverDB.showRecruitmentBadge = self:GetChecked() == true
+    end)
+    label(settingsView, "Плашка при входе", 14, "TOPLEFT", 258, -245)
+    if addon.OpenGuildManagement then
+        panel.openWhisper = button(settingsView, "Текст лички", 124, 18, -270, function() showView("whisper") end)
+        panel.openGeneral = button(settingsView, "Общий чат · 30 мин", 148, 148, -270, function() showView("general") end)
+        panel.openManagement = button(settingsView, "Гильдия", 100, 302, -270, addon.OpenGuildManagement)
+    else
+        panel.openWhisper = button(settingsView, "Текст лички", 186, 18, -270, function() showView("whisper") end)
+        panel.openGeneral = button(settingsView, "Общий чат · 30 мин", 188, 214, -270, function() showView("general") end)
+    end
+    panel.mainNotice = label(settingsView, "", 13, "TOPLEFT", 18, -305)
+    panel.mainNotice:SetWidth(266)
+    panel.mainNotice:SetMaxLines(2)
+    panel.openStats = button(settingsView, "Статистика", 105, 297, -300, function() showView("statistics") end)
+    label(settingsView, "Язык", 14, "TOPLEFT", 18, -336)
+    local menu = CreateFrame("Frame", nil, settingsView, "BackdropTemplate")
+    menu:SetPoint("BOTTOMLEFT", settingsView, "TOPLEFT", 18, -330)
+    menu:SetSize(384, 164)
+    menu:SetFrameLevel((panel:GetFrameLevel() or 0) + 8)
+    menu:EnableMouse(true)
+    menu:SetBackdrop(surface)
+    menu:SetBackdropColor(0.043, 0.065, 0.082, 1)
+    menu:SetBackdropBorderColor(0.36, 0.46, 0.50, 1)
+    menu:Hide()
+    panel.languageMenu = menu
+    panel.language = button(settingsView, "", 326, 76, -330, function()
+        menu:SetShown(not menu:IsShown())
+    end)
+    local arrow = panel.language:CreateTexture(nil, "ARTWORK")
+    arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+    arrow:SetSize(19, 19)
+    arrow:SetPoint("RIGHT", -7, 0)
+    local choices = {}
+    for index, option in ipairs(Locale.Options) do
+        local value = option
+        local column = math.floor((index - 1) / 6)
+        local row = (index - 1) % 6
+        choices[value] = button(menu, "", 184, 4 + column * 192, -4 - row * 26, function()
+            menu:Hide()
+            Locale.Set(value)
+        end)
+    end
+    local function refreshLanguage()
+        local current = Locale.Get()
+        local selectorFont = Locale.Font(panel.language:GetFontString(), 14, Locale.CaptionLocale(current))
+        panel.language:SetText(Locale.Name(current, selectorFont))
+        for value, choice in pairs(choices) do
+            choice.selected = current == value
+            local optionFont = Locale.Font(choice:GetFontString(), 14, Locale.CaptionLocale(value))
+            choice:SetText(Locale.Name(value, optionFont))
+            tintButton(choice, false)
+        end
+    end
+    refreshLanguage()
+    Locale.Observe(refreshLanguage)
+
+    panel.announcementEnabled = CreateFrame("CheckButton", nil, general, "UICheckButtonTemplate")
+    panel.announcementEnabled:SetPoint("TOPLEFT", 14, -101)
+    label(general, "Публиковать в «Общем» каждые 30 минут", 14, "TOPLEFT", 47, -111)
+    panel.announcementEnabled:SetScript("OnClick", function(self)
+        local model, guildKey = state.model, state.guildKey
+        local checked = self:GetChecked() == true
+        if ownsSettings(model, guildKey) then
+            state.settings.announcementEnabled = checked
+            refresh()
+        elseif state.model == model then
+            self:SetChecked(model:IsAnnouncementEnabled())
+        end
+    end)
+    panel.announcementCountdown = label(general, "", 15, "TOPLEFT", 18, -144)
+    panel.announcementCountdown:SetTextColor(0.98, 0.84, 0.56)
+    divider(general, -169)
+    label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -181)
+    panel.announcementTemplate = input(general, 379, 22, -201, 255)
+    panel.announcementTemplate:SetScript("OnTextChanged", refresh)
+    local function saveAnnouncement()
+        local editor, model, guildKey = panel.announcementTemplate, state.model, state.guildKey
+        if state.session.running then editor:ClearFocus() return end
+        local text = editor:GetText()
+        if not ownsSettings(model, guildKey) or state.session.running then return end
+        local message, err = model:RenderAnnouncement(state.guild, text)
+        if message then
+            model:SetAnnouncementTemplate(text)
+            editor:SetText(model:GetAnnouncementTemplate())
+            if state.model ~= model then return end
+            editor:ClearFocus()
+        end
+        if state.model ~= model then return end
+        announcementNotice(message and L("Объявление сохранено.") or err)
+    end
+    panel.announcementTemplate:SetScript("OnEnterPressed", saveAnnouncement)
+    panel.announcementPreview = label(general, "", 14, "TOPLEFT", 18, -238)
+    panel.announcementPreview:SetWidth(384)
+    panel.announcementPreview:SetMaxLines(3)
+    panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -285)
+    panel.announcementHistory:SetWidth(282)
+    panel.announcementHistory:SetMaxLines(1)
+    panel.announcementHistory:SetTextColor(0.68, 0.76, 0.80)
+    panel.saveAnnouncement = button(general, "Сохранить", 96, 306, -286, saveAnnouncement, true)
+    panel.generalNotice = label(general, "", 13, "TOPLEFT", 18, -306)
+    panel.generalNotice:SetWidth(280)
+    panel.generalNotice:SetMaxLines(2)
+    panel.settingsEditors = {
+        panel.minimum, panel.maximum, panel.perRound, panel.delay, panel.template, panel.announcementTemplate,
+    }
+
+    panel.search = button(details, "Поиск /who", 110, 292, -132, search)
+    panel.candidates = button(details, "Кандидаты", 89, 18, -101, function() setTab("candidates") end)
+    panel.replies = button(details, "Ответы", 90, 113, -101, function() setTab("replies") end)
+    panel.nativeWho = button(details, "Открыть Who", 93, 209, -101, openNativeWho)
+    panel.import = button(details, "Импорт Who", 94, 308, -101, importWho)
+    panel.previous = button(details, "‹", 28, 18, -132, function()
+        state.page, state.selection = state.page - 1, nil
+        refresh()
+    end)
+    panel.pages = label(details, "", 13, "TOPLEFT", 55, -140)
+    panel.next = button(details, "›", 28, 86, -132, function()
+        state.page, state.selection = state.page + 1, nil
+        refresh()
+    end)
+    panel.empty = label(details, "", 14, "TOPLEFT", 18, -170)
+    panel.empty:SetWidth(384)
+    panel.rows = {}
+    for index = 1, pageSize do
+        local row = CreateFrame("Button", nil, details)
+        row:SetSize(384, 22)
+        row:SetPoint("TOPLEFT", 18, -163 - (index - 1) * 23)
+        row.background = row:CreateTexture(nil, "BACKGROUND")
+        row.background:SetAllPoints()
+        row.label = label(row, "", 15, "LEFT", 10, 0)
+        row.label:SetWidth(177)
+        row.label:SetMaxLines(1)
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        row.detail = label(row, "", 13, "LEFT", 199, 0)
+        row.detail:SetWidth(175)
+        row.detail:SetMaxLines(1)
+        row.detail:SetJustifyH("RIGHT")
+        row:SetScript("OnClick", function(self)
+            if self.entry then state.selection = self.entry.name refresh() end
+        end)
+        panel.rows[index] = row
+    end
+
+    panel.preview = label(details, "", 14, "TOPLEFT", 18, -308)
+    panel.preview:SetWidth(384)
+    panel.preview:SetMaxLines(2)
+    panel.status = label(details, "", 13, "TOPLEFT", 18, -345)
+    panel.status:SetWidth(384)
+    panel.status:SetMaxLines(2)
+    panel.primary = button(details, "Пригласить", 134, 18, -382, primaryAction, true)
+    panel.finish = button(details, "Закрыть отклик", 117, 158, -382, finish)
+    panel.command = input(details, 121, 281, -382, 145)
+    panel.command:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    panel.command:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    panel:SetScript("OnHide", function()
+        panel.languageMenu:Hide()
+        for _, editor in ipairs(panel.settingsEditors) do editor:ClearFocus() end
+        panel.command:ClearFocus()
+        if not state.hideBadge and GuildWelcomeForeverDB.showRecruitmentBadge ~= false then showCompact() end
+    end)
+    panel:SetScript("OnUpdate", updateVisibleStatus)
+    Window.Attach(panel, handle, GuildWelcomeForeverDB, "recruitmentWindowPosition")
+    tinsert(UISpecialFrames, panel:GetName())
+    return panel
+end
+
+ensurePanel = function()
+    syncGuild()
+    if not state.model then
+        return false
+    end
+    if not panel then
+        panel = build()
+        showView()
+        loadSettings()
+    end
+    return true
+end
+
+local function showRecruitment()
+    if not ensurePanel() then
+        print(L("Рекрутинг: настройки ещё не загрузились. Попробуй после входа персонажем."))
+        return
+    end
+    state.hideBadge = nil
+    if addon.HideWelcome then addon.HideWelcome() end
+    if not state.guild then
+        display(L("Для рекрутинга нужно состоять в гильдии."))
+    elseif state.tab == "candidates" and state.candidatesAt and not hasFreshCandidates() then
+        display(L("Список кандидатов устарел. Обнови поиск /who."))
+    end
+    refresh()
+    if compact then compact:Hide() end
+    fitViewport(panel, panelWidth, panel.currentHeight or panelHeight)
+    panel:Show()
+end
+
+function addon.OpenRecruitment()
+    local ok, err = pcall(showRecruitment)
+    if ok then
+        lastError = nil
+    else
+        lastError = tostring(err)
+        print(L("Рекрутинг: окно не открылось. Подробности — /grecruit status"))
+    end
+end
+
+function addon.HideRecruitment()
+    if panel then panel:Hide() end
+end
+
+function addon.OnGuildJoin(name)
+    if not syncGuild() then return end
+    local model, guildKey = state.model, state.guildKey
+    local timestamp, elapsed = now(), runtimeClock()
+    if not ownsGuild(guildKey) or state.model ~= model then return end
+    if model:MarkInvited(name, timestamp, elapsed) then refresh() end
+end
+
+function addon.OnGuildInviteConfirmed(name, lineId)
+    if isSecret(lineId) or type(lineId) ~= "number" or lineId < 1 or lineId > 9007199254740991
+        or lineId % 1 ~= 0 or recentInviteLines[lineId] or not Model.NameKey(name) then return end
+    local previous = inviteLineRing[nextInviteLine]
+    if previous then recentInviteLines[previous] = nil end
+    inviteLineRing[nextInviteLine], recentInviteLines[lineId] = lineId, true
+    nextInviteLine = nextInviteLine % inviteReceiptLimit + 1
+    if not syncGuild() or (state.inviteReceiptReadyAt and runtimeClock() < state.inviteReceiptReadyAt) then return end
+    local model, session, guildKey = state.model, state.session, state.guildKey
+    local timestamp, elapsed = now(), runtimeClock()
+    if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
+    if model:RecordGuildInvite(timestamp, name, elapsed) and state.model == model and state.session == session then
+        session:RecordInvite()
+        paintSession()
+    end
+end
+
+local function reflowVisibleWindows()
+    if panel and panel:IsShown() then
+        Window.Reflow(panel, function(frame) fitViewport(frame, panelWidth, frame.currentHeight or panelHeight) end)
+    end
+    if compact and compact:IsShown() then
+        Window.Reflow(compact, function(frame) fitViewport(frame, compactWidth, compactHeight) end)
+    end
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_GUILD_UPDATE")
+events:RegisterEvent("INITIAL_CLUBS_LOADED")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_LOGOUT")
+events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
+events:RegisterEvent("UI_SCALE_CHANGED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+events:RegisterEvent("CHAT_MSG_WHISPER")
+events:RegisterEvent("CHAT_MSG_CHANNEL")
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
+    if event == "ADDON_LOADED" then
+        if rawMessage == addonName then
+            BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
+            events:UnregisterEvent("ADDON_LOADED")
+        end
+        return
+    end
+    if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
+        reflowVisibleWindows()
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        if not state.welcomedIntoWorld and GuildWelcomeForeverDB then
+            state.welcomedIntoWorld = true
+            syncGuild()
+            if GuildWelcomeForeverDB.showRecruitmentBadge ~= false and not (panel and panel:IsShown()) then
+                showCompact()
+            elseif state.session and state.session.running then
+                ensurePanel()
+            end
+            if state.session and state.session.running then
+                changeLocation()
+                setInputActive(true)
+            end
+        else
+            changeLocation()
+        end
+        return
+    end
+    if event == "ZONE_CHANGED_NEW_AREA" then changeLocation() return end
+    if event == "PLAYER_LOGOUT" then
+        saveManualPreferences()
+        if state.session and state.session.running then
+            state.model:RecordSessionDisconnect(now())
+            state.session:SetRunning(false)
+            setInputActive(false)
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if state.session and state.session.running then setInputActive(true) end
+        return
+    end
+    if event == "PLAYER_GUILD_UPDATE" or event == "INITIAL_CLUBS_LOADED" then
+        if state.model then
+            local previous = state.session
+            syncGuild()
+            if state.session ~= previous and state.session.running and ensurePanel() then
+                changeLocation()
+            else
+                refresh()
+            end
+        end
+        return
+    end
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        local source, api = cleanString(rawMessage), cleanString(rawName)
+        if source ~= addonName or not api then return end
+        local chatCall = api:find("SendChatMessage", 1, true)
+        if chatCall and state.chatInvocation then
+            local request = state.chatInvocation
+            if state.publicSend == request and state.model == request.model then
+                state.publicSend = nil
+                if state.lastUnconfirmedPost == request then state.lastUnconfirmedPost = nil end
+                announcementNotice(L("WoW заблокировал объявление. Следующая попытка через 30 минут."))
+            elseif request.attempt then
+                request.model:ResolveWhisper(request.attempt, false)
+                local elapsed = runtimeClock()
+                if state.outbound ~= request or state.model ~= request.model then return end
+                request.session:Skip(request.key, elapsed)
+                for index, draft in ipairs(state.pendingDrafts) do
+                    if draft == request then table.remove(state.pendingDrafts, index) break end
+                end
+                state.outbound = nil
+                pauseWhispers(request.session, L("WoW заблокировал личку. Рекрутинг продолжится после паузы."), elapsed)
+            end
+        elseif state.invokingInvite and api:find("Invite", 1, true) then
+            local token = state.invokingInvite
+            token.blocked = true
+            local elapsed = runtimeClock()
+            if state.model ~= token.model or state.session ~= token.session then return end
+            state.inviteRetryAt = elapsed + 30
+            display(L("WoW заблокировал приглашение. Отклик остался в «Ответах»."))
+        end
+        return
+    end
+    if event == "CHAT_MSG_CHANNEL" then
+        local receipt, timestamp = state.lastUnconfirmedPost, runtimeClock()
+        if state.lastUnconfirmedPost ~= receipt then return end
+        if receipt and timestamp >= receipt.expires then
+            state.lastUnconfirmedPost = nil
+            return
+        end
+        if not receipt or cleanString(rawMessage) ~= receipt.message then return end
+        local channel, guid = select(6, ...), cleanString(select(10, ...))
+        local ok, rawPlayerGUID = pcall(UnitGUID, "player")
+        local playerGUID = ok and cleanString(rawPlayerGUID)
+        if not isSecret(channel) and channel == receipt.channel and playerGUID and guid == playerGUID then
+            local confirmedAt = math.max(now(), receipt.attemptedAt)
+            if not ownsGuild(receipt.guildKey) or state.model ~= receipt.model
+                or state.lastUnconfirmedPost ~= receipt then return end
+            if state.publicSend == receipt then state.publicSend = nil end
+            state.lastUnconfirmedPost = nil
+            receipt.model:ConfirmAnnouncement(confirmedAt, receipt.acceptsShortReplies, timestamp)
+            announcementNotice(L("Объявление опубликовано в канале «Общий»."))
+            paintSession()
+        end
+        return
+    end
+    local message, name = cleanString(rawMessage), cleanString(rawName)
+    if not message or not name then return end
+    if event == "CHAT_MSG_WHISPER_INFORM" then
+        if not state.pendingDrafts or not syncGuild() then return end
+        local model, guildKey, drafts = state.model, state.guildKey, state.pendingDrafts
+        local elapsed = runtimeClock()
+        local timestamp = now()
+        local key = Model.NameKey(name)
+        if not ownsGuild(guildKey) or state.model ~= model or state.pendingDrafts ~= drafts then return end
+        local pending, index = pendingFor(key, message, elapsed)
+        if pending then
+            if state.outbound == pending then state.outbound = nil end
+            if state.manualEdit and state.manualEdit.pending == pending then state.manualEdit = nil end
+            local recorded, reason
+            if pending.attempt then
+                recorded = model:ResolveWhisper(pending.attempt, true, elapsed)
+            else
+                recorded, reason = model:RecordWhisper(pending.name, timestamp, elapsed)
+            end
+            table.remove(drafts, index)
+            if recorded then
+                state.lastWhisperAt = elapsed
+                local session = pending.session or state.session
+                session:RecordContact(elapsed, pending.session ~= nil)
+            end
+            display(recorded and L("Личка отправлена. Ждём ginv.") or reason)
+            if recorded and state.tab == "candidates" and state.selection == pending.name then
+                advanceCandidate()
+            end
+            refresh()
+        end
+    elseif syncGuild() then
+        local model, session, guildKey = state.model, state.session, state.guildKey
+        local key, realmKey = playerKeys()
+        local sender = Model.NameKey(name)
+        if sender and (sender == key or sender == realmKey) then return end
+        local elapsed = runtimeClock()
+        local timestamp = now()
+        if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
+        local reply, result = model:RecordReply(name, message, timestamp, session.running, elapsed)
+        if reply then
+            display(L("Новый отклик от ") .. reply.name .. ".")
+            if not forever or state.settings.inviteOnReply then
+                print(L("|cffffd100Рекрутер:|r ") .. reply.name .. L(" хочет вступить. Открой «Ответы»."))
+            end
+            refresh()
+        elseif result == "withdrawn" then
+            display(forever and L("Отклик отозван.") or L("Отклик отозван. Автоинвайт пропущен."))
+            refresh()
+        end
+    end
+end)
+
+SLASH_GUILDRECRUITERFOREVER1 = "/grecruit"
+BINDING_HEADER_GUILDRECRUITFOREVER = "Antrakt Guild Recruiter"
+BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
+Locale.Observe(function()
+    BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
+    if not panel or not state.model then return end
+    display(nil)
+    announcementNotice(nil)
+    panel.detailsToggle:SetText(panel.settingsView:IsShown() and L("Кандидаты") or L("Настройки"))
+    paintRepeat()
+    refresh()
+end)
+GuildRecruiterForeverNext = function() runNext() end
+SlashCmdList.GUILDRECRUITERFOREVER = function(input)
+    local command = (input or ""):match("^%s*(.-)%s*$")
+    if command == "stats" then
+        addon.OpenRecruitment()
+        if panel and panel:IsShown() then showView("statistics") end
+        return
+    end
+    if command == "status" then
+        local report = (L("Guild Recruiter | настройки: %s | окно: %s | гильдия: %s | поиск: %s")):format(
+            GuildWelcomeForeverDB and L("да") or L("нет"), panel and L("создано") or L("не создано"),
+            state.guild and L("да") or L("нет"), state.search and L("идёт") or L("готов"))
+        print(report)
+        if lastError then print(lastError) end
+        if state.status then print(state.status) end
+        if WhoSearch.GetStatus then print(WhoSearch:GetStatus()) end
+        return
+    end
+    if command == "compact" then
+        state.hideBadge = nil
+        showCompact()
+        return
+    end
+    if command == "hide" then
+        state.hideBadge = true
+        if panel then panel:Hide() end
+        if compact then compact:Hide() end
+        return
+    end
+    if command == "stop" then
+        if state.session and state.session.running then stopSession(L("Отправка и поиск остановлены.")) end
+        return
+    end
+    if command == "resetpos" then
+        local db = GuildWelcomeForeverDB
+        if db then
+            if panel then Window.Reset(panel, db, "recruitmentWindowPosition") end
+            if compact then Window.Reset(compact, db, "recruitmentCompactPosition") end
+            db.recruitmentWindowPosition, db.recruitmentCompactPosition = nil, nil
+        end
+        return
+    end
+    if panel and panel:IsShown() then panel:Hide() else addon.OpenRecruitment() end
+end

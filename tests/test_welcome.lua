@@ -1,0 +1,705 @@
+local notices, timers = {}, {}
+local guild, memberName, activeChat, opened = "Demo Guild"
+local guildClubID = 12
+local wrongChannel
+local membership
+local textReadErrors, setTextError, headerError
+local initialChatText, mutateChatText
+local now = 0
+local eventFrame
+local joined
+local frameMethods = {}
+
+function frameMethods:SetScript(event, handler) self[event] = handler end
+function frameMethods:SetEnabled(value) self.enabled = value end
+function frameMethods:GetName() return self.name end
+function frameMethods:SetText(value)
+    self.text = value
+    if self.OnTextChanged then self:OnTextChanged() end
+end
+function frameMethods:GetText() return self.text end
+function frameMethods:Show() self.shown = true end
+function frameMethods:Hide()
+    self.shown = false
+    if self.OnHide then self:OnHide() end
+end
+function frameMethods:IsShown() return self.shown end
+function frameMethods:GetFontString() return self end
+function frameMethods:SetScale(scale) self.scale = scale end
+
+function CreateFrame(_, name)
+    local frame = setmetatable({ name = name }, {
+        __index = function(_, key)
+            if frameMethods[key] then return frameMethods[key] end
+            if key:match("^On") then return nil end
+            return function() end
+        end,
+    })
+    frame.CreateFontString = CreateFrame
+    eventFrame = eventFrame or frame
+    if name then _G[name] = frame end
+    return frame
+end
+
+local function equal(actual, expected)
+    assert(actual == expected, ("expected %s, got %s"):format(tostring(expected), tostring(actual)))
+end
+
+local function event(name, ...) eventFrame:OnEvent(name, ...) end
+local function guildMessage(message, guid)
+    event("CHAT_MSG_GUILD", message, "sender", nil, nil, nil, nil, nil, nil, nil, nil, nil, guid)
+end
+
+SlashCmdList, UISpecialFrames = {}, {}
+DEFAULT_CHAT_FRAME = {}
+tinsert = table.insert
+ERR_GUILD_JOIN_S = "Игрок %1$s вступил в гильдию."
+ERR_GUILD_LEAVE_S = "Игрок %1$s покинул гильдию."
+GetGuildInfo = function() return guild end
+GetRealmName = function() return "Сервер" end
+RegionalUniqueNamesEnabled = function() return true end
+IsInGuild = function()
+    if membership ~= nil then return membership end
+    return guild ~= nil
+end
+UnitName = function() return "Рекрутёр" end
+UnitGUID = function() return "Player-mine" end
+GetTime = function() return now end
+print = function(text) notices[#notices + 1] = text end
+C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end }
+C_Club = {
+    GetGuildClubId = function() return guildClubID end,
+    GetMemberInfo = function() return memberName and { name = memberName } end,
+}
+ChatFrameUtil = {
+    OpenChat = function(text, chatFrame)
+        equal(text, nil)
+        equal(chatFrame, DEFAULT_CHAT_FRAME)
+        local edit = {
+            text = initialChatText or "",
+            SetChatType = function(self, value) self.channel = value end,
+            GetChatType = function(self) return wrongChannel and "SAY" or self.channel end,
+            SetText = function(self, value)
+                if mutateChatText then value = mutateChatText(value) end
+                self.text = value opened = value
+                if setTextError then error("chat set failed after changing edit box") end
+            end,
+            GetText = function(self)
+                if self.text ~= "" and textReadErrors and textReadErrors > 0 then
+                    textReadErrors = textReadErrors - 1
+                    error("chat content temporarily unavailable")
+                end
+                return self.text
+            end,
+            UpdateHeader = function()
+                if headerError then error("header update failed") end
+            end,
+        }
+        activeChat = edit
+        return edit
+    end,
+    GetActiveWindow = function() return activeChat end,
+    DeactivateChat = function(edit)
+        if activeChat == edit then activeChat = nil end
+        edit:SetText("")
+    end,
+}
+
+hooksecurefunc = function(owner, method, hook)
+    local original = owner[method]
+    owner[method] = function(...)
+        original(...)
+        hook(...)
+    end
+end
+
+local addon = { OnGuildJoin = function(name) joined = name end }
+local viewportWidth, viewportHeight = 1024, 768
+UIParent = {
+    GetWidth = function() return viewportWidth end,
+    GetHeight = function() return viewportHeight end,
+}
+addon.RecruitmentWindow = {
+    Attach = function() end,
+    Reflow = function(frame, fit) fit(frame) end,
+}
+assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "Localization.lua")))("GuildWelcomeForever", addon)
+local modelPath = arg[1]:gsub("GuildWelcomeForever%.lua$", "RecruitmentModel.lua")
+assert(loadfile(modelPath))("GuildWelcomeForever", addon)
+assert(loadfile(arg[1]))("GuildWelcomeForever", addon)
+event("ADDON_LOADED", "GuildWelcomeForever")
+SlashCmdList.GUILDWELCOMEFOREVER()
+local panel = GuildWelcomeForeverPanel
+equal(panel.prepare.enabled, false)
+
+event("CHAT_MSG_SYSTEM", "Игрок Рекрутёр вступил в гильдию.")
+event("CHAT_MSG_SYSTEM", "Игрок Лютик вступил в гильдию!")
+event("CLUB_MEMBER_ADDED", 42, 1)
+equal(#notices, 0)
+equal(#timers, 0)
+
+event("CLUB_MEMBER_ADDED", 12, 1)
+equal(#timers, 1)
+memberName = "Лютик Длинный-Сервер"
+timers[1]()
+event("CHAT_MSG_SYSTEM", "Игрок |Hplayer:Лютик Длинный-Сервер|h[Лютик Длинный]|h вступил в гильдию.")
+equal(#notices, 1)
+equal(joined, "Лютик Длинный-Сервер")
+equal(panel.status.text, "В очереди: 1. Следующий: Лютик Длинный")
+equal(opened, nil)
+
+panel.editor:SetText(string.rep("я", 128))
+equal(panel.prepare.enabled, false)
+panel.prepare:OnClick()
+equal(opened, nil)
+
+panel.editor:SetText("/say неверный канал")
+equal(panel.prepare.enabled, false)
+panel.prepare:OnClick()
+equal(opened, nil)
+
+panel.editor:SetText("Привет, {name}! Добро пожаловать в {guild} :)")
+panel.editor:OnEnterPressed()
+equal(GuildWelcomeForeverDB.template, "Привет, {name}! Добро пожаловать в {guild} :)")
+equal(panel.preview.text, "Привет, Лютик Длинный! Добро пожаловать в Demo Guild :)")
+activeChat = true
+panel.prepare:OnClick()
+equal(opened, nil)
+activeChat = nil
+wrongChannel = true
+panel.prepare:OnClick()
+equal(opened, nil)
+wrongChannel, activeChat = nil, nil
+panel.prepare:OnClick()
+equal(opened, panel.preview.text)
+guildMessage(panel.preview.text, "Player-other")
+equal(panel.prepare.enabled, true)
+guildMessage(panel.preview.text, "Player-mine")
+equal(panel.prepare.enabled, false)
+
+event("CHAT_MSG_SYSTEM", "Игрок Лютик Длинный вступил в гильдию.")
+equal(panel.prepare.enabled, false)
+now = 31
+event("CHAT_MSG_SYSTEM", "Игрок Лютик Длинный вступил в гильдию.")
+equal(panel.prepare.enabled, true)
+guild = "Другая гильдия"
+event("PLAYER_GUILD_UPDATE")
+equal(panel.prepare.enabled, false)
+event("CHAT_MSG_SYSTEM", "Игрок Лана-Лесная вступил в гильдию.")
+event("CHAT_MSG_SYSTEM", "Игрок Лана Лесная вступил в гильдию.")
+equal(panel.status.text, "В очереди: 1. Следующий: Лана Лесная")
+panel.skip:OnClick()
+equal(panel.prepare.enabled, false)
+
+local callbacks = #timers
+guildClubID, memberName = nil, "Новый Рекрут"
+event("CLUB_MEMBER_ADDED", 12, 2)
+equal(#timers, callbacks + 1)
+guildClubID = 12
+timers[#timers]()
+equal(joined, "Новый Рекрут")
+equal(panel.prepare.enabled, true)
+panel.skip:OnClick()
+
+callbacks = #timers
+local current = guild
+guild, memberName = "", "Рекрут После Загрузки"
+event("CLUB_MEMBER_ADDED", 12, 3)
+equal(#timers, callbacks + 1)
+guild = current
+timers[#timers]()
+equal(joined, "Рекрут После Загрузки")
+equal(panel.prepare.enabled, true)
+
+activeChat = nil
+panel.prepare:OnClick()
+UnitGUID = function() error("player identity temporarily unavailable") end
+guildMessage(panel.preview.text, "Player-mine")
+equal(panel.prepare.enabled, true)
+UnitGUID = function() return "Player-mine" end
+guildMessage(panel.preview.text, "Player-mine")
+equal(panel.prepare.enabled, false)
+
+callbacks = #timers
+guildClubID, memberName = nil, "Игрок Другого Клуба"
+event("CLUB_MEMBER_ADDED", 12, 4)
+equal(#timers, callbacks + 1)
+guildClubID = 42
+timers[#timers]()
+equal(joined, "Рекрут После Загрузки")
+equal(panel.prepare.enabled, false)
+
+event("CHAT_MSG_SYSTEM", "Игрок Пропуск вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Пропуск", 1, true))
+panel.skip:OnClick()
+equal(activeChat:GetText(), "")
+equal(panel.prepare.enabled, false)
+
+event("CHAT_MSG_SYSTEM", "Игрок Закрытие вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Закрытие", 1, true))
+SlashCmdList.GUILDWELCOMEFOREVER()
+equal(activeChat:GetText(), "")
+SlashCmdList.GUILDWELCOMEFOREVER()
+equal(panel.prepare.enabled, true)
+activeChat = nil
+panel.prepare:OnClick()
+activeChat:SetText("Мой отредактированный текст")
+panel.skip:OnClick()
+equal(activeChat:GetText(), "Мой отредактированный текст")
+
+event("CHAT_MSG_SYSTEM", "Игрок Чужое Окно вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+local originalEdit = activeChat
+local otherEdit = ChatFrameUtil.OpenChat(nil, DEFAULT_CHAT_FRAME)
+local sameText = originalEdit:GetText()
+otherEdit:SetChatType("GUILD")
+otherEdit:SetText(sameText)
+panel.skip:OnClick()
+equal(otherEdit:GetText(), sameText)
+
+event("CHAT_MSG_SYSTEM", "Игрок Смена вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Смена", 1, true))
+guild = "Ещё одна гильдия"
+event("PLAYER_GUILD_UPDATE")
+equal(activeChat:GetText(), "")
+equal(panel.prepare.enabled, false)
+
+event("CHAT_MSG_SYSTEM", "Игрок Выход вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Выход", 1, true))
+membership = false -- The cached guild name can still be populated.
+event("PLAYER_ENTERING_WORLD")
+equal(activeChat:GetText(), "")
+equal(panel.prepare.enabled, false)
+membership = nil
+
+event("CHAT_MSG_SYSTEM", "Игрок Загрузка вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Загрузка", 1, true))
+local previousGuild = guild
+guild, membership = "", true
+event("PLAYER_GUILD_UPDATE")
+equal(activeChat:GetText(), "")
+guild, membership = previousGuild, nil
+event("PLAYER_GUILD_UPDATE")
+equal(panel.prepare.enabled, true)
+
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Загрузка", 1, true))
+local previousClub = guildClubID
+guildClubID = nil
+event("PLAYER_GUILD_UPDATE")
+equal(activeChat:GetText(), "")
+equal(panel.prepare.enabled, false)
+event("CHAT_MSG_SYSTEM", "Игрок Цель Без Клуба вступил в гильдию.")
+guildClubID = "000" .. previousClub
+event("INITIAL_CLUBS_LOADED")
+equal(panel.status.text, "В очереди: 1. Следующий: Загрузка")
+equal(panel.prepare.enabled, true)
+activeChat = nil
+panel.prepare:OnClick()
+guildClubID = previousClub + 1
+event("PLAYER_GUILD_UPDATE")
+equal(activeChat:GetText(), "")
+equal(panel.prepare.enabled, false)
+guildClubID = previousClub
+event("PLAYER_GUILD_UPDATE")
+local getMemberInfo = C_Club.GetMemberInfo
+C_Club.GetMemberInfo = function()
+    guildClubID = previousClub + 1
+    return { name = "Игрок Старого Клуба" }
+end
+event("CLUB_MEMBER_ADDED", previousClub, 5)
+equal(panel.prepare.enabled, false)
+assert(joined ~= "Игрок Старого Клуба")
+C_Club.GetMemberInfo = getMemberInfo
+guildClubID = previousClub
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Загрузка вступил в гильдию.")
+equal(panel.prepare.enabled, true)
+panel.skip:OnClick()
+event("CHAT_MSG_SYSTEM", "Игрок Ошибка Чтения вступил в гильдию.")
+activeChat = nil
+textReadErrors = 1
+panel.prepare:OnClick()
+assert(activeChat:GetText():find("Ошибка Чтения", 1, true))
+textReadErrors = 1
+local retries = #timers
+panel.skip:OnClick()
+equal(#timers, retries + 1)
+timers[#timers]()
+equal(activeChat:GetText(), "")
+
+event("CHAT_MSG_SYSTEM", "Игрок Ошибка Записи вступил в гильдию.")
+activeChat = nil
+setTextError = true
+panel.prepare:OnClick()
+setTextError = nil
+assert(activeChat:GetText():find("Ошибка Записи", 1, true))
+panel.skip:OnClick()
+equal(activeChat:GetText(), "")
+
+event("CHAT_MSG_SYSTEM", "Игрок Изменённый Повтор вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+textReadErrors = 1
+retries = #timers
+panel.skip:OnClick()
+equal(#timers, retries + 1)
+activeChat:SetText("Мой ввод перед повторной проверкой")
+timers[#timers]()
+equal(activeChat:GetText(), "Мой ввод перед повторной проверкой")
+
+event("CHAT_MSG_SYSTEM", "Игрок Ошибка Заголовка вступил в гильдию.")
+activeChat = nil
+headerError = true
+panel.prepare:OnClick()
+headerError = nil
+guildMessage(activeChat:GetText(), "Player-mine")
+equal(panel.prepare.enabled, false)
+
+guild = "Guild With Draft Checks"
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Short Greeting вступил в гильдию.")
+panel.editor:SetText("Congratulations, new member {name}!")
+activeChat = nil
+mutateChatText = function(value) return value:sub(1, 16) end
+panel.prepare:OnClick()
+equal(activeChat:GetText(), "")
+mutateChatText = nil
+equal(panel.prepare.enabled, true)
+
+activeChat = nil
+initialChatText = "My existing chat input"
+panel.prepare:OnClick()
+equal(activeChat:GetText(), initialChatText)
+initialChatText = nil
+
+activeChat = nil
+mutateChatText = function() return "Text inserted by another addon" end
+panel.prepare:OnClick()
+equal(activeChat:GetText(), "Text inserted by another addon")
+mutateChatText = nil
+
+activeChat = nil
+panel.prepare:OnClick()
+activeChat:SetText("Congratulations,") -- The same prefix but edited after preparation.
+panel.skip:OnClick()
+equal(activeChat:GetText(), "Congratulations,")
+
+local openForGuildTransition = ChatFrameUtil.OpenChat
+for _, phase in ipairs({ "open", "write", "header" }) do
+    guild, guildClubID = "Same Welcome Guild Name", 601
+    event("PLAYER_GUILD_UPDATE")
+    event("CHAT_MSG_SYSTEM", "Игрок Цель Старой Гильдии вступил в гильдию.")
+    activeChat = nil
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = openForGuildTransition(...)
+        if phase == "open" then
+            guildClubID = 602
+            event("PLAYER_GUILD_UPDATE")
+        elseif phase == "write" then
+            local write = edit.SetText
+            function edit:SetText(value)
+                if value ~= "" then
+                    guildClubID = 602
+                    event("PLAYER_GUILD_UPDATE")
+                end
+                write(self, value)
+            end
+        else
+            function edit:UpdateHeader()
+                guildClubID = 602 -- The next event has not yet announced the change.
+            end
+        end
+        return edit
+    end
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), "")
+    equal(panel.prepare.enabled, false)
+end
+ChatFrameUtil.OpenChat = openForGuildTransition
+
+guild, guildClubID = "Delayed Welcome Echoes", 701
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Первый Участник вступил в гильдию.")
+event("CHAT_MSG_SYSTEM", "Игрок Второй Участник вступил в гильдию.")
+panel.editor:SetText("Одинаковое приветствие.")
+activeChat = nil
+panel.prepare:OnClick()
+local greeting = activeChat:GetText()
+activeChat = nil -- Enter closed chat and the server echo has not arrived.
+panel.prepare:OnClick()
+equal(activeChat, nil)
+panel.skip:OnClick()
+panel.prepare:OnClick()
+equal(activeChat, nil)
+guildMessage(greeting, "Player-mine")
+equal(panel.status.text, "В очереди: 1. Следующий: Второй Участник")
+now = now + 10
+panel.prepare:OnClick()
+equal(activeChat:GetText(), greeting)
+now = now + 30 -- Reading an open draft does not expire its acknowledgement.
+guildMessage(greeting, "Player-mine")
+equal(panel.status.text, "Очередь пока пуста")
+
+event("CHAT_MSG_SYSTEM", "Игрок Третий Участник вступил в гильдию.")
+event("CHAT_MSG_SYSTEM", "Игрок Четвёртый Участник вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+equal(activeChat:GetText(), greeting)
+panel.skip:OnClick()
+equal(activeChat:GetText(), "")
+activeChat = nil
+panel.prepare:OnClick()
+equal(activeChat:GetText(), greeting)
+equal(panel.status.text, "В очереди: 1. Следующий: Четвёртый Участник")
+
+guild, guildClubID = "Chat Frame Reuse", 825
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Игрок Со Старым Черновиком вступил в гильдию.")
+panel.editor:SetText("Поздравляю!")
+activeChat = nil
+panel.prepare:OnClick()
+local reused = activeChat
+ChatFrameUtil.DeactivateChat(reused)
+activeChat = reused
+reused:SetText("Поздравляю!")
+panel:Hide()
+equal(reused:GetText(), "Поздравляю!")
+
+now = now + 10
+activeChat = nil
+SlashCmdList.GUILDWELCOMEFOREVER()
+panel.prepare:OnClick()
+reused = activeChat
+textReadErrors = 1
+panel:Hide()
+ChatFrameUtil.DeactivateChat(reused)
+activeChat = reused
+reused:SetText("Поздравляю!")
+timers[#timers]()
+equal(reused:GetText(), "Поздравляю!")
+
+guild, guildClubID = "Same Guild After Greeting Echo", 826
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Первый Из Первой Гильдии вступил в гильдию.")
+activeChat = nil
+SlashCmdList.GUILDWELCOMEFOREVER()
+panel.editor:SetText("Новое приветствие для {name}!")
+panel.prepare:OnClick()
+local previousGreeting = activeChat:GetText()
+local playerGUID = UnitGUID
+UnitGUID = function(...)
+    UnitGUID = playerGUID
+    guildClubID = 827
+    event("PLAYER_GUILD_UPDATE")
+    event("CHAT_MSG_SYSTEM", "Игрок Первый Из Второй Гильдии вступил в гильдию.")
+    return playerGUID(...)
+end
+guildMessage(previousGreeting, "Player-mine")
+equal(panel.status.text, "В очереди: 1. Следующий: Первый Из Второй Гильдии")
+
+guild, guildClubID = "Departing Newcomers", 901
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Покидающий Игрок вступил в гильдию.")
+activeChat = nil
+panel.prepare:OnClick()
+assert(activeChat:GetText() ~= "")
+event("CHAT_MSG_SYSTEM", "Игрок |Hplayer:Покидающий Игрок:2|h[Покидающий Игрок]|h покинул гильдию.")
+equal(panel.prepare.enabled, false)
+equal(activeChat:GetText(), "")
+
+event("CHAT_MSG_SYSTEM", "Игрок Покидающий Игрок вступил в гильдию.")
+equal(panel.prepare.enabled, true)
+memberName = "Покидающий Игрок"
+event("CLUB_MEMBER_ADDED", 901, 2) -- Add the ID to the entry first seen in system chat.
+event("CLUB_MEMBER_REMOVED", 902, 2)
+equal(panel.prepare.enabled, true)
+event("CLUB_MEMBER_REMOVED", 901, 2)
+equal(panel.prepare.enabled, false)
+
+memberName = nil
+local beforeDepartureRetry = #timers
+event("CLUB_MEMBER_ADDED", 901, 3)
+equal(#timers, beforeDepartureRetry + 1)
+event("CLUB_MEMBER_REMOVED", 901, 3)
+memberName = "Быстро Покинувший Игрок"
+timers[#timers]()
+equal(panel.prepare.enabled, false)
+event("CLUB_MEMBER_ADDED", 901, 3)
+equal(panel.status.text, "В очереди: 1. Следующий: Быстро Покинувший Игрок")
+
+guild, guildClubID = "Departing During Lookup", 902
+event("PLAYER_GUILD_UPDATE")
+local savedMemberReader = C_Club.GetMemberInfo
+C_Club.GetMemberInfo = function(...)
+    C_Club.GetMemberInfo = savedMemberReader
+    event("CLUB_MEMBER_REMOVED", 902, 4)
+    return { name = "Покинувший Во Время Чтения" }
+end
+event("CLUB_MEMBER_ADDED", 902, 4)
+equal(panel.prepare.enabled, false)
+
+for _, removeForeign in ipairs({ false, true }) do
+    guild, guildClubID = removeForeign and "Shared Member Identifier After Removal" or "Shared Member Identifier", nil
+    event("PLAYER_GUILD_UPDATE")
+    local previousTimers = #timers
+    event("CLUB_MEMBER_ADDED", 918, 42)
+    event("CLUB_MEMBER_ADDED", 919, 42)
+    equal(#timers, previousTimers + 2)
+    if removeForeign then event("CLUB_MEMBER_REMOVED", 919, 42) end
+    guildClubID = 918
+    event("INITIAL_CLUBS_LOADED")
+    local reads = 0
+    C_Club.GetMemberInfo = function(club, member)
+        equal(club, 918)
+        equal(member, 42)
+        reads = reads + 1
+        return { name = "Игрок Нужного Клуба" }
+    end
+    timers[previousTimers + 2]()
+    timers[previousTimers + 1]()
+    equal(panel.status.text, "В очереди: 1. Следующий: Игрок Нужного Клуба")
+    equal(reads, 1)
+    timers[previousTimers + 1]()
+    timers[previousTimers + 2]()
+    equal(reads, 1)
+    C_Club.GetMemberInfo = savedMemberReader
+end
+
+guild, guildClubID = "Departure Before Queue Insertion", 920
+event("PLAYER_GUILD_UPDATE")
+memberName = "Ушедший Перед Добавлением"
+local savedGetTime = GetTime
+GetTime = function()
+    GetTime = savedGetTime
+    event("CLUB_MEMBER_REMOVED", 920, 42)
+    return savedGetTime()
+end
+event("CLUB_MEMBER_ADDED", 920, 42)
+equal(panel.prepare.enabled, false)
+
+guild, guildClubID = "Reopen During Welcome Ownership Read", 925
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Смена Во Время Чтения вступил в гильдию.")
+activeChat = nil
+panel:Show()
+panel.editor:SetText("Одинаковый текст другой активации")
+panel.prepare:OnClick()
+local editDuringClear = activeChat
+local messageDuringClear = editDuringClear:GetText()
+local savedEditReader = editDuringClear.GetText
+function editDuringClear:GetText()
+    self.GetText = savedEditReader
+    ChatFrameUtil.DeactivateChat(self)
+    activeChat = self
+    self:SetText(messageDuringClear)
+    return savedEditReader(self)
+end
+panel:Hide()
+equal(editDuringClear:GetText(), messageDuringClear)
+
+guild, guildClubID = "Welcome Template Encoding", 926
+event("PLAYER_GUILD_UPDATE")
+event("CHAT_MSG_SYSTEM", "Игрок Проверка Кодировки вступил в гильдию.")
+panel:Show()
+local originalTemplate = GuildWelcomeForeverDB.template
+for _, invalid in ipairs({ string.rep("界", 86), "Привет" .. string.char(240, 159), "Привет" .. string.char(194, 133) }) do
+    panel.editor:SetText(invalid)
+    panel.editor:OnEnterPressed()
+    equal(GuildWelcomeForeverDB.template, originalTemplate)
+    equal(panel.prepare.enabled, false)
+end
+local valid = string.rep("界", 85)
+panel.editor:SetText(valid)
+panel.editor:OnEnterPressed()
+equal(GuildWelcomeForeverDB.template, valid)
+equal(panel.prepare.enabled, true)
+
+panel.editor:SetText("Welcome {name}!")
+activeChat = nil
+local userEdit = ChatFrameUtil.OpenChat(nil, DEFAULT_CHAT_FRAME)
+userEdit:SetText("My own draft")
+activeChat = nil
+function panel.editor:ClearFocus()
+    self.ClearFocus = nil
+    activeChat = userEdit
+end
+panel.prepare:OnClick()
+equal(activeChat, userEdit)
+equal(userEdit:GetText(), "My own draft")
+equal(panel.prepare.enabled, true)
+
+viewportWidth = 300
+event("DISPLAY_SIZE_CHANGED")
+equal(panel.scale, (300 - 24) / 460)
+viewportHeight = 120
+event("UI_SCALE_CHANGED")
+equal(panel.scale, (120 - 24) / 225)
+panel:Hide()
+viewportWidth, viewportHeight = 1024, 768
+event("DISPLAY_SIZE_CHANGED")
+SlashCmdList.GUILDWELCOMEFOREVER()
+equal(panel.scale, 1)
+
+guild, guildClubID, memberName = "Newcomer event ordering", 930, "Member In Transition"
+event("PLAYER_GUILD_UPDATE")
+local initialClubRead = C_Club.GetGuildClubId
+C_Club.GetGuildClubId = function()
+    C_Club.GetGuildClubId = initialClubRead
+    event("CLUB_MEMBER_REMOVED", guildClubID, 404)
+    return initialClubRead()
+end
+event("CLUB_MEMBER_ADDED", guildClubID, 404)
+equal(panel.status.text, "Очередь пока пуста")
+
+C_Club.GetGuildClubId = function()
+    C_Club.GetGuildClubId = initialClubRead
+    event("CLUB_MEMBER_ADDED", guildClubID, 404)
+    return initialClubRead()
+end
+event("CLUB_MEMBER_REMOVED", guildClubID, 404)
+equal(panel.status.text, "В очереди: 1. Следующий: Member In Transition")
+panel.skip:OnClick()
+
+memberName = nil
+local previousTimers = #timers
+event("CLUB_MEMBER_ADDED", guildClubID, 405)
+equal(#timers, previousTimers + 1)
+timers[previousTimers + 1]()
+equal(#timers, previousTimers + 2)
+memberName = "Delayed Member"
+timers[previousTimers + 2]()
+equal(panel.status.text, "В очереди: 1. Следующий: Delayed Member")
+equal(#timers, previousTimers + 2)
+
+guildClubID = nil
+event("CLUB_MEMBER_REMOVED", 931, 405)
+equal(panel.status.text, "В очереди: 1. Следующий: Delayed Member")
+event("CLUB_MEMBER_REMOVED", 930, 405)
+guildClubID = 930
+event("INITIAL_CLUBS_LOADED")
+equal(panel.status.text, "Очередь пока пуста")
+
+memberName = nil
+previousTimers = #timers
+event("CLUB_MEMBER_ADDED", 930, 406)
+for retry = 1, 3 do
+    equal(#timers, previousTimers + retry)
+    timers[#timers]()
+end
+equal(#timers, previousTimers + 3)
+equal(panel.status.text, "Очередь пока пуста")
+
+io.write("GuildWelcomeForever: all integration assertions passed\n")

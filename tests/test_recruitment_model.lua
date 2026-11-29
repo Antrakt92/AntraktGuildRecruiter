@@ -1,0 +1,600 @@
+local secretValue = {}
+issecretvalue = function(value) return value == secretValue end
+GetNormalizedRealmName = function() return "СерверForever" end
+GetRealmName = function() return "Сервер Forever" end
+local regionalNames = true
+RegionalUniqueNamesEnabled = function() return regionalNames end
+
+local function equal(actual, expected, message)
+    assert(actual == expected, ("%s: expected %s, got %s"):format(message, tostring(expected), tostring(actual)))
+end
+
+local function copySavedHistory(history)
+    local result = {}
+    for key, entry in pairs(history) do
+        local copy = {}
+        for field, value in pairs(entry) do copy[field] = value end
+        result[key] = copy
+    end
+    return result
+end
+
+local namespace = {}
+assert(loadfile(arg[1]:gsub("RecruitmentModel%.lua$", "Localization.lua")))("GuildWelcomeForever", namespace)
+assert(loadfile(arg[1]))("GuildWelcomeForever", namespace)
+local Model = namespace.RecruitmentModel
+local settings = {}
+local model = Model.New(settings)
+local day = 24 * 60 * 60
+local now = 100 * day
+
+do
+    local names = Model.New({})
+    assert(names:RecordWhisper("Œil de mŒuf", now))
+    equal(names:CanContact("œIL DE MœUF", now + 1), nil, "French ligature aliases share a contact hold")
+    assert(names:RecordWhisper("Groẞes Herz", now))
+    equal(names:CanContact("großes HERZ", now + 1), nil, "capital sharp s shares a contact hold")
+end
+
+local historySettings = { history = {
+    ["старый участник"] = { name = "Старый Участник", contactedAt = now - 31 * day },
+    ["ждёт эхо"] = { name = "Ждёт Эхо", contactedAt = now - day, awaitingEcho = true },
+    ["отклик извне"] = { name = "Отклик Извне", contactedAt = now - day, source = "announcement" },
+} }
+local tracking = Model.New(historySettings)
+local statistics = tracking:GetStatistics(now)
+equal(statistics.recoveredWhispers, 1, "legacy history counts only evidenced whispers")
+equal(statistics.whispers, 0, "new counter excludes legacy baseline")
+local attempt = assert(tracking:BeginWhisper("Свежий Контакт", now))
+equal(statistics.whispers, 0, "preparation is not a confirmed send")
+assert(tracking:ResolveWhisper(attempt, true))
+equal(tracking:ResolveWhisper(attempt, true), nil, "confirmation only counts once")
+local rejected = assert(tracking:BeginWhisper("Отказ Клиента", now))
+assert(tracking:ResolveWhisper(rejected, false))
+tracking:RecordScan({ { name = "Иван Лесной" }, { name = "иван лесной" }, { name = secretValue } }, now)
+tracking:RecordScan({ { name = "Иван-Лесной" }, { name = "Анна Тихая" } }, now)
+tracking:RecordGuildInvite(now)
+tracking = Model.New(historySettings)
+statistics = tracking:GetStatistics(now + 1)
+equal(statistics.whispers, 1, "whisper counter after reload")
+equal(statistics.recoveredWhispers, 1, "legacy baseline migrates once")
+equal(statistics.searches, 2, "successfully read search results")
+equal(statistics.scanned, 4, "repeated who rows still count as observations")
+equal(statistics.uniqueScanned, 2, "same Forever name is counted once")
+equal(statistics.guildInvites, 1, "confirmed guild invites survive reload")
+do
+    local saved = { statistics = { startedAt = now, guildInvites = 1 } }
+    local invites = Model.New(saved)
+    local stats = invites:GetStatistics(now)
+    local old = Model.NameKey("Старый Получатель")
+    local known = { [old] = 2 }
+    equal(invites:GetGuildInviteTotal(stats, 2, known), 2, "journal recovers the known total")
+    assert(invites:RecordGuildInvite(now, "СТАРЫЙ ПОЛУЧАТЕЛЬ"))
+    equal(invites:GetGuildInviteTotal(stats, 2, known), 2, "overlapping invite is not added twice")
+    assert(invites:RecordGuildInvite(now, "Свежий Получатель"))
+    equal(invites:GetGuildInviteTotal(stats, 2, known), 3, "a distinct live invite advances the restored counter")
+    equal(invites:GetGuildInviteTotal(stats, 2, { [old] = 4 }), 5, "a new journal snapshot invalidates the total cache")
+    invites = Model.New(saved)
+    equal(invites:GetGuildInviteTotal(invites:GetStatistics(now), 4, known), 4, "legacy floor survives incomplete target history")
+end
+local totalHistory, held, uncertain, confirmed = tracking:GetJournalCounts(now + 1)
+equal(totalHistory, 4, "no entry for rejected attempt")
+equal(held, 3, "expired private contact excluded from hold")
+equal(uncertain, 1, "unconfirmed contact still holds")
+equal(confirmed, 2, "confirmed private contacts in journal")
+assert(tracking:SetContactInterval("never"))
+local _, neverHeld = tracking:GetJournalCounts(now + 1)
+equal(neverHeld, 4, "hold reflects the selected interval")
+
+equal(model:GetContactInterval(), "month", "new default is 30 days")
+assert(model:SetContactInterval("week"))
+
+local publicSettings = { nextAnnouncementAt = now + 1800 }
+local public = Model.New(publicSettings)
+assert(public:IsAnnouncementEnabled())
+equal(publicSettings.inviteOnReply, true, "automatic invite is enabled by default")
+publicSettings.inviteOnReply = false
+equal(Model.New(publicSettings).settings.inviteOnReply, false, "user opt-out survives reload")
+equal(public:RenderAnnouncement("Моя Гильдия", "Набор в {guild}!"), "Набор в Моя Гильдия!", "public substitution")
+equal(public:RenderAnnouncement("Моя Гильдия", "{first}"), nil, "private names excluded")
+equal(public:SetAnnouncementTemplate("Набор для {name}"), nil, "invalid placeholder cannot be persisted")
+local malformedPublic = Model.New({ announcementTemplate = "Набор для {name}" })
+equal(malformedPublic:GetAnnouncementTemplate(), Model.DefaultAnnouncement, "saved invalid announcement recovers with defaults")
+equal(public:RenderAnnouncement("  ", "{guild}"), "Название гильдии", "blank guild has a visible placeholder")
+equal(public:RenderAnnouncement("Моя Гильдия", "/join Общий"), nil, "public command refused")
+equal(public:RenderAnnouncement("Моя Гильдия", string.rep("ф", 123) .. "{guild}"), nil, "public byte limit after substitution")
+assert(Model.AnnouncementRequestsPlus(Model.DefaultAnnouncement))
+assert(Model.AnnouncementRequestsPlus('Набор в {guild}! ДЛЯ ПРИГЛАШЕНИЯ НАПИШИ "+" В ЛИЧКУ.'))
+assert(not Model.AnnouncementRequestsPlus("Не пиши «+»."))
+assert(not Model.AnnouncementRequestsPlus("Напиши «+» в личку, чтобы узнать условия. Для приглашения напиши ginv."))
+assert(not Model.AnnouncementRequestsPlus("Не используй фразу для приглашения напиши «+» в личку."))
+equal(public:AnnouncementRemaining(now), 0, "first post is immediately ready despite a legacy first-post delay")
+assert(public:ReserveAnnouncement(now))
+public:ConfirmAnnouncement(now - 1)
+equal(publicSettings.lastConfirmedAnnouncementAt, nil, "confirmation cannot predate the attempt")
+public:ConfirmAnnouncement(now + 1)
+equal(publicSettings.lastConfirmedAnnouncementAt, now + 1, "confirmation stored independently")
+public:RecordSessionStart(now)
+public:RecordSessionStop(now + 120)
+equal(public:AnnouncementRemaining(now), 1800, "successful reservation starts the thirty-minute interval")
+assert(not public:ReserveAnnouncement(now + 1799))
+public = Model.New(publicSettings)
+equal(publicSettings.lastStartedAt, now, "start persists")
+equal(publicSettings.lastStoppedAt, now + 120, "stop persists")
+equal(publicSettings.lastConfirmedAnnouncementAt, now + 1, "last confirmed publication persists")
+assert(not public:ReserveAnnouncement(now + 1799))
+assert(public:ReserveAnnouncement(now + 1800))
+assert(not public:ReserveAnnouncement(now + 1800))
+equal(public:AnnouncementRemaining(now + 1810), 1790, "same interval survives restart")
+do
+    local config = {}
+    local monotonic = Model.New(config)
+    assert(monotonic:ReserveAnnouncement(now, 100))
+    equal(monotonic:AnnouncementRemaining(now - 600, 160), 1740, "clock rollback keeps live announcement pacing")
+    assert(not monotonic:ReserveAnnouncement(now + 3600, 1899), "clock jump cannot shorten the interval")
+    monotonic = Model.New(config)
+    equal(monotonic:AnnouncementRemaining(now + 3600, 1899), 1, "returning to the same guild retains the live deadline")
+    assert(monotonic:ReserveAnnouncement(now, 1900), "elapsed time makes the next announcement ready")
+    local reloaded = Model.New({ lastAnnouncementAt = config.lastAnnouncementAt })
+    equal(reloaded:AnnouncementRemaining(now + 1, 5), 1799, "reload uses the persisted server timestamp")
+end
+publicSettings.announcementEnabled = false
+assert(not public:ReserveAnnouncement(now + 3600))
+equal(public:AnnouncementRemaining(now + 3600), nil, "opt-out")
+publicSettings.announcementEnabled = true
+assert(public:ReserveAnnouncement(now + 3600))
+assert(not public:ReserveAnnouncement(now + 3599))
+
+local replySettings = {}
+local repliesFromGeneral = Model.New(replySettings)
+equal(repliesFromGeneral:RecordReply("Тестовый Отклик", "+", now, true), nil, "no confirmed announcement")
+assert(repliesFromGeneral:ReserveAnnouncement(now))
+repliesFromGeneral:ConfirmAnnouncement(now + 1, false)
+equal(repliesFromGeneral:RecordReply("Тестовый Отклик", "+", now + 2, true), nil, "public plus must be prompted")
+assert(repliesFromGeneral:RecordReply("Другой Отклик", "Кидай инвайт!", now + 2, true))
+equal(repliesFromGeneral:RecordReply("Го Отклик", "го", now + 3, true), nil, "public go must be prompted")
+local legacyPrompt = Model.New({
+    lastConfirmedAnnouncementAt = now, lastAnnouncementRequestedPlus = true,
+    history = {
+        ["старый плюс"] = { name = "Старый Плюс", contactedAt = now, time = now, status = "pending", source = "announcement", message = "+" },
+        ["старый запрос"] = { name = "Старый Запрос", contactedAt = now, time = now, status = "pending", source = "announcement", message = "ginv" },
+    },
+})
+equal(legacyPrompt:GetReplyCount(now + 3), 1, "legacy pending plus lacks per-reply consent while explicit replies survive")
+equal(legacyPrompt:NextInviteName(now + 3, 1800), "Старый Запрос", "only explicitly authorized legacy public recruit is invited")
+equal(legacyPrompt:RecordReply("Отклик На Условия", "+", now + 3, true), nil, "legacy substring flag is not proof of invitation context")
+assert(legacyPrompt:RecordReply("Явный Отклик", "ginv", now + 3, true))
+assert(repliesFromGeneral:ReserveAnnouncement(now + 1800))
+repliesFromGeneral:ConfirmAnnouncement(now + 1801, true)
+equal(repliesFromGeneral:RecordReply("Тестовый Отклик", "+", now + 1802, false), nil, "public brief reply needs a running session")
+equal(repliesFromGeneral:RecordReply("Тестовый Отклик", "погнали завтра", now + 1802, true), nil, "qualified reply")
+equal(repliesFromGeneral:RecordReply("Тестовый Отклик", "не погнали", now + 1802, true), nil, "negative reply")
+assert(repliesFromGeneral:RecordReply("Тестовый Отклик", "ПОГНАЛИ!", now + 1802, true))
+assert(repliesFromGeneral:RecordReply("Плюс Один", "+", now + 1803, true))
+assert(repliesFromGeneral:RecordReply("Го Отклик", "ГО!", now + 1804, true))
+equal(repliesFromGeneral:RecordReply("Поздний Отклик", "кидай", now + 2101, true), nil, "five-minute reply window")
+assert(repliesFromGeneral:RecordWhisper("Прямой Собеседник", now + 2101))
+assert(repliesFromGeneral:RecordReply("Прямой Собеседник", "Кидай", now + 2102))
+repliesFromGeneral = Model.New(replySettings)
+equal(#repliesFromGeneral:GetReplies(now + 2103), 5, "public and private consent survive reload")
+equal(repliesFromGeneral:GetReplyCount(now + 2103), 5, "counter includes both reply sources")
+
+local changedClockSettings = { lastAnnouncementAt = now }
+local changedClock = Model.New(changedClockSettings)
+changedClock:ConfirmAnnouncement(now, true, 0)
+changedClock = Model.New(changedClockSettings)
+assert(changedClock:RecordReply("До Порога", "+", now - 600, true, 299))
+equal(changedClock:RecordReply("После Порога", "+", now + 50, true, 300), nil, "elapsed receipt age wins over server time")
+equal(changedClock:RecordReply("Поиск Остановлен", "+", now - 600, false, 20), nil, "elapsed age does not bypass the session guard")
+
+local queue = Model.New({})
+do
+    local profile = { contactInterval = "day" }
+    local model = Model.New(profile)
+    assert(model:RecordWhisper("Отклик после возврата", now, 100))
+    assert(model:BeginWhisper("Неквитированная личка", now, 101))
+    model = Model.New(profile)
+    assert(model:RecordReply("Отклик после возврата", "+", now + day, false, 130),
+        "a fresh personal reply keeps its receipt clock across guild profile switches")
+    equal(model:CanContact("Неквитированная личка", now + day, 130), nil,
+        "a wall-clock correction cannot bypass the live repeat hold for an unconfirmed send")
+    assert(model:CanContact("Неквитированная личка", now + 1, 101 + day),
+        "the live repeat hold expires on elapsed time even when the server clock rolls back")
+    local _, held = model:GetJournalCounts(now + day, 130)
+    equal(held, 2, "the journal uses the same repeat deadline as candidate selection")
+end
+do
+    local profile = {}
+    local model = Model.New(profile)
+    assert(model:RecordWhisper("Короткий свежий ответ", now, 100))
+    assert(model:RecordReply("Короткий свежий ответ", "+", now + 8 * day, false, 110))
+    model = Model.New(profile)
+    equal(model:NextInviteName(now + 8 * day, 1800, 112), "Короткий свежий ответ",
+        "a valid private reply must survive the guild profile being reconstructed")
+    equal(model:GetReplyCount(now + 31 * day, 113), 1, "a wall-clock jump cannot prune a live reply")
+    assert(Model.New({ history = copySavedHistory(profile.history) }):GetReplyCount(now + 8 * day) == 1,
+        "the serialized record still has a valid contact and reply time")
+    equal(model:GetReplyCount(now + 31 * day, 110 + 30 * day), 0, "live reply expires at the real retention deadline")
+end
+for _, candidate in ipairs({ "Old Reply", "Zulu Reply", "Alpha Reply" }) do
+    assert(queue:RecordWhisper(candidate, now))
+    assert(queue:RecordReply(candidate, "ginv", candidate == "Old Reply" and now or now + 1))
+end
+equal(queue:NextInviteName(now + 1799, 1800), "Old Reply", "automatic invite takes the oldest eligible reply")
+equal(queue:NextInviteName(now + 1800, 1800), "Alpha Reply", "expired reply is skipped and ties are deterministic")
+queue:RecordInviteAttempt("Alpha Reply", true)
+equal(queue:NextInviteName(now + 1800, 1800), "Zulu Reply", "attempted reply is skipped")
+equal(queue:GetReplyCount(now + 1800), 3, "counter still includes expired and attempted invites awaiting closure")
+equal(queue:NextInviteName(now + 1801, 1800), nil, "no eligible replies")
+assert(queue:Dismiss("Old Reply", now + 1801))
+equal(queue:GetReplyCount(now + 1801), 2, "dismissal updates the count")
+
+local imported = Model.New({})
+imported:SetCandidates({
+    { name = "Level Conflict", level = 20, guild = "" },
+    { name = "Level Conflict", level = 34, guild = "" },
+    { name = "Unknown Update", level = 20, guild = "" },
+    { name = "Unknown Update" },
+    { name = "Stable Candidate", level = 22, guild = "" },
+}, 18, 30)
+local scoped = imported:GetCandidates(now)
+equal(#scoped, 1, "level filtering preserves evidence of conflicts")
+equal(scoped[1].name, "Stable Candidate", "unrelated identity remains eligible")
+
+local goReply = Model.New({})
+local pendingGo = assert(goReply:BeginWhisper("Go Reply", now))
+equal(goReply:RecordReply("Go Reply", "го", now + 1), nil, "unconfirmed private outreach cannot authorize go")
+assert(goReply:ResolveWhisper(pendingGo, true))
+equal(goReply:RecordReply("Go Reply", "не го", now + 2), nil, "go negation is not consent")
+equal(goReply:RecordReply("Go Reply", "го завтра", now + 3), nil, "qualified go is not consent")
+assert(goReply:RecordReply("Go Reply", " ГО!!! ", now + 4))
+local _, noGo = goReply:RecordReply("Go Reply", "НЕ ГО!", now + 5)
+equal(noGo, "withdrawn", "a direct reversal withdraws a pending go")
+equal(goReply:NextInviteName(now + 5, 1800), nil, "withdrawn go cannot trigger an invite")
+assert(goReply:RecordWhisper("Old Go Reply", now + 4))
+equal(goReply:RecordReply("Old Go Reply", "го", now + 1804), nil, "go uses the 30-minute private context limit")
+
+local reversible = Model.New({})
+for index, message in ipairs({ "не   приглашай", "нет,  спасибо", "don’t invite me" }) do
+    local name = "Отзыв Согласия " .. index
+    assert(reversible:RecordWhisper(name, now))
+    equal(reversible:RecordReply(name, message, now + 1), nil, "a standalone withdrawal cannot grant consent")
+    assert(reversible:RecordReply(name, "go", now + 2))
+    local _, reason = reversible:RecordReply(name, message, now + 3)
+    equal(reason, "withdrawn", message .. " cancels the pending invite")
+end
+equal(reversible:NextInviteName(now + 4, 1800), nil, "no normalized withdrawal leaves an armed invite")
+assert(reversible:RecordWhisper("Неоднозначный Ответ", now))
+for _, message in ipairs({ "го, но не   приглашай", "go, don’t invite me yet", "invite  me" }) do
+    equal(reversible:RecordReply("Неоднозначный Ответ", message, now + 1), nil, "withdrawal normalization cannot broaden consent")
+end
+
+local receiptSettings = { contactInterval = "day" }
+local receipts = Model.New(receiptSettings)
+local live = assert(receipts:BeginWhisper("Живой Контакт", now))
+equal(receipts:RecordReply("Живой Контакт", "го", now - 600, false, 101), nil,
+    "an outstanding whisper is still unconfirmed after a server rollback")
+assert(receipts:ResolveWhisper(live, true, 102))
+local rolledBack = assert(receipts:RecordReply("Живой Контакт", "ГО!", now - 600, false, 103))
+equal(rolledBack.time, now, "save a chronologically valid reply while server time is behind")
+equal(receipts:NextInviteName(now - 600, 1800, 104), "Живой Контакт", "auto-invite can use a live reply receipt")
+equal(receipts:NextInviteName(now - 600, 1800, 1903), nil, "the live invite deadline is exact")
+local _, withdrawal = receipts:RecordReply("Живой Контакт", "не приглашай", now - 600, false, 105)
+equal(withdrawal, "withdrawn", "a live pending reply can be withdrawn during rollback")
+equal(receipts:NextInviteName(now, 1800, 106), nil, "withdrawal clears the runtime reply index")
+
+assert(receipts:RecordWhisper("Просроченный Контакт", now, 200))
+equal(receipts:RecordReply("Просроченный Контакт", "+", now + 1, false, 2000), nil,
+    "young-looking server timestamp cannot extend a witnessed private reply window")
+assert(receipts:RecordWhisper("Заменяемый Контакт", now, 200))
+assert(receipts:RecordWhisper("Заменяемый Контакт", now + day))
+equal(receipts:RecordReply("Заменяемый Контакт", "ginv", now + day - 600, false, 205), nil,
+    "overwritten history entries do not inherit earlier receipt evidence")
+
+assert(receipts:RecordWhisper("Чужая История", now + day, 206))
+local reloadedReceipts = Model.New({ history = copySavedHistory(receiptSettings.history) })
+equal(reloadedReceipts:RecordReply("Чужая История", "ginv", now + day - 600, false, 207), nil,
+    "after reload a saved future contact cannot authorize private consent")
+
+local zeroClockSettings = { contactInterval = "never" }
+local liveClock = Model.New(zeroClockSettings)
+local savedAt = 1700000000
+assert(liveClock:RecordWhisper("Не Повторять", savedAt, 30))
+assert(liveClock:BeginWhisper("Неизвестная Отправка", savedAt))
+zeroClockSettings = { contactInterval = "never", history = copySavedHistory(zeroClockSettings.history) }
+local zeroClock = Model.New(zeroClockSettings)
+equal(zeroClock:CanContact("Не Повторять", 0), nil, "a failed server clock cannot erase the no-repeat journal")
+equal(zeroClockSettings.history[Model.NameKey("Не Повторять")].contactedAt, savedAt, "preserve the saved date")
+assert(zeroClockSettings.history[Model.NameKey("Неизвестная Отправка")].awaitingEcho)
+equal(zeroClock:RecordReply("Не Повторять", "ginv", 0, false, 31), nil,
+    "a saved future date still cannot authorize affirmative consent")
+equal(zeroClock:CanContact("Не Повторять", savedAt + 60 * day), nil, "the hold survives recovered server time")
+
+local combinations = Model.New({})
+for index, message in ipairs({ "go", "да GO!", "Погнали, go", "go, го!", "ДА, кидай", "go go", "да + go" }) do
+    local name = "Combination " .. index
+    assert(combinations:RecordWhisper(name, now))
+    assert(combinations:RecordReply(name, message, now + 1), message)
+end
+assert(combinations:RecordWhisper("Без Согласия", now))
+for _, message in ipairs({ "не go", "да go завтра", "погнали, go, но потом", "go?", "да, да", "go go go go go" }) do
+    equal(combinations:RecordReply("Без Согласия", message, now + 1), nil, message)
+end
+equal(combinations:RecordReply("Без Согласия", "да go", now + 1800), nil, "short combination expires")
+local publicCombo = Model.New({})
+assert(publicCombo:ReserveAnnouncement(now))
+publicCombo:ConfirmAnnouncement(now, true)
+assert(publicCombo:RecordReply("Короткий Ответ", "да, Go", now + 1, true))
+publicCombo = Model.New(publicCombo.settings)
+equal(publicCombo:NextInviteName(now + 2, 1800), "Короткий Ответ", "public combination survives reload")
+
+local directSettings = {}
+local direct = Model.New(directSettings)
+for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
+    assert(direct:RecordWhisper(name, now))
+end
+assert(direct:RecordReply("Short Reply", "погнали!", now + 1799))
+equal(direct:RecordReply("Late Plus", "+", now + 1800), nil, "bare plus expires at 30 minutes")
+equal(direct:RecordReply("Late Plus", "да", now + 1800), nil, "ambiguous yes expires at 30 minutes")
+assert(direct:RecordReply("Explicit Reply", "ginv", now + 6 * day))
+local response, reason = direct:RecordReply("Short Reply", "Не приглашай!", now + 6 * day)
+equal(response, nil, "withdrawal cannot produce an invite")
+equal(reason, "withdrawn", "withdrawal reports that the queued reply changed")
+equal(#direct:GetReplies(now + 6 * day), 1, "withdrawal removes unattempted pending reply")
+direct = Model.New(directSettings)
+equal(#direct:GetReplies(now + 6 * day), 1, "withdrawal persists across reload")
+equal(direct:CanContact("Short Reply", now + 6 * day), nil, "withdrawal preserves contact interval")
+assert(direct:RecordReply("Attempted Invite", "ginv", now + 6 * day))
+direct:RecordInviteAttempt("Attempted Invite")
+local _, afterInvite = direct:RecordReply("Attempted Invite", "нет", now + 6 * day + 1)
+equal(afterInvite, nil, "withdrawal does not rewrite an already attempted native invite")
+
+local attemptSettings = {}
+local invites = Model.New(attemptSettings)
+invites:RecordInviteAttempt("Uninitialized Queue", true)
+for _, name in ipairs({ "Normal Attempt", "Uncertain Attempt" }) do
+    assert(invites:RecordWhisper(name, now))
+    assert(invites:RecordReply(name, "ginv", now + 1))
+end
+invites:RecordInviteAttempt("Normal Attempt")
+invites:RecordInviteAttempt("Uncertain Attempt", true)
+invites = Model.New(attemptSettings)
+local attemptedReplies = invites:GetReplies(now + 2)
+equal(attemptedReplies[1].inviteAttempted, true, "normal dispatch cannot be retried after reload")
+equal(attemptedReplies[1].inviteAttemptUncertain, false, "normal dispatch is not an uncertain attempt")
+equal(attemptedReplies[2].inviteAttempted, true, "uncertain native callback cannot be retried after reload")
+equal(attemptedReplies[2].inviteAttemptUncertain, true, "uncertain outcome remains visible after reload")
+assert(invites:Dismiss("Uncertain Attempt", now + 2))
+equal(attemptSettings.history["uncertain attempt"].inviteAttemptUncertain, nil, "closing clears the attempt marker")
+
+equal(Model.NameKey(" ЛЮТИК  ОБЛАКО-СерверForever "), "лютик облако", "local realm, spaces and Cyrillic")
+equal(Model.NameKey("Алекс-Ветер"), Model.NameKey("Алекс Ветер"), "Forever surname spelling")
+equal(Model.NameKey("Алекс Ветер-OtherRealm"), "алекс ветер-otherrealm", "distinct cross-realm surname")
+regionalNames = false
+equal(Model.NameKey("Alex-OtherRealm"), "alex-otherrealm", "classic realm names remain distinct")
+regionalNames = true
+equal(Model.NameKey(secretValue), nil, "restricted value")
+equal(Model.NameKey("Alex\n/ginvite"), nil, "command characters refused")
+equal(Model.NameKey("Alden-" .. GetNormalizedRealmName()), "alden серверforever", "Forever surname may match current realm")
+equal(Model.NameKey("Áldén Nuñez"), Model.NameKey("áldén nuñez"), "Latin-1 case aliases")
+equal(Model.NameKey("Alex" .. string.char(194)), nil, "truncated UTF-8 name refused")
+
+local preview = assert(model:Render("Арсений Ветер-СерверForever", "Demo Guild"))
+assert(preview:find("Арсений", 1, true) and preview:find("Demo Guild", 1, true) and preview:find("ginv", 1, true))
+equal(model:Render("Алекс-Ветер", "The 100% Guild", "{first}: {name} из {guild}"),
+    "Алекс: Алекс Ветер из The 100% Guild", "exact token substitution")
+equal(model:Render("Ф", "Guild", string.rep("ф", 126) .. "abc"), string.rep("ф", 126) .. "abc", "255-byte UTF-8")
+equal(model:Render("Арсений", "Guild", string.rep("ф", 124) .. "{name}"), nil, "length after substitution")
+equal(model:SetTemplate(" \n\t "), nil, "blank template refused")
+equal(model:SetTemplate(" /ginvite Alex"), nil, "slash command template refused")
+equal(model:SetTemplate("Привет |Hplayer:Alex|h[Alex]|h"), nil, "markup template refused")
+equal(model:Render("Alex", "/say hi", "{guild}"), nil, "substituted slash command refused")
+equal(model:Render("Alex", "Guild |cffff0000", "{guild}"), nil, "substituted markup refused")
+equal(model:SetTemplate("Hello" .. string.char(240, 159)), nil, "truncated UTF-8 template refused")
+equal(model:Render("Alex", "Guild " .. string.char(237, 160, 128), "{guild}"), nil, "UTF-8 surrogate refused")
+equal(model:Render("Alex", "Guild", "Hello " .. string.char(240, 159, 152, 128)),
+    "Hello " .. string.char(240, 159, 152, 128), "valid UTF-8 supplementary code point allowed")
+equal(model:SetTemplate("Первая строка\nОтветь ginv"), true, "single-line template conversion")
+equal(model:GetTemplate(), "Первая строка Ответь ginv", "saved template")
+
+model:SetCandidates({
+    { name = "Лютик Облако", level = 34, class = "Паладин", guild = "" },
+    { name = "лютик облако-СерверForever", level = 34, class = "Паладин", guild = "" },
+    { name = "Трава", level = 2, guild = "Other" },
+    { name = "Alex Wind", level = 60, guild = "" },
+    { name = "Hidden Guild", level = 22, guild = secretValue },
+    { name = "Uncertain Guild", level = 22 },
+    { name = "Blank Guild", level = 22, guild = " " },
+    { name = "Invalid Level", level = math.huge, guild = "" },
+    { name = "Partial Level", level = 15.5, guild = "" },
+    secretValue,
+})
+local candidates = model:GetCandidates(now)
+equal(#candidates, 2, "only distinct positively guildless candidates")
+model:SetCandidates(secretValue)
+equal(#model:GetCandidates(now), 2, "restricted result cannot replace previous scan")
+equal(candidates[1].available, true, "fresh candidate availability")
+equal(candidates[1].name, "Лютик Облако", "preserved full candidate name")
+
+local conflictModel = Model.New({})
+local conflicting = {}
+for index = 1, Model.CandidateLimit + 1 do
+    conflicting[index] = { name = "Candidate " .. index, level = 50, guild = "" }
+end
+conflicting[#conflicting + 1] = { name = "candidate 1", level = 51, guild = "A Guild" }
+conflictModel:SetCandidates(conflicting)
+local eligible = conflictModel:GetCandidates(now)
+equal(#eligible, Model.CandidateLimit, "membership suppresses aliases before applying the cap")
+equal(eligible[1].name, "Candidate 2", "later guild row overrides selected guildless alias")
+equal(eligible[#eligible].name, "Candidate 201", "eligible tail fills the cap")
+conflictModel:SetCandidates({
+    { name = "Alden-Veter", level = 60, guild = secretValue },
+    { name = "Alden Veter", level = 60, guild = "" },
+    { name = "Blank Guild", level = 60, guild = "" },
+    { name = "blank guild", level = 60 },
+    { name = "Invalid Level", level = 61, guild = "" },
+    { name = "Conflicting-Level", level = 20, guild = "" },
+    { name = "Conflicting Level", level = 60, guild = "" },
+})
+equal(#conflictModel:GetCandidates(now), 0, "unreadable aliases and invalid or conflicting levels fail closed")
+equal(model:RecordReply("Лютик Облако", "ginv", now), nil, "never accepts unsolicited replies")
+equal(model:RecordWhisper("Лютик Облако", now), true, "confirmed outreach")
+equal(model:RecordWhisper("Лютик-Облако", now + 1), nil, "same player duplicate refused")
+equal(model:RecordReply("Лютик Облако", "no ginv", now + 2), nil, "unambiguous reply")
+equal(model:RecordReply("Лютик Облако", secretValue, now + 2), nil, "restricted reply")
+local response = assert(model:RecordReply("ЛЮТИК ОБЛАКО-СерверForever", "  GINV ", now + 3))
+equal(response.name, "Лютик Облако", "reply uses original player name")
+equal(response.message, "GINV", "reply trimmed")
+equal(model:RecordReply("Лютик Облако", "ginv", now + 4), nil, "reply deduplicated")
+equal(model:GetCandidates(now + 4)[1].available, false, "pending reply blocks outreach")
+
+model = Model.New(settings)
+equal(model:GetTemplate(), "Первая строка Ответь ginv", "template restored from saved data")
+equal(#model:GetReplies(now + 5), 1, "pending response preserved across reload")
+equal(model:CanContact("Лютик-Облако", now + 8 * day), nil, "pending reply survives contact cooldown")
+equal(model:MarkInvited("Лютик Облако", now + 8 * day), true, "mark invited")
+equal(#model:GetReplies(now + 8 * day), 0, "closed reply removed")
+equal(model:CanContact("Лютик Облако", now + 8 * day), true, "older closed reply no longer blocks")
+equal(model:RecordWhisper("Лютик Облако", now + 8 * day), true, "new outreach after cooldown")
+assert(model:RecordReply("Лютик Облако", "ginv", now + 8 * day + 2))
+equal(model:Dismiss("Лютик Облако", now + 8 * day + 4), true, "dismiss pending reply")
+equal(model:CanContact("Лютик Облако", now + 8 * day + 5), nil, "dismiss preserves cooldown")
+equal(model:RecordReply("Лютик Облако", "ginv", now + 8 * day + 5), nil, "dismissed reply stays closed")
+equal(#model:GetReplies(now + 39 * day), 0, "reply expires")
+equal(settings.history["лютик облако"].contactedAt, now + 8 * day, "old contact retained for no-repeat mode")
+
+for i = 1, 1000 do assert(model:RecordWhisper("Candidate " .. i, now + 40 * day)) end
+local crowdedAt = now + 40 * day
+assert(model:RecordWhisper("Extra Candidate", crowdedAt), "an existing history of 1000 recent contacts still allows new players")
+equal(model:CanContact("Candidate 1", crowdedAt), nil, "the earliest active lockout still applies")
+assert(model:ReserveAnnouncement(crowdedAt))
+model:ConfirmAnnouncement(crowdedAt, true)
+assert(model:RecordReply("Extra Public Reply", "+", crowdedAt + 1, true), "new public replies still enter a large journal")
+model = Model.New(settings)
+equal(model:CanContact("Extra Candidate", crowdedAt + 1), nil, "new contacts retain their lockout after reload")
+equal(model:CanContact("Extra Candidate", now + 70 * day + 1), true, "the saved contact interval still expires")
+
+local intervals = { day = 1, threeDays = 3, week = 7, month = 30 }
+for interval, days in pairs(intervals) do
+    local saved = { contactInterval = interval }
+    local repeatModel = Model.New(saved)
+    assert(repeatModel:RecordWhisper("Дважды Связной", now))
+    equal(repeatModel:CanContact("ДВАЖДЫ-СВЯЗНОЙ", now + days * day - 1), nil, interval .. " blocks before boundary")
+    equal(repeatModel:CanContact("Дважды Связной", now + days * day), true, interval .. " allows at boundary")
+    assert(repeatModel:SetContactInterval("never"))
+    repeatModel = Model.New(saved)
+    equal(repeatModel:CanContact("Дважды Связной", now + 365 * day), nil, "never across reload")
+    equal(repeatModel:CanContact("Новый Игрок", now + 365 * day), true, "old history does not block new contacts")
+    equal(repeatModel:SetContactInterval("anything"), false, "reject unknown setting")
+    equal(repeatModel:GetContactInterval(), "never", "bad setting preserves current selection")
+    assert(repeatModel:SetContactInterval(interval))
+    equal(repeatModel:CanContact("Дважды Связной", now + 365 * day), true, "new setting reuses old history")
+end
+
+local uncertainSettings = { contactInterval = "day" }
+local uncertain = Model.New(uncertainSettings)
+local attempt = assert(uncertain:BeginWhisper("Неизвестный Исход", now))
+equal(uncertain:RecordReply("Неизвестный Исход", "yes", now + 1), nil, "an unconfirmed whisper cannot authorize reply")
+uncertain = Model.New(uncertainSettings)
+equal(uncertain:CanContact("Неизвестный Исход", now + 2), nil, "unknown send remains blocked across reload")
+assert(uncertain:ResolveWhisper(attempt, true))
+assert(uncertain:RecordReply("Неизвестный Исход", "yes", now + 3))
+assert(uncertain:Dismiss("Неизвестный Исход", now + 4))
+local denied = assert(uncertain:BeginWhisper("Неизвестный Исход", now + day))
+assert(uncertain:ResolveWhisper(denied, false))
+equal(uncertain:ResolveWhisper(denied, true), nil, "a stale echo cannot confirm a rejected attempt")
+assert(uncertain:SetContactInterval("never"))
+equal(uncertain:CanContact("Неизвестный Исход", now + day + 1), nil, "known rejection restores prior confirmed contact")
+
+local repairSettings = {
+    template = " \nПривет\n{first} ",
+    history = {
+        valid = { name = "Valid", contactedAt = now, status = "pending", message = "gInv", time = now + 1 },
+        broken = { name = "Broken", contactedAt = now, status = "pending", message = "ginv" },
+        markup = { name = "Markup", contactedAt = now, status = "pending", message = "|Hitem:1|h[x]|h", time = now + 1 },
+        mistimed = { name = "Mistimed", contactedAt = now, status = "pending", message = "ginv", time = now - 1 },
+        drift = { name = "Drift", contactedAt = now + 80 },
+        ["alden"] = { name = "Alden-СерверForever", contactedAt = now, status = "pending",
+            message = "ginv", time = now + 2 },
+    },
+}
+local repaired = Model.New(repairSettings)
+equal(repaired:GetTemplate(), "Привет {first}", "valid legacy template normalized on load")
+equal(#repaired:GetReplies(now + 2), 1, "only proven saved reply displayed")
+equal(repaired:CanContact("Broken", now + 2), nil, "broken reply metadata preserves recent contact")
+equal(repaired:CanContact("Markup", now + 2), nil, "non-consent reply preserves recent contact")
+equal(repaired:CanContact("Mistimed", now + 2), nil, "out-of-order reply preserves recent contact")
+equal(repaired:CanContact("Drift", now + 2), nil, "clock rollback preserves recent contact")
+equal(repaired:RecordReply("Drift", "ginv", now + 2), nil, "reply cannot precede contact timestamp")
+equal(repaired:CanContact("Alden СерверForever", now + 2), nil, "older canonical-key contact survives migration")
+equal(repaired:CanContact("Alden", now + 2), true, "ambiguous old key does not claim a different candidate")
+equal(#repaired:GetReplies(now + 30 * day), 1, "retention measured from last activity")
+equal(#repaired:GetReplies(now + 30 * day + 1), 0, "retention expires while prune cache is warm")
+assert(repaired:RecordWhisper("Новичок Согласный", now + 31 * day))
+equal(repaired:RecordReply("Новичок Согласный", "да, но не сегодня", now + 31 * day + 1), nil,
+    "qualified yes is not consent")
+assert(repaired:RecordReply("Новичок Согласный", "ДА!", now + 31 * day + 2))
+equal(repaired:GetReplies(now + 31 * day + 2)[1].message, "ДА!", "explicit Russian consent")
+repaired:RecordInviteAttempt("Новичок Согласный")
+repaired = Model.New(repairSettings)
+equal(repaired:GetReplies(now + 31 * day + 3)[1].inviteAttempted, true, "attempt retained across reload")
+assert(repaired:MarkInvited("Новичок Согласный", now + 31 * day + 4))
+equal(#repaired:GetReplies(now + 31 * day + 4), 0, "join closes attempted reply")
+
+for _, alias in ipairs({ "Alias Person", "ALIAS PERSON" }) do
+    for _, closedAt in ipairs({ now + 1, now + 2 }) do
+        local duplicate = {
+            ["alias person"] = {
+                name = "Alias Person", contactedAt = now, status = "pending", message = "ginv", time = now + 1,
+            },
+            [alias] = { name = "Alias Person", contactedAt = now, status = "dismissed", time = closedAt },
+        }
+        local merged = Model.New({ history = duplicate })
+        equal(#merged:GetReplies(now + 3), 0, "a newer or simultaneous dismissal wins over an alias reply")
+        equal(duplicate["alias person"].status, "dismissed", "the canonical record retains dismissal")
+        equal(duplicate[alias], nil, "case-only alias is merged")
+    end
+end
+
+for _, baseKey in ipairs({ "attempt alias", "ATTEMPT ALIAS" }) do
+    for _, known in ipairs({ false, true }) do
+        local attemptedAliases = {
+            [baseKey] = {
+                name = "Attempt Alias", contactedAt = now, time = now + 1, status = "pending", message = "ginv",
+                inviteAttempted = known or nil, inviteAttemptUncertain = known or nil,
+            },
+            ["Attempt Alias"] = {
+                name = "Attempt Alias", contactedAt = now, time = now + 1, status = "pending", message = "ginv",
+                inviteAttempted = true, inviteAttemptUncertain = not known or nil,
+            },
+        }
+        local stored = { history = attemptedAliases }
+        for _ = 1, 2 do
+            local loaded = Model.New(stored)
+            equal(loaded:NextInviteName(now + 2, 1800), nil, "matched alias attempts cannot be sent again")
+            local result = loaded:GetReplies(now + 2)[1]
+            equal(result.inviteAttempted, true, "case aliases retain dispatch evidence")
+            equal(result.inviteAttemptUncertain, not known, "at least one certain attempt confirms dispatch")
+        end
+    end
+end
+
+local laterAlias = {
+    ["later alias"] = {
+        name = "Later Alias", contactedAt = now, time = now + 1, status = "pending", message = "ginv",
+        inviteAttempted = true,
+    },
+    ["Later Alias"] = { name = "Later Alias", contactedAt = now + 2, time = now + 3, status = "pending", message = "ginv" },
+}
+equal(Model.New({ history = laterAlias }):NextInviteName(now + 4, 1800), "Later Alias",
+    "an earlier attempt does not suppress a distinct later contact")
+
+local repeated = {
+    ["Repeat Person"] = { name = "Repeat Person", contactedAt = now, status = "dismissed", time = now + 20 },
+    ["REPEAT PERSON"] = { name = "Repeat Person", contactedAt = now + 10 },
+}
+local merged = Model.New({ history = repeated })
+assert(merged:RecordReply("Repeat Person", "ginv", now + 21))
+equal(repeated["repeat person"].contactedAt, now + 10, "an earlier contact cannot override a later confirmed one")
+equal(#merged:GetReplies(now + 21), 1, "an old closure does not suppress consent after the next contact")
+print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")

@@ -1,0 +1,763 @@
+local _, addon = ...
+local L = addon.Localization.Text
+local Model = {}
+Model.__index = Model
+addon.RecruitmentModel = Model
+
+Model.DefaultTemplate = "Привет, {first}! Набираем в {guild}. Мечи большие, намерения сомнительные. Качаемся вместе. Хочешь к нам? Ответь ginv."
+local legacyAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши мне в личку!"
+Model.DefaultAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши «+» в личку!"
+local MESSAGE_LIMIT = 255
+local ANNOUNCEMENT_INTERVAL = 30 * 60
+-- Keep live announcement deadlines across guild switches without saving client uptime.
+local announcementAttempts = setmetatable({}, { __mode = "k" })
+local announcementConfirmations = setmetatable({}, { __mode = "k" })
+-- Entries keep their identities while their guild profile is held in SavedVariables.
+local contactClocks = setmetatable({}, { __mode = "k" })
+local whisperReceiptClocks = setmetatable({}, { __mode = "k" })
+local replyReceiptClocks = setmetatable({}, { __mode = "k" })
+local ANNOUNCEMENT_REPLY_WINDOW = 5 * 60
+local SHORT_WHISPER_REPLY_WINDOW = 30 * 60
+local DAY = 24 * 60 * 60
+local REPLY_WINDOW = 7 * DAY
+local HISTORY_LIFETIME = 30 * DAY
+local contactIntervals = { day = DAY, threeDays = 3 * DAY, week = 7 * DAY, month = 30 * DAY, never = math.huge }
+local CANDIDATE_LIMIT = 200
+Model.CandidateLimit = CANDIDATE_LIMIT
+
+local isSecret = issecretvalue or function() return false end
+
+local function cleanString(value)
+    if not isSecret(value) and type(value) == "string" then return value end
+end
+
+local function finite(value)
+    return not isSecret(value) and type(value) == "number" and value == value and
+        value > -math.huge and value < math.huge
+end
+
+local function timestamp(value)
+    return finite(value) and value >= 0
+end
+
+local function receiptAge(now, at, elapsed, receipt)
+    if timestamp(elapsed) and receipt then return elapsed - receipt end
+    return now - at
+end
+
+local function trim(text)
+    return text:match("^%s*(.-)%s*$")
+end
+
+local function continuation(byte)
+    return byte and byte >= 128 and byte <= 191
+end
+
+local function validUTF8(text)
+    local offset = 1
+    while offset <= #text do
+        local first, second, third, fourth = text:byte(offset, offset + 3)
+        if first < 128 then
+            offset = offset + 1
+        elseif first >= 194 and first <= 223 and continuation(second) then
+            offset = offset + 2
+        elseif first >= 224 and first <= 239 and continuation(second) and continuation(third) and
+            (first ~= 224 or second >= 160) and (first ~= 237 or second <= 159) then
+            offset = offset + 3
+        elseif first >= 240 and first <= 244 and continuation(second) and continuation(third) and continuation(fourth) and
+            (first ~= 240 or second >= 144) and (first ~= 244 or second <= 143) then
+            offset = offset + 4
+        else
+            return false
+        end
+    end
+    return true
+end
+
+local lowercase = {}
+local uppercaseLetters = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯІЇЄҐЎÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŸŒ"
+local lowercaseLetters = "абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґўàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿœ"
+for offset = 1, #uppercaseLetters, 2 do
+    lowercase[uppercaseLetters:sub(offset, offset + 1)] = lowercaseLetters:sub(offset, offset + 1)
+end
+
+local function foldName(value)
+    local folded = value:gsub("[A-Z]", string.lower)
+    folded = folded:gsub("[\194-\223][\128-\191]", lowercase)
+    return (folded:gsub("ẞ", "ß"))
+end
+
+local function realmKey(value)
+    local realm = cleanString(value)
+    return realm and foldName((realm:gsub("[%s'%-]", "")))
+end
+
+local function normalizedName(value)
+    local name = cleanString(value)
+    if not name then return nil end
+    name = trim(name):gsub(" +", " ")
+    if #name == 0 or #name > 128 or name:find("[^A-Za-z0-9 '\128-\255%-]") then return nil end
+    if not name:find("[A-Za-z\128-\255]") then return nil end
+    if name:sub(1, 1) == "-" or name:sub(-1) == "-" then return nil end
+    if name:find("\194[\128-\159]") or not validUTF8(name) then return nil end
+    return name
+end
+
+function Model.DisplayName(value)
+    local name = normalizedName(value)
+    if not name then return nil end
+    local character, realm = name:match("^([^%-]+)%-(.+)$")
+    if realm then
+        local regionalNames = RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled()
+        -- Forever accepts a hyphen between given name and surname, including a surname that matches a realm.
+        if not isSecret(regionalNames) and regionalNames == true and
+            character:match("^%S+$") and realm:match("^[^%s%-]+$") then
+            return character .. " " .. realm
+        end
+        local realmID = realmKey(realm)
+        local normalizedRealm = GetNormalizedRealmName and realmKey(GetNormalizedRealmName())
+        local displayRealm = GetRealmName and realmKey(GetRealmName())
+        if realmID == normalizedRealm or realmID == displayRealm then return trim(character) end
+    end
+    return name
+end
+
+function Model.NameKey(value)
+    local name = Model.DisplayName(value)
+    return name and foldName(name)
+end
+
+local function messageProblem(text)
+    if text:sub(1, 1) == "/" then return L("Сообщение не может начинаться с команды /.") end
+    if text:find("[%c|]") or text:find("\194[\128-\159]") then
+        return L("Введи обычный текст без ссылок, разметки и управляющих символов.")
+    end
+    if not validUTF8(text) then return L("В тексте есть повреждённый символ UTF-8.") end
+end
+
+function Model.IsPlainMessage(value)
+    local text = cleanString(value)
+    return text ~= nil and text ~= "" and #text <= MESSAGE_LIMIT and not messageProblem(text)
+end
+
+local function checkedTemplate(value)
+    local template = cleanString(value)
+    if not template then return nil, L("Введи шаблон сообщения.") end
+    template = trim((template:gsub("[\r\n\t]", " ")))
+    if template == "" then return nil, L("Введи шаблон сообщения.") end
+    if #template > MESSAGE_LIMIT then return nil, L("Шаблон длиннее 255 байт.") end
+    local reason = messageProblem(template)
+    if reason then return nil, reason end
+    return template
+end
+
+function Model.New(settings)
+    settings.template = checkedTemplate(settings.template) or Model.DefaultTemplate
+    if not contactIntervals[settings.contactInterval] then settings.contactInterval = "month" end
+    if settings.inviteOnReplyConfigured ~= true then
+        settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
+    end
+    if type(settings.history) ~= "table" then settings.history = {} end
+    return setmetatable({ settings = settings, candidates = {} }, Model)
+end
+
+function Model:GetContactInterval()
+    return self.settings.contactInterval
+end
+
+function Model:SetContactInterval(interval)
+    if not contactIntervals[interval] then return false end
+    self.settings.contactInterval = interval
+    return true
+end
+
+function Model:GetTemplate()
+    return self.settings.template
+end
+
+function Model:SetTemplate(value)
+    local template, reason = checkedTemplate(value)
+    if not template then return nil, reason end
+    self.settings.template = template
+    return true
+end
+
+local function renderTokens(template, tokens)
+    local rendered = trim((template:gsub("{(%a+)}", tokens)))
+    local reason = messageProblem(rendered)
+    if reason then return nil, reason end
+    if #rendered > MESSAGE_LIMIT then return nil, L("Готовое сообщение длиннее 255 байт.") end
+    return rendered
+end
+
+function Model:Render(value, guildName, overrideTemplate)
+    local character = Model.DisplayName(value)
+    if not character then return nil, L("Не удалось определить имя игрока.") end
+    local template, reason = checkedTemplate(overrideTemplate == nil and self:GetTemplate() or overrideTemplate)
+    if not template then return nil, reason end
+    local guild = cleanString(guildName)
+    if not guild or trim(guild) == "" then guild = "нашу гильдию" end
+    return renderTokens(template, { name = character, first = character:match("^%S+"), guild = guild })
+end
+
+local function checkedAnnouncementTemplate(value)
+    local template, reason = checkedTemplate(value)
+    if not template then return nil, reason end
+    for token in template:gmatch("{(%a+)}") do
+        if token ~= "guild" then return nil, L("Для общего чата используй только {guild}.") end
+    end
+    return template
+end
+
+function Model:GetAnnouncementTemplate()
+    local template = checkedAnnouncementTemplate(self.settings.announcementTemplate)
+    if not template or template == legacyAnnouncement then return Model.DefaultAnnouncement end
+    return template
+end
+
+function Model:SetAnnouncementTemplate(value)
+    local template, reason = checkedAnnouncementTemplate(value)
+    if not template then return nil, reason end
+    self.settings.announcementTemplate = template
+    return true
+end
+
+function Model:RenderAnnouncement(guildName, overrideTemplate)
+    local template, reason = checkedAnnouncementTemplate(overrideTemplate == nil and self:GetAnnouncementTemplate() or overrideTemplate)
+    if not template then return nil, reason end
+    local guild = cleanString(guildName)
+    if not guild or trim(guild) == "" then guild = L("Название гильдии") end
+    return renderTokens(template, { guild = guild })
+end
+
+function Model:IsAnnouncementEnabled()
+    return self.settings.announcementEnabled ~= false
+end
+
+function Model:AnnouncementRemaining(now, elapsed)
+    if not self:IsAnnouncementEnabled() or not timestamp(now) then return nil end
+    local lastAt = self.settings.lastAnnouncementAt
+    local attempt = announcementAttempts[self.settings]
+    if attempt and attempt.wall == lastAt and timestamp(elapsed) and elapsed >= attempt.elapsed then
+        return math.max(0, math.ceil(attempt.elapsed + ANNOUNCEMENT_INTERVAL - elapsed))
+    end
+    return timestamp(lastAt) and math.max(0, math.ceil(lastAt + ANNOUNCEMENT_INTERVAL - now)) or 0
+end
+
+function Model:ReserveAnnouncement(now, elapsed)
+    if self:AnnouncementRemaining(now, elapsed) ~= 0 then return false end
+    self.settings.lastAnnouncementAt = now
+    announcementAttempts[self.settings] = timestamp(elapsed) and { wall = now, elapsed = elapsed } or nil
+    return true
+end
+
+function Model.AnnouncementRequestsPlus(template)
+    template = cleanString(template)
+    if not template then return false end
+    if template == Model.DefaultAnnouncement then return true end
+    local text = trim((foldName(template):gsub('«%+»', '"+"'):gsub("[.!]+$", "")))
+    local lastSentence = text:match(".*[.!?]%s+(.+)$") or text
+    return lastSentence == 'для приглашения напиши "+" в личку'
+end
+
+function Model:ConfirmAnnouncement(now, requestedPlus, elapsed)
+    local attempted = self.settings.lastAnnouncementAt
+    if not timestamp(now) or not timestamp(attempted) or now < attempted then return end
+    self.settings.lastConfirmedAnnouncementAt = now
+    self.settings.lastAnnouncementAcceptsShortReplies = requestedPlus == true
+    announcementConfirmations[self.settings] = timestamp(elapsed) and { wall = now, elapsed = elapsed } or nil
+end
+
+function Model:RecordSessionStart(now)
+    if timestamp(now) then self.settings.lastStartedAt = now end
+end
+
+function Model:RecordSessionStop(now)
+    if timestamp(now) then self.settings.lastStoppedAt = now end
+end
+
+function Model:RecordSessionDisconnect(now)
+    if timestamp(now) then self.settings.lastDisconnectedAt = now end
+end
+
+function Model:SetCandidates(rows, minimum, maximum)
+    if isSecret(rows) or type(rows) ~= "table" then return end
+    local observations, blocked, seen = {}, {}, {}
+    for _, row in ipairs(rows) do
+        if not isSecret(row) and type(row) == "table" then
+            local name = normalizedName(row.name)
+            local key = Model.NameKey(name)
+            local guild = cleanString(row.guild)
+            local level = row.level
+            local validLevel = finite(level) and level >= 1 and level <= 60 and level % 1 == 0
+            if key and (guild ~= "" or not validLevel) then
+                -- Incomplete or conflicting observations cannot authorize contact.
+                blocked[key] = true
+            elseif key and guild == "" and validLevel then
+                local seenLevel = seen[key]
+                if not seenLevel then
+                    seen[key] = level
+                    observations[#observations + 1] = { key = key, name = name, level = level, class = cleanString(row.class) }
+                elseif seenLevel ~= level then
+                    blocked[key] = true
+                end
+            end
+        end
+    end
+    local candidates = {}
+    for _, candidate in ipairs(observations) do
+        if not blocked[candidate.key] and (not minimum or candidate.level >= minimum)
+            and (not maximum or candidate.level <= maximum) then
+            candidates[#candidates + 1] = candidate
+            if #candidates >= CANDIDATE_LIMIT then break end
+        end
+    end
+    self.candidates = candidates
+end
+
+local affirmativeReplies = {
+    ["ginv"] = true, ["да"] = true, ["yes"] = true,
+    ["хочу вступить"] = true, ["invite me"] = true,
+    ["+"] = true, ["++"] = true, ["плюс"] = true,
+    ["кидай"] = true, ["погнали"] = true, ["го"] = true, ["go"] = true, ["кидай инвайт"] = true, ["кинь инвайт"] = true,
+    ["пригласи"] = true, ["пригласи в гильдию"] = true,
+}
+
+local shortAnnouncementReplies = { ["+"] = true, ["++"] = true, ["плюс"] = true, ["кидай"] = true, ["погнали"] = true, ["го"] = true, ["go"] = true }
+local explicitInviteReplies = {
+    ["ginv"] = true, ["хочу вступить"] = true, ["invite me"] = true,
+    ["кидай инвайт"] = true, ["кинь инвайт"] = true, ["пригласи в гильдию"] = true,
+}
+
+local withdrawnReplies = {
+    ["нет"] = true, ["нет спасибо"] = true, ["нет, спасибо"] = true,
+    ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
+    ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
+    ["не го"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
+    ["передумал"] = true, ["передумала"] = true,
+    ["no"] = true, ["no thanks"] = true, ["no, thanks"] = true,
+    ["don't invite me"] = true, ["do not invite me"] = true,
+    ["don't invite"] = true, ["do not invite"] = true,
+}
+
+local function normalizedReply(value)
+    local message = cleanString(value)
+    if not message then return nil end
+    message = trim(message)
+    local reply = trim((foldName(message):gsub("[.!]+$", "")))
+    if affirmativeReplies[reply] or withdrawnReplies[reply] then return message, reply end
+
+    local withdrawal = reply:gsub("’", "'"):gsub("%s+", " ")
+    if withdrawnReplies[withdrawal] then return message, withdrawal end
+
+    -- A combination is affirmative only when every word is a known short reply.
+    local count, action = 0, nil
+    for word in reply:gmatch("[^%s,]+") do
+        count = count + 1
+        if count > 4 or (word ~= "да" and word ~= "yes" and not shortAnnouncementReplies[word]) then return message end
+        if shortAnnouncementReplies[word] then action = word end
+    end
+    if count >= 2 then return message, action end
+    return message
+end
+
+local function clearReply(entry)
+    entry.status, entry.message, entry.time = nil, nil, nil
+    entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
+    entry.shortAnnouncementConsent = nil
+    replyReceiptClocks[entry] = nil
+end
+
+local function discardInvalidResponse(entry, oldKey, key, now)
+    local validTime = timestamp(entry.time) and entry.time >= entry.contactedAt
+        and (entry.time <= now + HISTORY_LIFETIME or replyReceiptClocks[entry] ~= nil)
+    local sameIdentity = oldKey == key or (type(oldKey) == "string" and foldName(oldKey) == key)
+    if sameIdentity and validTime then
+        if entry.status == "dismissed" or entry.status == "invited" then
+            entry.message, entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil, nil
+            return
+        end
+        if entry.status == "pending" and entry.time - entry.contactedAt < REPLY_WINDOW then
+            local message, token = normalizedReply(entry.message)
+            local publicConsent = explicitInviteReplies[token]
+                or (shortAnnouncementReplies[token] and entry.shortAnnouncementConsent == true)
+            if affirmativeReplies[token] and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true) then
+                entry.message = message
+                entry.inviteAttempted = entry.inviteAttempted == true and true or nil
+                entry.inviteAttemptUncertain = entry.inviteAttempted and entry.inviteAttemptUncertain == true or nil
+                return
+            end
+        end
+    end
+    clearReply(entry)
+end
+
+local function newerHistory(entry, previous)
+    if not previous then return true end
+    if entry.contactedAt ~= previous.contactedAt then return entry.contactedAt > previous.contactedAt end
+    local at, previousAt = entry.time or entry.contactedAt, previous.time or previous.contactedAt
+    if at ~= previousAt then return at > previousAt end
+    local closed = entry.status == "dismissed" or entry.status == "invited"
+    local previousClosed = previous.status == "dismissed" or previous.status == "invited"
+    if closed ~= previousClosed then return closed end
+    return entry.awaitingEcho == true and previous.awaitingEcho ~= true
+end
+
+local function mergeHistory(entry, previous)
+    if previous and entry.status == "pending" and previous.status == "pending"
+        and entry.contactedAt == previous.contactedAt and entry.time == previous.time and entry.message == previous.message
+        and entry.inviteAttempted then
+        -- A case-only alias may be the only copy that recorded the invitation.
+        local uncertain = entry.inviteAttemptUncertain == true
+            and (not previous.inviteAttempted or previous.inviteAttemptUncertain == true)
+        previous.inviteAttempted, previous.inviteAttemptUncertain = true, uncertain or nil
+    end
+    return newerHistory(entry, previous) and entry or previous
+end
+
+local function migrateHistory(history, now)
+    local migrated = {}
+    for oldKey, entry in pairs(history) do
+        local key = type(entry) == "table" and Model.NameKey(entry.name)
+        -- A server-time correction cannot erase a valid contact date or clear a repeat hold.
+        if not key or not timestamp(entry.contactedAt) then
+            history[oldKey] = nil
+        else
+            entry.awaitingEcho = entry.awaitingEcho == true and true or nil
+            if entry.awaitingEcho then
+                clearReply(entry)
+            else
+                discardInvalidResponse(entry, oldKey, key, now)
+            end
+            if oldKey ~= key then
+                -- Legacy aliases can lose a surname. Only a case-only alias may have retained its response.
+                migrated[key] = mergeHistory(entry, migrated[key])
+                history[oldKey] = nil
+            end
+        end
+    end
+    for key, entry in pairs(migrated) do
+        history[key] = mergeHistory(entry, history[key])
+    end
+end
+
+function Model:Prune(now, elapsed)
+    local live = timestamp(elapsed)
+    local sameClock = live == (self.lastPruneElapsed ~= nil)
+    if self.lastPrune and sameClock and now >= self.lastPrune and now - self.lastPrune < 60
+        and (not self.nextExpiry or now < self.nextExpiry)
+        and (not live or (elapsed >= self.lastPruneElapsed
+            and (not self.nextElapsedExpiry or elapsed < self.nextElapsedExpiry))) then return end
+    local active, entries = self.activeHistory, self.activeHistory
+    if not active then migrateHistory(self.settings.history, now) end
+    if not active or not sameClock or (self.lastPrune and now < self.lastPrune) then
+        active, entries = {}, self.settings.history
+        self.activeHistory = active
+    end
+    local nextExpiry, nextElapsedExpiry, replies = math.huge, math.huge, {}
+    for key, entry in pairs(entries) do
+        local activity = live and (replyReceiptClocks[entry] or contactClocks[entry])
+        local expires = (activity or entry.time or entry.contactedAt) + HISTORY_LIFETIME
+        if expires > (activity and elapsed or now) then
+            active[key] = entry
+            if activity then nextElapsedExpiry = math.min(nextElapsedExpiry, expires)
+            else nextExpiry = math.min(nextExpiry, expires) end
+            if entry.status == "pending" then replies[key] = entry end
+        else
+            if entries == active then active[key] = nil end
+            -- Keep the contact date for future changes to the repeat interval.
+            clearReply(entry)
+        end
+    end
+    self.lastPrune, self.nextExpiry, self.replies = now, nextExpiry, replies
+    self.lastPruneElapsed, self.nextElapsedExpiry = live and elapsed or nil, nextElapsedExpiry
+end
+
+function Model:GetStatistics(now, elapsed)
+    if self.statistics then return self.statistics end
+    if not timestamp(now) then return nil end
+    self:Prune(now, elapsed)
+    local stats = self.settings.statistics
+    if type(stats) ~= "table" or not timestamp(stats.startedAt) then
+        local recovered = 0
+        for _, entry in pairs(self.settings.history) do
+            if entry.source ~= "announcement" and not entry.awaitingEcho then recovered = recovered + 1 end
+        end
+        stats = { startedAt = now, recoveredWhispers = recovered }
+        self.settings.statistics = stats
+    end
+    for _, key in ipairs({ "recoveredWhispers", "whispers", "guildInvites", "searches", "scanned" }) do
+        local count = stats[key]
+        stats[key] = finite(count) and count >= 0 and count % 1 == 0 and count or 0
+    end
+    if type(stats.scannedNames) ~= "table" then stats.scannedNames = {} end
+    stats.uniqueScanned = 0
+    for _ in pairs(stats.scannedNames) do stats.uniqueScanned = stats.uniqueScanned + 1 end
+    self.statistics = stats
+    return stats
+end
+
+function Model:RecordScan(rows, now, elapsed)
+    local stats = self:GetStatistics(now, elapsed)
+    if not stats then return end
+    stats.searches = stats.searches + 1
+    for _, row in ipairs(rows) do
+        local key = not isSecret(row) and type(row) == "table" and Model.NameKey(row.name)
+        if key then
+            stats.scanned = stats.scanned + 1
+            if not stats.scannedNames[key] then
+                stats.scannedNames[key] = true
+                stats.uniqueScanned = stats.uniqueScanned + 1
+            end
+        end
+    end
+end
+
+local function inviteCount(value)
+    return finite(value) and value > 0 and value % 1 == 0 and value or 0
+end
+
+function Model:RecordGuildInvite(now, name, elapsed)
+    local stats = self:GetStatistics(now, elapsed)
+    if not stats then return end
+    local key = Model.NameKey(name)
+    if key then
+        if type(stats.invitedTargets) ~= "table" then stats.invitedTargets = {} end
+        stats.invitedTargets[key] = inviteCount(stats.invitedTargets[key]) + 1
+    end
+    stats.guildInvites = stats.guildInvites + 1
+    return true
+end
+
+function Model:GetGuildInviteTotal(stats, journalFloor, journalTargets)
+    local confirmed = stats.guildInvites
+    if type(journalTargets) ~= "table" then return math.max(confirmed, inviteCount(journalFloor)) end
+    local cached = self.inviteTotalCache
+    if not cached or cached.journal ~= journalTargets or cached.confirmed ~= confirmed then
+        local targets = type(stats.invitedTargets) == "table" and stats.invitedTargets or {}
+        local total = 0
+        for key, count in pairs(targets) do
+            total = total + math.max(inviteCount(count), inviteCount(journalTargets[key]))
+        end
+        for key, count in pairs(journalTargets) do
+            if targets[key] == nil then total = total + inviteCount(count) end
+        end
+        cached = { journal = journalTargets, confirmed = confirmed, total = total }
+        self.inviteTotalCache = cached
+    end
+    return math.max(confirmed, inviteCount(journalFloor), cached.total)
+end
+
+function Model:GetJournalCounts(now, elapsed)
+    local entries, delayed, unconfirmed, confirmed = 0, 0, 0, 0
+    if not timestamp(now) then return entries, delayed, unconfirmed, confirmed end
+    self:Prune(now, elapsed)
+    local interval = contactIntervals[self:GetContactInterval()]
+    for _, entry in pairs(self.settings.history) do
+        entries = entries + 1
+        if receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < interval then delayed = delayed + 1 end
+        if entry.awaitingEcho then unconfirmed = unconfirmed + 1 end
+        if entry.source ~= "announcement" and not entry.awaitingEcho then confirmed = confirmed + 1 end
+    end
+    return entries, delayed, unconfirmed, confirmed
+end
+
+function Model:CanContact(value, now, elapsed)
+    local key = Model.NameKey(value)
+    if not key or not timestamp(now) then return nil, L("Не удалось проверить кандидата.") end
+    self:Prune(now, elapsed)
+    local entry = self.settings.history[key]
+    if entry and entry.status == "pending" then return nil, L("Есть ответ в очереди.") end
+    local interval = contactIntervals[self:GetContactInterval()]
+    if entry and receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < interval then
+        if entry.awaitingEcho then return nil, L("Отправка не подтверждена · ждём выбранный срок.") end
+        return nil, interval == math.huge and L("Уже писали · без повторов") or L("Недавно уже писали.")
+    end
+    return true
+end
+
+function Model:GetCandidates(now, elapsed)
+    local candidates = {}
+    for _, candidate in ipairs(self.candidates) do
+        local available, reason = self:CanContact(candidate.name, now, elapsed)
+        candidates[#candidates + 1] = {
+            name = candidate.name,
+            level = candidate.level,
+            class = candidate.class,
+            available = available == true,
+            unavailableReason = reason,
+        }
+    end
+    return candidates
+end
+
+local function storeContact(self, key, name, now, awaitingEcho, elapsed)
+    local history = self.settings.history
+    local previous = history[key]
+    local entry = { name = normalizedName(name), contactedAt = now, awaitingEcho = awaitingEcho }
+    if timestamp(elapsed) then
+        contactClocks[entry] = elapsed
+        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
+    else
+        self.nextExpiry = math.min(self.nextExpiry or math.huge, now + HISTORY_LIFETIME)
+    end
+    history[key] = entry
+    self.activeHistory[key] = entry
+    return entry, previous
+end
+
+function Model:BeginWhisper(name, now, elapsed)
+    local available, reason = self:CanContact(name, now, elapsed)
+    if not available then return nil, reason end
+    local key = Model.NameKey(name)
+    self:GetStatistics(now, elapsed)
+    -- Preserve the repeat interval across reload even if the client never echoes the send.
+    local entry, previous = storeContact(self, key, name, now, true, elapsed)
+    return { key = key, entry = entry, previous = previous }
+end
+
+function Model:ResolveWhisper(attempt, sent, elapsed)
+    local history = self.settings.history
+    if history[attempt.key] ~= attempt.entry or not attempt.entry.awaitingEcho then return nil end
+    if sent then
+        attempt.entry.awaitingEcho = nil
+        if timestamp(elapsed) then whisperReceiptClocks[attempt.entry] = elapsed end
+        local stats = self:GetStatistics(attempt.entry.contactedAt, elapsed)
+        stats.whispers = stats.whispers + 1
+    else
+        history[attempt.key] = attempt.previous
+        self.activeHistory[attempt.key] = attempt.previous
+        self.lastPrune = nil
+    end
+    return true
+end
+
+function Model:RecordWhisper(name, now, elapsed)
+    local attempt, reason = self:BeginWhisper(name, now, elapsed)
+    if not attempt then return nil, reason end
+    return self:ResolveWhisper(attempt, true, elapsed)
+end
+
+local function finishReply(self, key, entry, now, status, elapsed)
+    entry.status, entry.message, entry.time = status, nil, math.max(entry.time, now)
+    entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
+    entry.shortAnnouncementConsent = nil
+    self.replies[key] = nil
+    if timestamp(elapsed) then
+        replyReceiptClocks[entry] = elapsed
+        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
+    end
+end
+
+function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
+    local key = Model.NameKey(name)
+    local message, replyKey = normalizedReply(text)
+    if not key or not timestamp(now) or not (affirmativeReplies[replyKey] or withdrawnReplies[replyKey]) then return nil end
+    self:Prune(now, elapsed)
+    local entry = self.settings.history[key]
+    if withdrawnReplies[replyKey] then
+        if entry and entry.status == "pending" and not entry.inviteAttempted
+            and receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry]) >= 0 then
+            finishReply(self, key, entry, now, "dismissed", elapsed)
+            return nil, "withdrawn"
+        end
+        return nil
+    end
+    if entry and (entry.status or entry.awaitingEcho) then return nil end
+    -- Only a confirmed receipt for this exact live entry can supersede server-time ordering.
+    local privateReceipt = entry and whisperReceiptClocks[entry]
+    local privateAge = entry and receiptAge(now, entry.contactedAt, elapsed, privateReceipt)
+    if privateAge and privateAge < 0 then return nil end
+    local privateWindow = explicitInviteReplies[replyKey] and REPLY_WINDOW or SHORT_WHISPER_REPLY_WINDOW
+    if not entry or entry.source == "announcement" or privateAge >= privateWindow then
+        local lastAnnouncement = self.settings.lastConfirmedAnnouncementAt
+        local prompted = self.settings.lastAnnouncementAcceptsShortReplies == true and shortAnnouncementReplies[replyKey]
+        if not timestamp(lastAnnouncement) then return nil end
+        local confirmation = announcementConfirmations[self.settings]
+        local confirmedClock = confirmation and confirmation.wall == lastAnnouncement and confirmation.elapsed
+        local announcementAge = receiptAge(now, lastAnnouncement, elapsed, confirmedClock)
+        if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
+            or not (explicitInviteReplies[replyKey] or prompted) then return nil end
+        entry = storeContact(self, key, name, now, nil, elapsed)
+        entry.source = "announcement"
+        entry.shortAnnouncementConsent = prompted or nil
+    elseif privateReceipt and timestamp(elapsed) and now - entry.contactedAt >= REPLY_WINDOW then
+        -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
+        now = entry.contactedAt + math.floor(privateAge)
+    end
+    entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
+    if timestamp(elapsed) then
+        replyReceiptClocks[entry] = elapsed
+        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
+    end
+    self.replies[key] = entry
+    return { name = entry.name, message = entry.message, time = entry.time }
+end
+
+local function replyBefore(a, b)
+    if a.time == b.time then return a.name < b.name end
+    return a.time < b.time
+end
+
+function Model:GetReplyCount(now, elapsed)
+    if not timestamp(now) then return 0 end
+    self:Prune(now, elapsed)
+    local count = 0
+    for _ in pairs(self.replies) do count = count + 1 end
+    return count
+end
+
+function Model:NextInviteName(now, lifetime, elapsed)
+    if not timestamp(now) then return end
+    self:Prune(now, elapsed)
+    local oldest
+    for _, entry in pairs(self.replies) do
+        local age = receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry])
+        if not entry.inviteAttempted and age >= 0 and age < lifetime
+            and (not oldest or replyBefore(entry, oldest)) then
+            oldest = entry
+        end
+    end
+    return oldest and oldest.name
+end
+
+function Model:GetReplies(now, elapsed)
+    local replies = {}
+    if not timestamp(now) then return replies end
+    self:Prune(now, elapsed)
+    for _, entry in pairs(self.replies) do
+        replies[#replies + 1] = {
+            name = entry.name, message = entry.message, time = entry.time, source = entry.source,
+            inviteAttempted = entry.inviteAttempted == true,
+            inviteAttemptUncertain = entry.inviteAttempted == true and entry.inviteAttemptUncertain == true,
+        }
+    end
+    table.sort(replies, replyBefore)
+    return replies
+end
+
+local function resolveReply(self, name, now, status, elapsed)
+    local key = Model.NameKey(name)
+    if not key or not timestamp(now) then return nil, L("Ответ уже отсутствует.") end
+    self:Prune(now, elapsed)
+    local entry = self.settings.history[key]
+    if not entry or entry.status ~= "pending" then return nil, L("Ответ уже отсутствует.") end
+    finishReply(self, key, entry, now, status, elapsed)
+    return true
+end
+
+function Model:RecordInviteAttempt(name, uncertain)
+    local entry = self.replies and self.replies[Model.NameKey(name)]
+    if entry then
+        entry.inviteAttempted = true
+        entry.inviteAttemptUncertain = uncertain == true and true or nil
+    end
+end
+
+function Model:Dismiss(name, now, elapsed)
+    return resolveReply(self, name, now, "dismissed", elapsed)
+end
+
+function Model:MarkInvited(name, now, elapsed)
+    return resolveReply(self, name, now, "invited", elapsed)
+end

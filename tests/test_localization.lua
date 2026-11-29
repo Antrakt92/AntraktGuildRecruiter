@@ -1,0 +1,65 @@
+local root = assert(arg[1], "pass the addon directory")
+
+local function equal(actual, expected)
+    assert(actual == expected, ("expected %s, got %s"):format(tostring(expected), tostring(actual)))
+end
+
+local available = { ["Fonts\\ARIALN.TTF"] = true, ["Fonts\\bHEI00M.ttf"] = true }
+local function font(void)
+    return {
+        SetFont = function(self, path, size)
+            if not available[path] then return false end
+            self.path, self.size = path:gsub("\\", "/"), size
+            if not void then return true end
+        end,
+        GetFont = function(self) return self.path, self.size, "" end,
+        SetText = function(self, text) self.text = text end,
+    }
+end
+
+local addon = {}
+GuildWelcomeForeverDB = {}
+GetLocale = function() return "enGB" end
+CreateFont = function(name)
+    equal(name, "GuildWelcomeForeverLocaleFontProbe")
+    return font(true)
+end
+assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+local Locale = addon.Localization
+assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
+
+local control = font()
+assert(Locale.Font(control, 14))
+Locale.Bind(control, "Кандидаты")
+equal(control.text, "Candidates")
+assert(Locale.Set("zhCN"))
+equal(Locale.Get(), "zhCN")
+equal(Locale.Text("Старт"), "Start")
+equal(control.text, "Candidates")
+equal(control.path, "Fonts/ARIALN.TTF")
+equal(Locale.Name("zhCN", false), "Chinese (Simplified)")
+
+assert(Locale.Set("zhTW"))
+equal(Locale.Get(), "zhTW")
+equal(Locale.Text("Старт"), "開始")
+equal(Locale.Text("Арсений"), "亞歷克斯")
+equal(control.path, "Fonts/bHEI00M.ttf")
+assert(control.text ~= "Candidates")
+
+assert(Locale.Set("deDE"))
+equal(Locale.Text("Арсений"), "Alex")
+equal((Locale.Text("Далее %d–%d")):format(2, 60), "Nächster Bereich: 2–60")
+
+CreateFont = nil
+GuildWelcomeForeverDB.forceLocale = nil
+assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+Locale = addon.Localization
+assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
+control = font()
+Locale.Font(control, 14)
+Locale.Bind(control, "Кандидаты")
+assert(Locale.Set("zhCN"))
+equal(control.text, "Candidates")
+equal(control.path, "Fonts/ARIALN.TTF")
+
+print("Localization: live language, catalog samples and script font fallback passed")
