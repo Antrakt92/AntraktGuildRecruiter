@@ -130,26 +130,20 @@ local function watchBackgroundPanel(request)
                 if current.openingPanel == opening then current.openingPanel = nil end
             end)
         end)
-        if list.HookScript then
-            list:HookScript("OnHide", function()
-                panelGeneration = panelGeneration + 1
-                deferredPanelRequest = nil
-                local current = pending
-                if current and current.backgroundPanel == panel then
-                    current.openingPanel, current.openedPanel = nil, nil
-                end
-            end)
+        local function invalidatePanelOwnership()
+            panelGeneration = panelGeneration + 1
+            deferredPanelRequest = nil
+            local current = pending
+            if current and current.backgroundPanel == panel then
+                current.openingPanel, current.openedPanel = nil, nil
+            end
         end
+        if list.HookScript then
+            list:HookScript("OnHide", invalidatePanelOwnership)
+        end
+        -- Manual opens use this path. The result handler calls ShowUIPanel directly.
         if type(LFGVanilla_ShowFrame) == "function" then
-            pcall(hooksecurefunc, _G, "LFGVanilla_ShowFrame", function()
-                panelGeneration = panelGeneration + 1
-                deferredPanelRequest = nil
-                local current = pending
-                if current and current.backgroundPanel == panel then
-                    -- Manual opens use this path. The result handler calls ShowUIPanel directly.
-                    current.openingPanel, current.openedPanel = nil, nil
-                end
-            end)
+            pcall(hooksecurefunc, _G, "LFGVanilla_ShowFrame", invalidatePanelOwnership)
         end
         observedWhoPanel = list
     end
@@ -253,6 +247,10 @@ local function abort(request, reason)
     end
 end
 
+local function clearNativeResults()
+    nativeRequest, latestNativeResults = nil, nil
+end
+
 local canObserveQueries = false
 local canObserveRoute = false
 if friends and hooksecurefunc then
@@ -262,7 +260,8 @@ if friends and hooksecurefunc then
             local generation, previousQueryTime = queryGeneration, lastQueryTime
             local now = GetTime()
             if generation ~= queryGeneration then
-                nativeRequest, latestNativeResults, deferredPanelRequest = nil, nil, nil
+                clearNativeResults()
+                deferredPanelRequest = nil
                 if pending then
                     abort(pending, "Другой поиск /who прервал запрос. Повтори поиск после паузы.")
                 else
@@ -278,7 +277,7 @@ if friends and hooksecurefunc then
             end
 
             local hadNativeSearch = nativeRequest or latestNativeResults
-            nativeRequest, latestNativeResults = nil, nil
+            clearNativeResults()
             deferredPanelRequest = nil
             if pending then
                 abort(pending, "Другой поиск /who прервал запрос. Повтори поиск после паузы.")
@@ -466,7 +465,7 @@ events:SetScript("OnEvent", function(_, event, blockedAddon, operation)
             abort(request, "Клиент заблокировал /who. Попробуй «Открыть Who».")
         elseif ownBlock and isVisible(LFGWhoListFrame) then
             nativeBlockedAt = GetTime()
-            nativeRequest, latestNativeResults = nil, nil
+            clearNativeResults()
             status = "Клиент заблокировал штатный Who. Проверь, работает ли его поиск без других аддонов."
         end
     end
@@ -491,6 +490,7 @@ end
 function who:OpenNative(filter, expectedZone)
     if not validFilter(filter) or not validZone(expectedZone) then return reject("Некорректный запрос /who.") end
     if pending then return nil, L("Дождись окончания текущего /who.") end
+    local generation, previousPreparation = queryGeneration, preparedNative
     if InCombatLockdown and InCombatLockdown() then return reject("Открой штатный Who после боя.") end
     local unavailable = nativeSearchUnavailable()
     if unavailable then return reject(unavailable) end
@@ -502,19 +502,23 @@ function who:OpenNative(filter, expectedZone)
     if not LFGVanilla_ShowFrame and C_AddOns and C_AddOns.LoadAddOn then
         pcall(C_AddOns.LoadAddOn, "Blizzard_GroupFinder_VanillaStyle")
     end
+    -- Loading the stock addon can run other search handlers synchronously.
+    if pending then return nil, L("Дождись окончания текущего /who.") end
+    if generation ~= queryGeneration or previousPreparation ~= preparedNative then return nil, self:GetStatus() end
     if not LFGVanilla_ShowFrame or not LFGWhoListFrame or not LFGWhoListFrame.EditBox then
         return reject("Открой вкладку Who вручную, обнови список и нажми «Импорт Who».")
     end
-    local generation = queryGeneration
     local preparation = { filter = filter, zone = expectedZone, active = true }
-    nativeRequest, latestNativeResults, preparedNative = nil, nil, preparation
+    clearNativeResults()
+    preparedNative = preparation
     local ok, visible = pcall(function()
         LFGVanilla_ShowFrame(3)
         return isVisible(LFGWhoListFrame)
     end)
     if preparedNative ~= preparation then return nil, self:GetStatus() end
     if not ok or not visible then
-        nativeRequest, latestNativeResults, preparedNative = nil, nil, nil
+        clearNativeResults()
+        preparedNative = nil
         return reject("Не удалось показать вкладку Who. Открой её вручную.")
     end
     local edit = LFGWhoListFrame.EditBox
@@ -582,7 +586,8 @@ function who:Search(filter, callback, background, expectedZone)
         return nil, L("Закрой окно поиска группы.")
     end
     request.startedRoute = routeOwner == request
-    nativeRequest, latestNativeResults = nil, nil
+    clearNativeResults()
+    local nativePreparation = preparedNative
     pending = request
     lastQueryTime = startedAt
     request.expires = lastQueryTime + responseTimeout
@@ -595,6 +600,9 @@ function who:Search(filter, callback, background, expectedZone)
         releaseRoute(request)
         return reject(request.failure or (ok and "Не удалось подтвердить отправку /who. Попробуй «Открыть Who»."
             or "Не удалось запустить /who. Попробуй «Открыть Who»."))
+    end
+    if nativePreparation and nativePreparation.active and preparedNative == nativePreparation then
+        preparedNative = nil
     end
 
     status = function()

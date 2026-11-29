@@ -989,4 +989,57 @@ data, reportedTotal = { player("Replacement after a long frame", "", 21) }, 1
 emit("WHO_LIST_UPDATE")
 advance(0)
 assert(callbackLog[#callbackLog].rows[1].name == "Replacement after a long frame" and not route)
+
+advance(12)
+local previousShow, stockShown = LFGVanilla_ShowFrame, false
+LFGVanilla_ShowFrame = nil
+C_AddOns = { LoadAddOn = function(name)
+    assert(name == "Blizzard_GroupFinder_VanillaStyle")
+    LFGVanilla_ShowFrame = function(tab)
+        stockShown = true
+        return previousShow(tab)
+    end
+    assert(search:Search("20-30", callback)) -- A synchronous ADDON_LOADED listener.
+end }
+local opened = search:OpenNative("25-30")
+assert(not opened and not stockShown, "the stock opener must yield to a direct search started during loading")
+emit("WHO_LIST_UPDATE")
+advance(0)
+assert(callbackLog[#callbackLog].rows[1].name == "Replacement after a long frame" and not route)
+
+advance(12)
+LFGVanilla_ShowFrame = nil
+C_AddOns.LoadAddOn = function()
+    LFGVanilla_ShowFrame = previousShow
+    assert(search:OpenNative(innerFilter, "Inner Zone"))
+end
+assert(not search:OpenNative(newZone, "New Zone"))
+assert(panelVisible and edit:GetText() == innerFilter, "a nested opener must keep its own filter")
+
+HideUIPanel(LFGParentFrame)
+advance(12)
+LFGVanilla_ShowFrame = function(tab)
+    previousShow(tab)
+    assert(search:Search("20-30", callback))
+end
+assert(not search:OpenNative(newZone, "New Zone"), "a direct search started by OnShow owns the request")
+assert(edit:GetText() == innerFilter, "a superseded opener must leave the stock filter alone")
+LFGVanilla_ShowFrame = previousShow
+local beforeShowResult = #callbackLog
+emit("WHO_LIST_UPDATE")
+advance(0)
+assert(#callbackLog == beforeShowResult + 1 and callbackLog[#callbackLog].rows[1].name == "Replacement after a long frame")
+assert(route, "the visible stock window still owns routing")
+
+HideUIPanel(LFGParentFrame)
+advance(12)
+LFGVanilla_ShowFrame = function(tab)
+    previousShow(tab)
+    sendBlocked = "GuildWelcomeForever"
+    assert(not search:Search("20-30", callback))
+    sendBlocked = nil
+end
+assert(search:OpenNative(newZone, "New Zone"), "a blocked direct query must leave the stock fallback available")
+assert(edit:GetText() == newZone and route)
+LFGVanilla_ShowFrame = previousShow
 print("WhoSearch: all integration assertions passed")
