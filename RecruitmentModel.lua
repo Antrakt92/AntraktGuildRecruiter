@@ -37,6 +37,7 @@ local announcementDefaults = {
 for locale, body in pairs(announcementDefaults) do
     announcementDefaults[locale] = body .. " " .. announcementPrompts[locale]
 end
+local announcementPromptTokens = {}
 announcementDefaults.ruRU = Model.DefaultAnnouncement
 local MESSAGE_LIMIT = 255
 Model.AnnouncementIntervals = { 15, 30, 60, 120 }
@@ -317,21 +318,21 @@ function Model:ReserveAnnouncement(now, elapsed)
     return true
 end
 
+local function announcementSentence(text)
+    return trim((foldName(text):gsub("。", "."):gsub("！", "!"):gsub("？", "?"):gsub("[.!]+$", "")))
+end
+
+for _, prompt in pairs(announcementPrompts) do
+    announcementPromptTokens[announcementSentence(prompt)] = true
+end
+
 function Model.AnnouncementRequestsPlus(template)
     template = cleanString(template)
     if not template then return false end
-    for _, prompt in pairs(announcementPrompts) do
-        if template == prompt then return true end
-        if template:sub(-#prompt) == prompt then
-            local prefix = trim(template:sub(1, -#prompt - 1))
-            if prefix:match("[.!?]$") or prefix:sub(-3) == "。" or prefix:sub(-3) == "！" or prefix:sub(-3) == "？" then
-                return true
-            end
-        end
-    end
-    local text = trim((foldName(template):gsub('«%+»', '"+"'):gsub("[.!]+$", "")))
-    local lastSentence = text:match(".*[.!?]%s+(.+)$") or text
-    return lastSentence == 'для приглашения напиши "+" в личку'
+    local text = announcementSentence(trim(template))
+    local lastSentence = trim(text:match(".*[.!?](.+)$") or text)
+    return announcementPromptTokens[lastSentence] == true
+        or lastSentence:gsub('«%+»', '"+"') == 'для приглашения напиши "+" в личку'
 end
 
 function Model:ConfirmAnnouncement(now, requestedPlus, elapsed)

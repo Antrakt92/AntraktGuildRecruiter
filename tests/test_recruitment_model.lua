@@ -111,8 +111,9 @@ do
         if locale ~= "auto" then
             assert(namespace.Localization.Set(locale))
             local template = profile:GetDefaultAnnouncement()
-            local rendered = assert(profile:RenderAnnouncement(string.rep("Ü", 24), template))
-            assert(not seen[template] and rendered:find(string.rep("Ü", 24), 1, true), locale)
+            local maxWidthGuild = string.rep("界", 24)
+            local rendered = assert(profile:RenderAnnouncement(maxWidthGuild, template))
+            assert(not seen[template] and rendered:find(maxWidthGuild, 1, true), locale)
             assert(Model.AnnouncementRequestsPlus(template), locale)
             local prompt = template:match(".*[%.!?] (.+)$")
             if prompt and Model.AnnouncementRequestsPlus(prompt) then
@@ -155,6 +156,10 @@ equal(public:RenderAnnouncement("  ", "{guild}"), "Название гильди
 equal(public:RenderAnnouncement("Моя Гильдия", "/join Общий"), nil, "public command refused")
 equal(public:RenderAnnouncement("Моя Гильдия", string.rep("ф", 123) .. "{guild}"), nil, "public byte limit after substitution")
 assert(Model.AnnouncementRequestsPlus(Model.DefaultAnnouncement))
+assert(Model.AnnouncementRequestsPlus("Join our guild! WHISPER + TO JOIN."), "edited translated prompt still asks for a short opt-in")
+assert(Model.AnnouncementRequestsPlus("Rejoins-nous ! Envoie-moi un + en chuchotement pour nous rejoindre!"))
+assert(not Model.AnnouncementRequestsPlus("Do not whisper + to join."))
+assert(not Model.AnnouncementRequestsPlus("If you wonder whether to whisper + to join!"))
 assert(Model.AnnouncementRequestsPlus('Набор в {guild}! ДЛЯ ПРИГЛАШЕНИЯ НАПИШИ "+" В ЛИЧКУ.'))
 assert(not Model.AnnouncementRequestsPlus("Не пиши «+»."))
 assert(not Model.AnnouncementRequestsPlus("Напиши «+» в личку, чтобы узнать условия. Для приглашения напиши ginv."))
