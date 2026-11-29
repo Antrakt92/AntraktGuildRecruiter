@@ -947,6 +947,8 @@ local function sendAnnouncement(channel)
         announcementNotice(err)
         return
     end
+    -- The channel lookup can finish just as the player enters a different zone.
+    if state.locationReadyAt and elapsed < state.locationReadyAt then return end
     if not state.model:ReserveAnnouncement(timestamp, elapsed) then return end
 
     local receipt = {

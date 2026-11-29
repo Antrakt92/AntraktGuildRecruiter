@@ -2076,9 +2076,25 @@ worldClick()
 equal(lockReads, 2)
 equal(#announcements, postCountBeforeGuildSwitch)
 advance(1)
+readCount = 0
+C_ChatInfo.GetGeneralChannelLocalID = function()
+    readCount = readCount + 1
+    local id = publicChannel
+    if readCount == 2 then
+        C_ChatInfo.GetGeneralChannelLocalID = readGeneralChannel
+        publicChannel = 9
+        emit("ZONE_CHANGED_NEW_AREA")
+    end
+    return id
+end
+worldClick()
+equal(readCount, 2)
+equal(#announcements, postCountBeforeGuildSwitch)
+equal(byClub["609"].lastAnnouncementAt, nil)
+advance(2)
 worldClick()
 equal(#announcements, postCountBeforeGuildSwitch + 1)
-equal(announcements[#announcements].target, "8")
+equal(announcements[#announcements].target, "9")
 
 guild, clubID = "Гильдия Проверки Смены Зоны", 610
 byClub["610"] = { announcementEnabled = false, recruitmentActive = true, localZone = true, template = sharedWhisper }
