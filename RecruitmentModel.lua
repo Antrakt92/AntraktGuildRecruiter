@@ -1,5 +1,6 @@
 local _, addon = ...
-local L = addon.Localization.Text
+local Locale = addon.Localization
+local L = Locale.Text
 local Model = {}
 Model.__index = Model
 addon.RecruitmentModel = Model
@@ -7,8 +8,37 @@ addon.RecruitmentModel = Model
 Model.DefaultTemplate = "Привет, {first}! Набираем в {guild}. Мечи большие, намерения сомнительные. Качаемся вместе. Хочешь к нам? Ответь ginv."
 local legacyAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши мне в личку!"
 Model.DefaultAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши «+» в личку!"
+local announcementPrompts = {
+    enUS = "Whisper + to join!",
+    deDE = "Flüstere mir ein +, wenn du beitreten möchtest!",
+    esES = "¡Susúrrame un + para unirte!",
+    esMX = "¡Mándame un + por susurro para unirte!",
+    frFR = "Envoie-moi un + en chuchotement pour nous rejoindre !",
+    itIT = "Mandami un + in sussurro per unirti a noi!",
+    ptBR = "Mande um + no sussurro para entrar!",
+    koKR = "가입하려면 귓속말로 +를 보내 주세요!",
+    ruRU = "Напиши «+» в личку!",
+    zhCN = "想加入的话，请密语发送 +！",
+    zhTW = "想加入的話，請密語傳送 +！",
+}
+local announcementDefaults = {
+    enUS = "{guild} is recruiting! We play together and help each other.",
+    deDE = "Die Gilde {guild} sucht neue Mitglieder! Wir spielen zusammen und helfen einander.",
+    esES = "¡La hermandad {guild} está reclutando! Jugamos juntos y nos ayudamos.",
+    esMX = "¡La hermandad {guild} busca integrantes! Jugamos en equipo y nos apoyamos.",
+    frFR = "La guilde {guild} recrute ! On joue ensemble et on s’entraide.",
+    itIT = "La gilda {guild} recluta! Giochiamo insieme e ci aiutiamo.",
+    ptBR = "A guilda {guild} está recrutando! Jogamos juntos e nos ajudamos.",
+    koKR = "{guild} 길드에서 새 길드원을 모집합니다. 함께 플레이하며 서로 도와요.",
+    zhCN = "{guild} 公会招募新成员！我们一起玩，互相帮助。",
+    zhTW = "{guild} 公會招募新成員！我們一起玩，互相幫忙。",
+}
+for locale, body in pairs(announcementDefaults) do
+    announcementDefaults[locale] = body .. " " .. announcementPrompts[locale]
+end
+announcementDefaults.ruRU = Model.DefaultAnnouncement
 local MESSAGE_LIMIT = 255
-local ANNOUNCEMENT_INTERVAL = 30 * 60
+Model.AnnouncementIntervals = { 15, 30, 60, 120 }
 -- Keep live announcement deadlines across guild switches without saving client uptime.
 local announcementAttempts = setmetatable({}, { __mode = "k" })
 local announcementConfirmations = setmetatable({}, { __mode = "k" })
@@ -209,16 +239,29 @@ local function checkedAnnouncementTemplate(value)
     return template
 end
 
+function Model:GetDefaultAnnouncement()
+    return announcementDefaults[Locale.Resolve()] or announcementDefaults.enUS
+end
+
 function Model:GetAnnouncementTemplate()
-    local template = checkedAnnouncementTemplate(self.settings.announcementTemplate)
-    if not template or template == legacyAnnouncement then return Model.DefaultAnnouncement end
-    return template
+    local settings, locale = self.settings, Locale.Resolve()
+    if type(settings.announcementTemplates) ~= "table" then settings.announcementTemplates = {} end
+    if settings.announcementTemplate ~= nil then
+        local legacy = checkedAnnouncementTemplate(settings.announcementTemplate)
+        if legacy and legacy ~= legacyAnnouncement and legacy ~= Model.DefaultAnnouncement
+            and settings.announcementTemplates[locale] == nil then
+            settings.announcementTemplates[locale] = legacy
+        end
+        settings.announcementTemplate = nil
+    end
+    return checkedAnnouncementTemplate(settings.announcementTemplates[locale]) or self:GetDefaultAnnouncement()
 end
 
 function Model:SetAnnouncementTemplate(value)
     local template, reason = checkedAnnouncementTemplate(value)
     if not template then return nil, reason end
-    self.settings.announcementTemplate = template
+    self:GetAnnouncementTemplate()
+    self.settings.announcementTemplates[Locale.Resolve()] = template ~= self:GetDefaultAnnouncement() and template or nil
     return true
 end
 
@@ -234,14 +277,32 @@ function Model:IsAnnouncementEnabled()
     return self.settings.announcementEnabled ~= false
 end
 
+function Model:SetAnnouncementInterval(minutes)
+    for _, interval in ipairs(Model.AnnouncementIntervals) do
+        if minutes == interval then
+            self.settings.announcementMinutes = interval
+            return true
+        end
+    end
+end
+
+function Model:GetAnnouncementInterval()
+    local saved = self.settings.announcementMinutes
+    for _, interval in ipairs(Model.AnnouncementIntervals) do
+        if saved == interval then return interval end
+    end
+    return 30
+end
+
 function Model:AnnouncementRemaining(now, elapsed)
     if not self:IsAnnouncementEnabled() or not timestamp(now) then return nil end
     local lastAt = self.settings.lastAnnouncementAt
+    local interval = self:GetAnnouncementInterval() * 60
     local attempt = announcementAttempts[self.settings]
     if attempt and attempt.wall == lastAt and timestamp(elapsed) and elapsed >= attempt.elapsed then
-        return math.max(0, math.ceil(attempt.elapsed + ANNOUNCEMENT_INTERVAL - elapsed))
+        return math.max(0, math.ceil(attempt.elapsed + interval - elapsed))
     end
-    return timestamp(lastAt) and math.max(0, math.ceil(lastAt + ANNOUNCEMENT_INTERVAL - now)) or 0
+    return timestamp(lastAt) and math.max(0, math.ceil(lastAt + interval - now)) or 0
 end
 
 function Model:ReserveAnnouncement(now, elapsed)
@@ -254,7 +315,15 @@ end
 function Model.AnnouncementRequestsPlus(template)
     template = cleanString(template)
     if not template then return false end
-    if template == Model.DefaultAnnouncement then return true end
+    for _, prompt in pairs(announcementPrompts) do
+        if template == prompt then return true end
+        if template:sub(-#prompt) == prompt then
+            local prefix = trim(template:sub(1, -#prompt - 1))
+            if prefix:match("[.!?]$") or prefix:sub(-3) == "。" or prefix:sub(-3) == "！" or prefix:sub(-3) == "？" then
+                return true
+            end
+        end
+    end
     local text = trim((foldName(template):gsub('«%+»', '"+"'):gsub("[.!]+$", "")))
     local lastSentence = text:match(".*[.!?]%s+(.+)$") or text
     return lastSentence == 'для приглашения напиши "+" в личку'

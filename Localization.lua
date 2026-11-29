@@ -3,6 +3,14 @@ local Localization = {}
 addon.Localization = Localization
 
 local english = {
+    ["Публиковать в «Общем»"] = "Post in General",
+    ["Интервал"] = "Interval",
+    ["%d мин"] = "%d min",
+    ["Общий чат · %d мин"] = "General · %d min",
+    ["По умолчанию"] = "Reset to default",
+    ["Клиент отклонил объявление."] = "The client rejected the announcement.",
+    ["Чат не подтвердил объявление."] = "Chat did not confirm the announcement.",
+    ["WoW заблокировал объявление."] = "WoW blocked the announcement.",
     ["Заметка"] = "Note",
     ["Поиск доступен"] = "Search ready",
     ["Идёт поиск"] = "Searching",

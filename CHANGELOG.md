@@ -1,5 +1,10 @@
 # Antrakt Guild Recruiter changelog
 
+## Unreleased
+
+- General chat announcements follow the interface language. Save separate custom templates for each language or reset to the translated default.
+- Enable or disable General announcements and choose a 15-, 30-, 60-, or 120-minute interval.
+
 ## 1.0.0 — 2026-11-29
 
 First release for World of Warcraft: Forever 1.60.1.

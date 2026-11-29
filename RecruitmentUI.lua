@@ -10,7 +10,7 @@ local maxLevel = 60
 local sampleName = "Арсений"
 local sampleGuild = "Название гильдии"
 local panelWidth, panelHeight = 420, 365
-local candidateHeight, whisperHeight, announcementHeight = 420, 286, 340
+local candidateHeight, whisperHeight, announcementHeight = 420, 286, 378
 local statisticsHeight = 367
 local compactWidth, compactHeight = 244, 84
 local locationSettleSeconds = 2
@@ -32,6 +32,7 @@ local state = { tab = "candidates", page = 1 }
 local recentInviteLines, inviteLineRing, nextInviteLine = {}, {}, 1
 local panel, compact
 local paintSession, loadSettings, setInputActive, runNext, ensurePanel, resizePanel
+local tintButton
 local closeCompactCommand
 local inviteAPI
 local lastError
@@ -486,11 +487,13 @@ local function refresh()
     panel.example:SetTextColor(sampleMessage and 0.92 or 1, sampleMessage and 0.87 or 0.37, sampleMessage and 0.73 or 0.37)
     panel.length:SetText(sampleMessage and (L("%d / 255 байт")):format(#sampleMessage) or "")
     panel.saveWhisper:SetEnabled(not state.session.running and changed and sampleMessage ~= nil)
-    local publicSample, publicError = state.model:RenderAnnouncement(state.guild, panel.announcementTemplate:GetText())
+    local publicText = panel.announcementTemplate:GetText()
+    local publicSample, publicError = state.model:RenderAnnouncement(state.guild, publicText)
     panel.announcementPreview:SetText(publicSample or publicError or "")
     panel.announcementPreview:SetTextColor(publicSample and 0.92 or 1, publicSample and 0.87 or 0.37, publicSample and 0.73 or 0.37)
     panel.saveAnnouncement:SetEnabled(not state.session.running and publicSample ~= nil
-        and panel.announcementTemplate:GetText() ~= state.model:GetAnnouncementTemplate())
+        and publicText ~= state.model:GetAnnouncementTemplate())
+    panel.resetAnnouncement:SetEnabled(not state.session.running and publicText ~= state.model:GetDefaultAnnouncement())
     panel.generalNotice:SetText(state.announcementNotice or "")
     if isCandidate then
         panel.preview:SetText(selected and (preview or err or "") or "")
@@ -946,7 +949,7 @@ local function sendAnnouncement(channel)
     if not ok then
         state.publicSend, state.lastUnconfirmedPost = nil, nil
         if state.model == receipt.model then
-            announcementNotice(L("Клиент отклонил объявление. Следующая попытка через 30 минут."))
+            announcementNotice(L("Клиент отклонил объявление."))
         end
         return
     end
@@ -955,7 +958,7 @@ local function sendAnnouncement(channel)
         if state.publicSend ~= receipt then return end
         state.publicSend = nil
         if state.model == receipt.model then
-            announcementNotice(L("Чат не подтвердил объявление. Следующая попытка через 30 минут."))
+            announcementNotice(L("Чат не подтвердил объявление."))
         end
     end)
 end
@@ -1233,12 +1236,19 @@ paintSession = function()
     else
         panel.announcementCountdown:SetText(L("Объявление ждёт игрового ввода"))
     end
-    panel.openGeneral:SetText(state.model:IsAnnouncementEnabled() and L("Общий чат · 30 мин") or L("Общий чат · выкл."))
+    local minutes = state.model:GetAnnouncementInterval()
+    panel.openGeneral:SetText(state.model:IsAnnouncementEnabled() and L("Общий чат · %d мин"):format(minutes) or L("Общий чат · выкл."))
     if panel.generalView:IsShown() then
         local lastAttempt, lastConfirmed = state.settings.lastAnnouncementAt, state.settings.lastConfirmedAnnouncementAt
         local confirmed = type(lastConfirmed) == "number" and type(lastAttempt) == "number" and lastConfirmed >= lastAttempt
         local stamp = formatSavedTime(confirmed and lastConfirmed or lastAttempt)
         panel.announcementHistory:SetText(stamp and ((confirmed and L("Последняя публикация ") or L("Последняя попытка ")) .. stamp) or "")
+        for value, control in pairs(panel.announcementIntervals) do
+            control.selected = value == minutes
+            control:SetText(L("%d мин"):format(value))
+            control:SetEnabled(state.model:IsAnnouncementEnabled())
+            tintButton(control, false)
+        end
     end
     if panel.editorsLocked ~= session.running then
         panel.editorsLocked = session.running
@@ -1291,6 +1301,7 @@ local function toggleSession()
     local template = panel.template:GetText()
     local preview, err = state.model:Render(sampleName, guild, template)
     if not preview then display(err) return end
+    local publicLocale = Locale.Resolve()
     local publicTemplate = panel.announcementTemplate:GetText()
     local announcementEnabled = state.model:IsAnnouncementEnabled()
     if announcementEnabled then
@@ -1313,7 +1324,7 @@ local function toggleSession()
         return
     end
     local timestamp, elapsed = now(), runtimeClock()
-    if state.model ~= model or state.session ~= previous then return end
+    if state.model ~= model or state.session ~= previous or Locale.Resolve() ~= publicLocale then return end
     if announcementEnabled then model:SetAnnouncementTemplate(publicTemplate) end
     state.announcementInvalid = nil
     model:SetTemplate(template)
@@ -1440,7 +1451,7 @@ end
 
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 
-local function tintButton(item, hover)
+tintButton = function(item, hover)
     if item:IsEnabled() == false then
         item:SetBackdropColor(0.08, 0.11, 0.13, 1)
         item:SetBackdropBorderColor(0.17, 0.23, 0.26, 1)
@@ -1606,6 +1617,11 @@ loadSettings = function()
     end
     paintRepeat()
     panel.template:SetText(state.model:GetTemplate())
+    if panel.announcementDraftOwner ~= state.model then
+        panel.announcementDraftOwner, panel.announcementDrafts = state.model, {}
+    end
+    panel.announcementLocale = Locale.Resolve()
+    panel.announcementDrafts[panel.announcementLocale] = nil
     panel.announcementTemplate:SetText(state.model:GetAnnouncementTemplate())
     state.loadingSettings = nil
 end
@@ -1949,11 +1965,11 @@ local function build()
     label(settingsView, "Плашка при входе", 14, "TOPLEFT", 258, -245)
     if addon.OpenGuildManagement then
         panel.openWhisper = button(settingsView, "Текст лички", 124, 18, -270, function() showView("whisper") end)
-        panel.openGeneral = button(settingsView, "Общий чат · 30 мин", 148, 148, -270, function() showView("general") end)
+        panel.openGeneral = button(settingsView, "", 148, 148, -270, function() showView("general") end)
         panel.openManagement = button(settingsView, "Гильдия", 100, 302, -270, addon.OpenGuildManagement)
     else
         panel.openWhisper = button(settingsView, "Текст лички", 186, 18, -270, function() showView("whisper") end)
-        panel.openGeneral = button(settingsView, "Общий чат · 30 мин", 188, 214, -270, function() showView("general") end)
+        panel.openGeneral = button(settingsView, "", 188, 214, -270, function() showView("general") end)
     end
     panel.mainNotice = label(settingsView, "", 13, "TOPLEFT", 18, -305)
     panel.mainNotice:SetWidth(266)
@@ -2003,7 +2019,7 @@ local function build()
 
     panel.announcementEnabled = CreateFrame("CheckButton", nil, general, "UICheckButtonTemplate")
     panel.announcementEnabled:SetPoint("TOPLEFT", 14, -101)
-    label(general, "Публиковать в «Общем» каждые 30 минут", 14, "TOPLEFT", 47, -111)
+    label(general, "Публиковать в «Общем»", 14, "TOPLEFT", 47, -111)
     panel.announcementEnabled:SetScript("OnClick", function(self)
         local model, guildKey = state.model, state.guildKey
         local checked = self:GetChecked() == true
@@ -2014,20 +2030,35 @@ local function build()
             self:SetChecked(model:IsAnnouncementEnabled())
         end
     end)
-    panel.announcementCountdown = label(general, "", 15, "TOPLEFT", 18, -144)
+    label(general, "Интервал", 14, "TOPLEFT", 18, -144)
+    panel.announcementIntervals = {}
+    for index, value in ipairs(Model.AnnouncementIntervals) do
+        local minutes = value
+        panel.announcementIntervals[minutes] = button(general, "", 66, 118 + (index - 1) * 72, -134, function()
+            local model, guildKey = state.model, state.guildKey
+            if ownsSettings(model, guildKey) and model:IsAnnouncementEnabled() then
+                model:SetAnnouncementInterval(minutes)
+                refresh()
+            end
+        end)
+    end
+    panel.announcementCountdown = label(general, "", 15, "TOPLEFT", 18, -178)
     panel.announcementCountdown:SetTextColor(0.98, 0.84, 0.56)
-    divider(general, -169)
-    label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -181)
-    panel.announcementTemplate = input(general, 379, 22, -201, 255)
+    divider(general, -203)
+    label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -218)
+    panel.announcementTemplate = input(general, 379, 22, -249, 255)
     panel.announcementTemplate:SetScript("OnTextChanged", refresh)
-    local function saveAnnouncement()
+    local function saveAnnouncement(_, useDefault)
         local editor, model, guildKey = panel.announcementTemplate, state.model, state.guildKey
         if state.session.running then editor:ClearFocus() return end
-        local text = editor:GetText()
-        if not ownsSettings(model, guildKey) or state.session.running then return end
+        local locale = Locale.Resolve()
+        local text = useDefault == true and model:GetDefaultAnnouncement() or editor:GetText()
+        if not ownsSettings(model, guildKey) or state.session.running or Locale.Resolve() ~= locale then return end
         local message, err = model:RenderAnnouncement(state.guild, text)
         if message then
             model:SetAnnouncementTemplate(text)
+            panel.announcementDrafts[locale] = nil
+            state.announcementInvalid = nil
             editor:SetText(model:GetAnnouncementTemplate())
             if state.model ~= model then return end
             editor:ClearFocus()
@@ -2036,15 +2067,16 @@ local function build()
         announcementNotice(message and L("Объявление сохранено.") or err)
     end
     panel.announcementTemplate:SetScript("OnEnterPressed", saveAnnouncement)
-    panel.announcementPreview = label(general, "", 14, "TOPLEFT", 18, -238)
+    panel.resetAnnouncement = button(general, "По умолчанию", 124, 278, -211, function() saveAnnouncement(nil, true) end)
+    panel.announcementPreview = label(general, "", 14, "TOPLEFT", 18, -280)
     panel.announcementPreview:SetWidth(384)
     panel.announcementPreview:SetMaxLines(3)
-    panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -285)
+    panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -330)
     panel.announcementHistory:SetWidth(282)
     panel.announcementHistory:SetMaxLines(1)
     panel.announcementHistory:SetTextColor(0.68, 0.76, 0.80)
-    panel.saveAnnouncement = button(general, "Сохранить", 96, 306, -286, saveAnnouncement, true)
-    panel.generalNotice = label(general, "", 13, "TOPLEFT", 18, -306)
+    panel.saveAnnouncement = button(general, "Сохранить", 96, 306, -324, saveAnnouncement, true)
+    panel.generalNotice = label(general, "", 13, "TOPLEFT", 18, -348)
     panel.generalNotice:SetWidth(280)
     panel.generalNotice:SetMaxLines(2)
     panel.settingsEditors = {
@@ -2270,7 +2302,7 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
             if state.publicSend == request and state.model == request.model then
                 state.publicSend = nil
                 if state.lastUnconfirmedPost == request then state.lastUnconfirmedPost = nil end
-                announcementNotice(L("WoW заблокировал объявление. Следующая попытка через 30 минут."))
+                announcementNotice(L("WoW заблокировал объявление."))
             elseif request.attempt then
                 request.model:ResolveWhisper(request.attempt, false)
                 local elapsed = runtimeClock()
@@ -2374,6 +2406,15 @@ BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (
 Locale.Observe(function()
     BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
     if not panel or not state.model then return end
+    local locale, previous, model = Locale.Resolve(), panel.announcementLocale, state.model
+    if previous and previous ~= locale then
+        local draft = panel.announcementTemplate:GetText()
+        if state.model ~= model or panel.announcementLocale ~= previous or Locale.Resolve() ~= locale then return end
+        panel.announcementDrafts[previous] = draft
+        panel.announcementLocale = locale
+        state.announcementInvalid = nil
+        panel.announcementTemplate:SetText(panel.announcementDrafts[locale] or model:GetAnnouncementTemplate())
+    end
     display(nil)
     announcementNotice(nil)
     panel.detailsToggle:SetText(panel.settingsView:IsShown() and L("Кандидаты") or L("Настройки"))

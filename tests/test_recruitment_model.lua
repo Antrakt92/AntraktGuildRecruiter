@@ -100,6 +100,47 @@ equal(public:RenderAnnouncement("Моя Гильдия", "{first}"), nil, "priva
 equal(public:SetAnnouncementTemplate("Набор для {name}"), nil, "invalid placeholder cannot be persisted")
 local malformedPublic = Model.New({ announcementTemplate = "Набор для {name}" })
 equal(malformedPublic:GetAnnouncementTemplate(), Model.DefaultAnnouncement, "saved invalid announcement recovers with defaults")
+do
+    local oldDB = GuildWelcomeForeverDB
+    GuildWelcomeForeverDB = { forceLocale = "ruRU" }
+    local settings = { announcementTemplate = "Свой текст для {guild}" }
+    local profile = Model.New(settings)
+    equal(profile:GetAnnouncementTemplate(), "Свой текст для {guild}", "legacy custom text is kept in the active locale")
+    local seen = {}
+    for _, locale in ipairs(namespace.Localization.Options) do
+        if locale ~= "auto" then
+            assert(namespace.Localization.Set(locale))
+            local template = profile:GetDefaultAnnouncement()
+            local rendered = assert(profile:RenderAnnouncement(string.rep("Ü", 24), template))
+            assert(not seen[template] and rendered:find(string.rep("Ü", 24), 1, true), locale)
+            assert(Model.AnnouncementRequestsPlus(template), locale)
+            local prompt = template:match(".*[%.!?] (.+)$")
+            if prompt and Model.AnnouncementRequestsPlus(prompt) then
+                assert(Model.AnnouncementRequestsPlus("{guild}! " .. prompt), locale)
+            end
+            seen[template] = true
+        end
+    end
+    assert(namespace.Localization.Set("enUS"))
+    assert(profile:GetAnnouncementTemplate():find("is recruiting", 1, true))
+    assert(profile:SetAnnouncementTemplate("Join {guild}!"))
+    assert(namespace.Localization.Set("ruRU"))
+    equal(Model.New(settings):GetAnnouncementTemplate(), "Свой текст для {guild}", "switching back restores the saved custom text")
+    equal(Model.New({ announcementTemplate = Model.DefaultAnnouncement }):GetAnnouncementTemplate(), Model.DefaultAnnouncement,
+        "an old implicitly saved default is still the default")
+
+    equal(profile:GetAnnouncementInterval(), 30, "default interval")
+    assert(not profile:SetAnnouncementInterval(1))
+    assert(profile:SetAnnouncementInterval(60))
+    assert(profile:ReserveAnnouncement(now, 100))
+    equal(profile:AnnouncementRemaining(now + day, 101), 3599, "elapsed interval survives a clock jump")
+    equal(Model.New({ lastAnnouncementAt = now, announcementMinutes = 60 }):AnnouncementRemaining(now + 30), 3570,
+        "custom interval remains after reload")
+    assert(profile:SetAnnouncementInterval(15))
+    equal(profile:AnnouncementRemaining(now, 999), 1, "changing the interval keeps the previous send time")
+    assert(profile:ReserveAnnouncement(now, 1000))
+    GuildWelcomeForeverDB = oldDB
+end
 equal(public:RenderAnnouncement("  ", "{guild}"), "Название гильдии", "blank guild has a visible placeholder")
 equal(public:RenderAnnouncement("Моя Гильдия", "/join Общий"), nil, "public command refused")
 equal(public:RenderAnnouncement("Моя Гильдия", string.rep("ф", 123) .. "{guild}"), nil, "public byte limit after substitution")
