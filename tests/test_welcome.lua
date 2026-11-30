@@ -36,6 +36,7 @@ function CreateFrame(_, name)
         end,
     })
     frame.CreateFontString = CreateFrame
+    frame.CreateTexture = CreateFrame
     eventFrame = eventFrame or frame
     if name then _G[name] = frame end
     return frame

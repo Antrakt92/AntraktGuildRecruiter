@@ -79,6 +79,8 @@ if not keyboardFallback then
     function methods:GetPropagateKeyboardInput() return self.propagate end
 end
 function methods:SetSize(width, height) self.width, self.height = width, height end
+function methods:SetWidth(width) self.width = width end
+function methods:SetPoint(...) self.point = { ... } end
 function methods:SetFrameStrata(strata) self.strata = strata end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
@@ -538,8 +540,11 @@ if fullRuntime then
     equal(panel.shown, false)
     equal(badge.toggle.text, resumeAfterRelog and "Стоп" or "Старт")
     equal(#announcements, 0)
-    equal(badge.width, 244)
+    equal(badge.width, 264)
     equal(badge.height, 84)
+    assert(badge.detail.point[2] + badge.detail.width <= badge.toggle.point[2])
+    assert(badge.invites.parent.point[2] + badge.invites.width <= badge.width + badge.quickReplies.point[2] - badge.quickReplies.width)
+    assert(badge.expand.point[2] + badge.expand.width < badge.width)
     equal(badge.invites.text, resumeAfterRelog and "Инвайты 0/7" or "Инвайты 0/0")
     equal(panel.settingsView.shown, true)
     equal(panel.detailsView.shown, false)
@@ -868,7 +873,7 @@ loadModule("GuildIdentity.lua")
 loadModule("ChatDraft.lua")
 local windowStub = addon.RecruitmentWindow
 loadModule("RecruitmentWindow.lua")
-windowStub.Fit, addon.RecruitmentWindow = addon.RecruitmentWindow.Fit, windowStub
+for name, method in pairs(windowStub) do addon.RecruitmentWindow[name] = method end
 loadModule("RecruitmentModel.lua")
 loadModule("RecruitmentScan.lua")
 loadModule("RecruitmentSession.lua")

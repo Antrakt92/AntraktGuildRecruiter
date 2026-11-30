@@ -9,7 +9,8 @@ local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
 local pendingAction, actionStatus
-local activityWidth, activityHeight, notesWidth, maximumHeight = 748, 388, 146, 466
+local activityWidth, notesWidth, maximumHeight = 748, 146, 466
+local journalTop, journalRowHeight, journalFooterHeight = 128, 25, 41
 local windowWidth = activityWidth + notesWidth
 local noteTooltip, hoveredNote
 local observations, knownIds, removedIds = {}, {}, {}
@@ -709,21 +710,29 @@ local function render()
         end
         if member then
             local linked = member.guid == selection
-            row.background:SetColorTexture(linked and 0.23 or 0.10, linked and 0.28 or 0.15, 0.20, 1)
+            Window.RowTint(row.background, index, linked)
             row.name:SetText(member.name or L("Имя недоступно"))
             row.rank:SetText(member.rank or "—")
             row.age:SetText(tenureText(member))
             local nextRank = member.order and roster.ranksByOrder[member.order - 1]
             row.suggested:SetText(member.protected and L("Защищён") or (filter == "promote" and (nextRank or L("След. ранг")) or ""))
             row.note:SetText(member.note or "—")
-            local activity = "—"
+            local activity, online = "—", false
             if member.offline then
                 activity = member.offline >= 24 and (L("%d дн. назад")):format(math.floor(member.offline / 24))
                     or (L("%d ч. назад")):format(member.offline)
             elseif presence and (member.presence == presence.Online or member.presence == presence.Away
-                or member.presence == presence.Busy) then activity = L("В игре")
-            elseif presence and member.presence == presence.OnlineMobile then activity = L("Мобильный чат") end
+                or member.presence == presence.Busy) then
+                activity, online = L("В игре"), true
+            elseif presence and member.presence == presence.OnlineMobile then
+                activity = L("Мобильный чат")
+            end
             row.activity:SetText(activity)
+            if online then
+                row.activity:SetTextColor(0.53, 0.86, 0.73)
+            else
+                row.activity:SetTextColor(0.74, 0.81, 0.86)
+            end
         end
     end
     local range = #rows > 0 and ("%d–%d / "):format(offset + 1, math.min(offset + pageSize, #rows)) or ""
@@ -840,7 +849,7 @@ local function label(parent, x, y, width, text, font)
     return item
 end
 
-local function button(parent, x, y, width, text, click, secure)
+local function button(parent, x, y, width, text, click, secure, danger)
     local item = CreateFrame("Button", nil, parent, secure and "BackdropTemplate,SecureActionButtonTemplate" or "BackdropTemplate")
     item:SetSize(width, 24)
     item:SetPoint("TOPLEFT", x, y)
@@ -853,9 +862,20 @@ local function button(parent, x, y, width, text, click, secure)
     if click then item:SetScript("OnClick", click) end
     local function paint(hot)
         local enabled = item:IsEnabled()
-        item:SetBackdropColor(hot and 0.15 or 0.10, hot and 0.24 or 0.15, hot and 0.27 or 0.18, 1)
-        item:SetBackdropBorderColor(0.28, 0.41, 0.46, 1)
-        caption:SetTextColor(enabled and 0.92 or 0.52, enabled and 0.94 or 0.57, enabled and 0.97 or 0.61)
+        if item.tab and not enabled then
+            item:SetBackdropColor(0.14, 0.26, 0.25, 1)
+            item:SetBackdropBorderColor(0.32, 0.56, 0.51, 1)
+            caption:SetTextColor(0.84, 0.98, 0.93)
+        elseif enabled and danger then
+            item:SetBackdropColor(hot and 0.36 or 0.20, 0.13, 0.16, 1)
+            item:SetBackdropBorderColor(0.49, 0.29, 0.33, 1)
+            caption:SetTextColor(1, 0.77, 0.76)
+        else
+            item:SetBackdropColor(hot and enabled and 0.14 or 0.092, hot and enabled and 0.22 or 0.13,
+                hot and enabled and 0.26 or 0.17, 1)
+            item:SetBackdropBorderColor(0.25, 0.35, 0.42, 1)
+            caption:SetTextColor(enabled and 0.92 or 0.52, enabled and 0.94 or 0.57, enabled and 0.97 or 0.61)
+        end
     end
     item:SetScript("OnEnter", function() paint(true) end)
     item:SetScript("OnLeave", function() paint(false) end)
@@ -890,7 +910,7 @@ local function fitRoster(frame)
 end
 
 local function fitActivity(frame)
-    Window.Fit(frame, activityWidth, activityHeight)
+    Window.Fit(frame, activityWidth, frame.contentHeight or journalTop + journalRowHeight + journalFooterHeight)
 end
 
 local function nextRank(current, includeAll)
@@ -945,10 +965,12 @@ local function renderActivity()
     frame.headings[2]:SetText(rankBy and L("Приглашения") or L("Действие"))
     frame.headings[3]:SetText(rankBy and L("Исключения") or L("Кого"))
     frame.headings[4]:SetText(rankBy and "" or L("Когда"))
+    local visible = 0
     for index, row in ipairs(frame.entries) do
         local record = list[(frame.page - 1) * pageSize + index]
         row:SetShown(record ~= nil)
         if record then
+            visible = visible + 1
             local age = record.age
             row.columns[1]:SetText(record.name or record.first or L("Неизвестно"))
             row.columns[2]:SetText(rankBy and tostring(record.invite) or L(activityLabels[record.kind]))
@@ -961,20 +983,24 @@ local function renderActivity()
     frame.paging:SetText(("%d / %d"):format(frame.page, pages))
     frame.previous:SetEnabled(frame.page > 1)
     frame.next:SetEnabled(frame.page < pages)
+    local height = journalTop + math.max(1, visible) * journalRowHeight + journalFooterHeight
+    if frame.contentHeight ~= height then
+        frame.contentHeight = height
+        frame:SetHeight(height)
+        fitActivity(frame)
+    end
 end
 
 local function openActivity()
     if not activityWindow then
         local frame = CreateFrame("Frame", "GuildRecruiterForeverActivity", UIParent, "BackdropTemplate")
         frame:Hide()
-        frame:SetSize(activityWidth, activityHeight)
+        frame:SetSize(activityWidth, journalTop + journalRowHeight + journalFooterHeight)
         frame:SetPoint("CENTER")
         frame:SetFrameStrata("DIALOG")
         frame:SetFrameLevel(panel:GetFrameLevel() + 5)
         frame:EnableMouse(true)
-        frame:SetBackdrop(surface)
-        frame:SetBackdropColor(0.043, 0.065, 0.082, 1)
-        frame:SetBackdropBorderColor(0.36, 0.46, 0.50, 1)
+        Window.Style(frame, 59)
         label(frame, 16, -10, 540, "Журнал гильдии", "GameFontNormalLarge")
         frame.summary = label(frame, 16, -39, 716)
         button(frame, 704, -9, 28, "×", function() frame:Hide() end)
@@ -986,21 +1012,31 @@ local function openActivity()
         frame.eventsTab = button(frame, 16, -68, 110, "События", function() choose(nil) end)
         frame.invitesTab = button(frame, 132, -68, 155, "Топ приглашений", function() choose("invite") end)
         frame.removalsTab = button(frame, 293, -68, 155, "Топ исключений", function() choose("remove") end)
+        frame.eventsTab.tab, frame.invitesTab.tab, frame.removalsTab.tab = true, true, true
         frame.headings, frame.entries, frame.page = {}, {}, 1
         local left = { 16, 246, 389, 607 }
         local widths = { 224, 139, 212, 125 }
         for column, x in ipairs(left) do frame.headings[column] = label(frame, x, -108, widths[column], "", "GameFontNormal") end
         for index = 1, pageSize do
             local row = CreateFrame("Frame", nil, frame)
-            row:SetPoint("TOPLEFT", 0, -128 - (index - 1) * 25)
-            row:SetSize(activityWidth, 25)
+            row:SetPoint("TOPLEFT", 16, -journalTop - (index - 1) * journalRowHeight)
+            row:SetSize(activityWidth - 32, journalRowHeight - 1)
+            local background = row:CreateTexture(nil, "BACKGROUND")
+            background:SetAllPoints()
+            Window.RowTint(background, index)
             row.columns = {}
-            for column, x in ipairs(left) do row.columns[column] = label(row, x, -3, widths[column]) end
+            for column, x in ipairs(left) do row.columns[column] = label(row, x - 16, -3, widths[column]) end
             frame.entries[index] = row
         end
-        frame.paging = label(frame, 592, -350, 50)
-        frame.previous = button(frame, 652, -348, 37, "‹", function() frame.page = frame.page - 1 renderActivity() end)
-        frame.next = button(frame, 695, -348, 37, "›", function() frame.page = frame.page + 1 renderActivity() end)
+        frame.paging = label(frame, 592, 0, 50)
+        frame.previous = button(frame, 652, 0, 37, "‹", function() frame.page = frame.page - 1 renderActivity() end)
+        frame.next = button(frame, 695, 0, 37, "›", function() frame.page = frame.page + 1 renderActivity() end)
+        frame.previous:ClearAllPoints()
+        frame.previous:SetPoint("BOTTOMLEFT", 652, 10)
+        frame.next:ClearAllPoints()
+        frame.next:SetPoint("BOTTOMLEFT", 695, 10)
+        frame.paging:ClearAllPoints()
+        frame.paging:SetPoint("BOTTOMLEFT", 592, 14)
         frame:EnableMouseWheel(true)
         frame:SetScript("OnMouseWheel", function(_, delta)
             if delta ~= 0 then
@@ -1008,7 +1044,9 @@ local function openActivity()
                 renderActivity()
             end
         end)
-        frame.personal = label(frame, 16, -350, 570)
+        frame.personal = label(frame, 16, 0, 570)
+        frame.personal:ClearAllPoints()
+        frame.personal:SetPoint("BOTTOMLEFT", 16, 14)
         UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
         activityWindow = frame
     end
@@ -1025,9 +1063,7 @@ local function build()
     frame.rulesOpen, frame.historyOpen = false, false
     frame:SetFrameStrata("DIALOG")
     frame:EnableMouse(true)
-    frame:SetBackdrop(surface)
-    frame:SetBackdropColor(0.043, 0.065, 0.082, 0.98)
-    frame:SetBackdropBorderColor(0.36, 0.46, 0.50, 1)
+    Window.Style(frame, 62)
     local header = CreateFrame("Frame", nil, frame)
     header:SetPoint("TOPLEFT")
     header:SetSize(700 + notesWidth, 38)
@@ -1046,7 +1082,7 @@ local function build()
             filter, offset, actionStatus = mode, 0, nil
             render()
         end)
-        control.mode = mode
+        control.mode, control.tab = mode, true
         frame.filters[index] = control
         x = x + choice[3] + 6
     end
@@ -1135,7 +1171,7 @@ local function build()
         row.actionGroup:Hide()
         row.controls = {}
         for actionIndex, spec in ipairs({ { promote, "↑" }, { demote, "↓" }, { remove, "×" } }) do
-            local control = button(row.actionGroup, (actionIndex - 1) * 28, 0, 26, spec[2], nil, true)
+            local control = button(row.actionGroup, (actionIndex - 1) * 28, 0, 26, spec[2], nil, true, spec[1] == remove)
             control.action = spec[1]
             control:EnableMouseWheel(true)
             control:SetScript("OnMouseWheel", scrollWithWheel)

@@ -25,6 +25,8 @@ end
 function methods:SetAttribute(key, value) self.attributes[key] = value end
 function methods:RegisterEvent(event) self.events[event] = true end
 function methods:SetEnabled(value) self.enabled = value end
+function methods:IsEnabled() return self.enabled ~= false end
+function methods:SetPoint(...) self.point = { ... } end
 function methods:IsShown() return self.shown end
 function methods:IsVisible()
     return self.shown and (not self.parent or not self.parent.IsVisible or self.parent:IsVisible())
@@ -846,10 +848,14 @@ do
     assert(activity.entries[1].columns[2].text == "2")
     assert(activity.entries[1].columns[3].text == "0")
     assert(activity.entries[2].columns[2].text == "1")
+    assert(activity:GetHeight() == 219, "two leaderboard rows should fit without empty space")
     click(activity.removalsTab)
     assert(activity.entries[1].columns[1].text == member.name)
     assert(activity.entries[1].columns[3].text == "1")
     assert(not activity.entries[2].shown)
+    assert(activity:GetHeight() == 194, "the journal should shrink for a one-row leaderboard")
+    assert(activity.previous.point[1] == "BOTTOMLEFT" and activity.personal.point[1] == "BOTTOMLEFT",
+        "pagination and personal totals must follow the bottom of the journal")
     for index = 6, 13 do
         log[index] = { "quit", "Участник " .. index, nil, nil, 0, 0, 0, 1 }
     end
@@ -860,8 +866,10 @@ do
     assert(addon.GetPersonalGuildInviteTargets("club:701") == firstTargets, "unchanged counts keep the cached map")
     click(activity.eventsTab)
     assert(activity.paging.text == "1 / 2")
+    assert(activity:GetHeight() == 369, "eight rows fit on a full journal page")
     activity.scripts.OnMouseWheel(activity, -1)
     assert(activity.paging.text == "2 / 2")
+    assert(activity:GetHeight() == 294, "the last journal page fits its five rows")
     assert(activity.entries[1].columns[2].text == "Исключил")
     log = {
         { "invite", self.name, member.name, nil, 0, 0, 1, 0 },

@@ -2,6 +2,30 @@ local _, addon = ...
 local layout = {}
 addon.RecruitmentWindow = layout
 
+local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
+
+function layout.Style(frame, headerHeight)
+    frame:SetBackdrop(surface)
+    frame:SetBackdropColor(0.048, 0.063, 0.082, 0.99)
+    frame:SetBackdropBorderColor(0.24, 0.32, 0.39, 1)
+    if not headerHeight then return end
+    local header = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+    header:SetPoint("TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", -1, -1)
+    header:SetHeight(headerHeight)
+    header:SetColorTexture(0.075, 0.10, 0.13, 1)
+end
+
+function layout.RowTint(texture, index, selected)
+    if selected then
+        texture:SetColorTexture(0.14, 0.26, 0.25, 1)
+    elseif index % 2 == 0 then
+        texture:SetColorTexture(0.078, 0.108, 0.14, 1)
+    else
+        texture:SetColorTexture(0.092, 0.128, 0.16, 1)
+    end
+end
+
 local attached = {}
 local isSecret = issecretvalue or function() return false end
 local viewportMargin = 24
