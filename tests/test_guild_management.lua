@@ -1212,6 +1212,50 @@ do
     emit("GUILD_EVENT_LOG_UPDATE")
     assert(activity.entries[1].columns[2].text == "25")
     assert(activity.entries[1].columns[3].text == "1")
+
+    requests = logRequests
+    click(refreshLog)
+    combat = true
+    advance(3)
+    assert(logRequests == requests, "a deferred journal refresh must not query in combat")
+    combat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(logRequests == requests + 1, "a pending user refresh must resume after combat despite prior cached rows")
+    emit("GUILD_EVENT_LOG_UPDATE")
+
+    advance(3)
+    click(refreshLog)
+    log = {
+        { "invite", self.name, secret, nil, 0, 0, 0, 1 },
+        { "join", newcomer.name, nil, nil, 0, 0, 0, secret },
+    }
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(activity.entries[1].columns[2].text == "1", "a clean actor still contributes to the invitations count")
+    assert(activity.summary.text:find("записей получено: 2", 1, true))
+    assert(activity.summary.text:find("часть данных недоступна", 1, true),
+        "unavailable targets or dates must mark the journal as partial")
+
+    advance(3)
+    requests = logRequests
+    click(refreshLog)
+    combat = true
+    click(refreshLog)
+    combat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(logRequests == requests + 1, "the in-flight request owns the untagged response window")
+    advance(20)
+    assert(logRequests == requests + 1, "an unresolved refresh cannot start before the response window closes")
+    advance(1)
+    assert(logRequests == requests + 2, "the second refresh gets a bounded retry when the first request never replies")
+    advance(25)
+    assert(logRequests == requests + 2, "a single repeat request must not become periodic polling")
+
+    click(refreshLog)
+    click(refreshLog)
+    assert(logRequests == requests + 3)
+    emit("GUILD_EVENT_LOG_UPDATE")
+    advance(25)
+    assert(logRequests == requests + 3, "a readable in-flight response coalesces the second user refresh")
 end
 
 io.write("GuildManagement: roster, tenure, journal, leaderboard, rank rules, protection, scrolling and direct actions passed\n")

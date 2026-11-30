@@ -26,7 +26,7 @@ local filterHints = {
     promote = "Настрой стаж и последний вход для каждого ранга в «Правилах».",
 }
 local settingsRank, rankFilter, journalGuild, journalRequestedAt
-local journalLastAttemptAt, journalFenceUntil, journalRetry
+local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
 local journalActivity, activityWindow, journalReadRetried, journalNeedsRoster
 local badgeWantsJournal
 local historyIndex = 1
@@ -210,6 +210,7 @@ local function snapshot()
         membershipEvents = {}
         pendingAction, actionStatus, settingsRank, rankFilter, journalGuild = nil, nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyIndex = nil, nil, 1
+        journalForceGuild, journalForceWait = nil, nil
         journalActivity, journalReadRetried, journalNeedsRoster = nil, nil, nil
         if key then
             local db = GuildWelcomeForeverDB
@@ -336,18 +337,23 @@ local function journalWindowVisible()
     return (panel and panel:IsShown()) or (activityWindow and activityWindow:IsShown())
 end
 
-local function scheduleJournal(delay, force)
-    if journalRetry then
-        if force then journalRetry.forceGuild = guild end
-        return
-    end
-    local retry = { forceGuild = force and guild or nil }
-    journalRetry = retry
+local function scheduleJournal(delay)
+    if journalRetry then return end
+    journalRetry = true
     C_Timer.After(delay, function()
         journalRetry = nil
-        if badgeWantsJournal or journalWindowVisible() then
-            requestJournal(retry.forceGuild ~= nil and retry.forceGuild == guild)
-        end
+        if badgeWantsJournal or journalWindowVisible() then requestJournal() end
+    end)
+end
+
+local function awaitJournalRefresh(now)
+    if journalForceWait then return end
+    local wait = {}
+    journalForceWait = wait
+    C_Timer.After(journalRequestedAt + journalReplyLifetime + 1 - now, function()
+        if journalForceWait ~= wait then return end
+        journalForceWait = nil
+        if badgeWantsJournal or journalWindowVisible() then requestJournal() end
     end)
 end
 
@@ -358,26 +364,33 @@ local function retryJournalRead(requestedAt, elapsed)
 end
 
 requestJournal = function(force)
+    local owner, ownedProfile = guild, profile
     local now = journalClock()
-    if not now or not guild or inCombat() or type(QueryGuildEventLog) ~= "function"
-        or guildContext() ~= guild then return end
+    if not now or not owner or type(QueryGuildEventLog) ~= "function" or guildContext() ~= owner
+        or guild ~= owner or profile ~= ownedProfile then return end
+    if force then journalForceGuild = owner end
     if journalRequestedAt and now - journalRequestedAt > journalReplyLifetime then
         journalRequestedAt, journalGuild = nil, nil
     end
-    -- The result event is shared and untagged. A manual refresh can reuse the request in flight.
-    if journalRequestedAt then return end
+    -- The result event is untagged. Reuse the in-flight request or retry once after its response window.
+    if journalRequestedAt then
+        if journalForceGuild == owner then awaitJournalRefresh(now) end
+        return
+    end
+    if inCombat() or guild ~= owner or profile ~= ownedProfile then return end
+    force = journalForceGuild == owner
     local retryTenure = journalNeedsRoster and roster and roster.complete
     if not force and journalGuild == guild and not retryTenure then return end
     if journalLastAttemptAt and now - journalLastAttemptAt < 3 then
-        if retryTenure or force then scheduleJournal(journalLastAttemptAt + 3 - now, force) end
+        if retryTenure or force then scheduleJournal(journalLastAttemptAt + 3 - now) end
         return
     end
     if journalFenceUntil and now <= journalFenceUntil then
         -- The shared event buffer carries no guild ID. Wait for the old request's reply window to close.
-        scheduleJournal(journalFenceUntil - now + 1, force)
+        scheduleJournal(journalFenceUntil - now + 1)
         return
     end
-    if force then journalReadRetried = nil end
+    if force then journalReadRetried, journalForceGuild, journalForceWait = nil, nil, nil end
     if retryTenure then journalNeedsRoster = nil end
     journalGuild, journalRequestedAt, journalLastAttemptAt = guild, now, now
     if not pcall(QueryGuildEventLog) then journalGuild, journalRequestedAt = nil, nil end
@@ -454,8 +467,10 @@ local function importJournal()
             if years and months and days and hours then
                 age = (years * 360 + months * 28 + days) * day + hours * 3600
             end
+            local directed = kind == "invite" or kind == "remove"
+            if not firstName or not age or (directed and not secondName) then activity.unread = activity.unread + 1 end
             activity.rows[#activity.rows + 1] = { kind = kind, first = firstName, second = secondName, age = age }
-            if kind == "invite" or kind == "remove" then
+            if directed then
                 local actorKey = Model.NameKey(readable(first, "string"))
                 if actorKey then
                     local actor = activity.actors[actorKey] or { name = firstName, invite = 0, remove = 0 }
@@ -465,8 +480,6 @@ local function importJournal()
                         local targetKey = Model.NameKey(readable(second, "string"))
                         if targetKey then inviteTargets[targetKey] = (inviteTargets[targetKey] or 0) + 1 end
                     end
-                else
-                    activity.unread = activity.unread + 1
                 end
             end
             local key
@@ -490,6 +503,7 @@ local function importJournal()
         return
     end
     journalActivity, journalReadRetried = activity, nil
+    journalForceGuild, journalForceWait = nil, nil
     local own = activity.selfKey and activity.actors[activity.selfKey]
     if own and own.invite > (integer(ownedProfile.inviteFloor, 1, 500) or 0) then
         ownedProfile.inviteFloor = own.invite
