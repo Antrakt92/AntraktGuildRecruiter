@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.3.0 — 2026-11-30
+
+- Switch directly between Settings, Candidates, Replies, and Statistics from the top navigation. Settings are grouped, checkbox labels are clickable, and focused fields are easier to spot.
+- The compact panel shows when recruitment needs game input, is waiting for a response, or is on cooldown. Pending replies keep the reply button highlighted while a small indicator pulses.
+- Candidate lists, replies, and the guild journal fit the number of visible rows. The roster highlights hovered rows, online members, and open Rules or History panels.
+- Guild journal refreshes survive combat and retry once if an earlier request never answers. Partial journal data is marked, and readable records still count.
+- Guild join events stay with their original guild. Welcome messages recover from brief interruptions in guild data without adding the same newcomer twice.
+
 ## 1.2.0 — 2026-11-29
 
 - Guild management has separate day limits for Inactive and New members. Rank rules still control promotion and can override inactivity. Invalid threshold edits keep the previous value.
