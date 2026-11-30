@@ -15,19 +15,23 @@ local navigationHeight = 34
 local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
 local whisperHeight, announcementHeight = 286, 378
 local statisticsHeight = 367
-local compactWidth, compactHeight = 264, 84
+local compactWidth, compactHeight = 264, 106
 local locationSettleSeconds = 2
 local chatConfirmationSeconds = 10
 local chatEchoLifetime = 300
 local inviteReceiptLimit, inviteReceiptSettle = 128, 5
 local automaticInviteLifetime = 30 * 60
 local forever = WOW_PROJECT_ID == (WOW_PROJECT_CAMELOT or 18)
-local compactActivity = {
-    search = "Поиск доступен", waiting = "Идёт поиск", searchCooldown = "Пауза поиска",
-    whisper = "Личка в очереди", confirming = "Подтверждение", contactCooldown = "Пауза отправки",
-    combat = "Поиск после боя", pvp = "Пауза в PvP", chat = "Пауза при вводе", chatLocked = "Чат ограничен",
-    invite = "Инвайт в очереди", whoWindow = "Открыто окно Who", announce = "Общий чат готов",
-    locationChanging = "Смена локации",
+local compactInput = {
+    search = "Клик в мире или клавиша · поиск",
+    whisper = "Клик в мире или клавиша · личка",
+    invite = "Клик в мире или клавиша · приглашение",
+    announce = "Клик в мире или клавиша · объявление",
+}
+local compactStatus = {
+    waiting = "Идёт поиск", confirming = "Ждём подтверждение лички…",
+    combat = "Поиск после боя", pvp = "Пауза в PvP", chat = "Ждём завершения ввода текста",
+    chatLocked = "Чат ограничен", whoWindow = "Закрой окно поиска группы", locationChanging = "Смена локации",
 }
 local candidateLifetime = 300
 local pendingDraftLimit = 16
@@ -1326,16 +1330,30 @@ paintSession = function()
         panel.autoInvite:SetEnabled(forever or not session.running)
     end
     if compact then
-        local activity = L(compactActivity[action] or "Работает")
-        if action == "searchCooldown" then
+        local input = state.guild and session.running and compactInput[action]
+        local activity
+        if not state.guild then
+            activity = L("Нет гильдии")
+        elseif not session.running then
+            activity = L("Остановлен")
+        elseif action == "searchCooldown" then
             activity = (session.searchFailures and L("Повтор через %d с") or L("Поиск через %d с")):format(data)
+        elseif action == "contactCooldown" then
+            activity = (L("Личка через %d с")):format(data)
+        else
+            activity = L(input or compactStatus[action] or "Работает")
         end
-        if action == "contactCooldown" then activity = (L("Личка через %d с")):format(data) end
-        compact.detail:SetText(state.guild and (session.running and activity or L("Остановлен")) or L("Нет гильдии"))
+        compact.detail:SetText(activity)
+        compact.detail:SetTextColor(input and 0.99 or 0.74, input and 0.83 or 0.84, input and 0.54 or 0.87)
         compact.summary:SetText((L("Очередь %d · ЛС %d/%d")):format(available, session.sent, whisperTotal))
         compact.invites:SetText((L("Инвайты %d/%s")):format(session.invited, inviteTotal))
-        compact.quickReplies:SetText((L("Ответы %d")):format(replyCount))
-        compact.replyGlow:SetShown(replyCount > 0 and math.floor(runtimeClock() * 2) % 2 == 0)
+        local replies, attention = compact.quickReplies, replyCount > 0
+        replies:SetText((L("Ответы · %d")):format(replyCount))
+        if replies.attention ~= attention then
+            replies.attention = attention
+            tintButton(replies, false)
+        end
+        compact.replyGlow:SetShown(attention and math.floor(elapsed * 2) % 2 == 0)
         if type(compact.commandReply) == "string" then
             local generation, name = compact.commandGeneration, compact.commandReply
             local stillPending
@@ -1346,8 +1364,6 @@ paintSession = function()
             end
             if not stillPending and compact.commandGeneration == generation then closeCompactCommand() end
         end
-        compact.quickReplies:GetFontString():SetTextColor(replyCount > 0 and 0.97 or 0.68,
-            replyCount > 0 and 0.84 or 0.76, replyCount > 0 and 0.61 or 0.80)
         compact.dot:SetColorTexture(session.running and 0.31 or 0.44, session.running and 0.78 or 0.51,
             session.running and 0.60 or 0.56, 1)
         paintSessionToggle(compact.toggle, session.running, state.guild ~= nil)
@@ -1528,6 +1544,11 @@ tintButton = function(item, hover)
     elseif item.accent then
         item:SetBackdropColor(0.15 + lift, 0.34 + lift, 0.29 + lift, 1)
         item:SetBackdropBorderColor(0.29, 0.58, 0.49, 1)
+    elseif item.attention then
+        item:SetBackdropColor(0.29 + lift, 0.21 + lift, 0.12 + lift, 1)
+        item:SetBackdropBorderColor(0.64, 0.48, 0.27, 1)
+        item:GetFontString():SetTextColor(1, 0.88, 0.66)
+        return
     elseif item.navigation then
         item:SetBackdropColor(0.084 + lift, (item.selected and 0.22 or 0.11) + lift,
             (item.selected and 0.22 or 0.15) + lift, 1)
@@ -1756,7 +1777,7 @@ local function showCompact()
         bar.elapsed = 0
         bar:SetSize(compactWidth, compactHeight)
         bar:SetFrameStrata("LOW")
-        Window.Style(bar, 38)
+        Window.Style(bar, 35)
         local handle = CreateFrame("Frame", nil, bar)
         handle:SetPoint("TOPLEFT", 0, 0)
         handle:SetSize(153, 39)
@@ -1767,14 +1788,18 @@ local function showCompact()
         local title = label(handle, "Рекрутер гильдии", 15, "TOPLEFT", 25, -10)
         title:SetWidth(128)
         title:SetMaxLines(1)
-        title:SetTextColor(0.97, 0.84, 0.61)
-        bar.detail = label(handle, "", 12, "TOPLEFT", 25, -27)
-        bar.detail:SetWidth(126)
+        title:SetTextColor(0.96, 0.93, 0.86)
+        local statusPlate = bar:CreateTexture(nil, "BACKGROUND")
+        statusPlate:SetPoint("TOPLEFT", 12, -39)
+        statusPlate:SetPoint("TOPRIGHT", -12, -39)
+        statusPlate:SetHeight(20)
+        statusPlate:SetColorTexture(0.064, 0.094, 0.121, 1)
+        bar.detail = label(bar, "", 13, "TOPLEFT", 20, -42)
+        bar.detail:SetWidth(compactWidth - 40)
         bar.detail:SetMaxLines(1)
-        bar.detail:SetTextColor(0.68, 0.76, 0.80)
         bar.summaryButton = CreateFrame("Button", nil, bar)
         bar.summaryButton:SetSize(compactWidth - 24, 19)
-        bar.summaryButton:SetPoint("TOPLEFT", 12, -43)
+        bar.summaryButton:SetPoint("TOPLEFT", 12, -61)
         bar.summary = label(bar.summaryButton, "", 13, "LEFT", 0, 0)
         bar.summary:SetWidth(compactWidth - 24)
         bar.summary:SetMaxLines(1)
@@ -1789,7 +1814,7 @@ local function showCompact()
         end)
         local inviteButton = CreateFrame("Button", nil, bar)
         inviteButton:SetSize(151, 20)
-        inviteButton:SetPoint("TOPLEFT", 12, -62)
+        inviteButton:SetPoint("TOPLEFT", 12, -81)
         bar.invites = label(inviteButton, "", 13, "LEFT", 0, 0)
         bar.invites:SetWidth(151)
         bar.invites:SetMaxLines(1)
@@ -1803,19 +1828,18 @@ local function showCompact()
             if panel:IsShown() then showView() end
         end)
         Locale.Font(bar.expand:GetFontString(), 18)
-        bar.quickReplies = CreateFrame("Button", nil, bar)
-        bar.quickReplies:SetSize(85, 21)
-        bar.quickReplies:SetPoint("TOPRIGHT", -12, -62)
-        bar.replyGlow = bar.quickReplies:CreateTexture(nil, "BACKGROUND")
-        bar.replyGlow:SetAllPoints()
-        bar.replyGlow:SetColorTexture(0.72, 0.49, 0.15, 0.42)
+        bar.quickReplies = button(bar, "", 85, compactWidth - 97, -81)
+        bar.quickReplies:SetHeight(20)
+        Locale.Font(bar.quickReplies:GetFontString(), 13)
+        bar.replyGlow = bar.quickReplies:CreateTexture(nil, "ARTWORK")
+        bar.replyGlow:SetPoint("LEFT", 2, 0)
+        bar.replyGlow:SetSize(2, 10)
+        bar.replyGlow:SetColorTexture(0.99, 0.77, 0.47, 1)
         bar.replyGlow:Hide()
-        local replyLabel = label(bar.quickReplies, "", 13, "RIGHT", 0, 0)
-        bar.quickReplies:SetFontString(replyLabel)
         if forever then
             bar.commandGeneration = 0
-            bar.command = input(bar, compactWidth - 26, 13, -41, 145)
-            bar.command:SetHeight(21)
+            bar.command = input(bar, compactWidth - 24, 12, -61, 145)
+            bar.command:SetHeight(19)
             bar.command:EnableKeyboard(true)
             bar.command:Hide()
             bar.command:SetScript("OnEditFocusLost", closeCompactCommand)
@@ -1885,7 +1909,10 @@ local function showCompact()
             if forever then return L("ЛКМ — выделить команду. Ctrl+C, Enter, Ctrl+V, Enter. ПКМ — весь список.") end
         end)
         tooltip(handle, "Перетащи, чтобы переместить", function()
-            local status = state.status or ""
+            local status = bar.detail:GetText()
+            if state.status and state.status ~= status then
+                status = status ~= "" and status .. "\n" .. state.status or state.status
+            end
             if state.announcementNotice then
                 status = status ~= "" and status .. "\n" .. state.announcementNotice or state.announcementNotice
             end
@@ -1895,11 +1922,6 @@ local function showCompact()
             if stopped then status = status .. (status ~= "" and "\n" or "") .. L("Последняя остановка ") .. stopped end
             return status
         end)
-        local line = bar:CreateTexture(nil, "BACKGROUND")
-        line:SetPoint("TOPLEFT", 12, -40)
-        line:SetPoint("TOPRIGHT", -12, -40)
-        line:SetHeight(1)
-        line:SetColorTexture(0.20, 0.29, 0.33, 1)
         bar:SetScript("OnUpdate", updateVisibleStatus)
         Window.Fit(bar, compactWidth, compactHeight)
         Window.Attach(bar, handle, GuildWelcomeForeverDB, "recruitmentCompactPosition", { x = -0.34, y = -0.08 })

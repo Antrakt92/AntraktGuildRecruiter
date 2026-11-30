@@ -546,10 +546,15 @@ if fullRuntime then
     equal(badge.toggle.text, resumeAfterRelog and "Стоп" or "Старт")
     equal(#announcements, 0)
     equal(badge.width, 264)
-    equal(badge.height, 84)
-    assert(badge.detail.point[2] + badge.detail.width <= badge.toggle.point[2])
-    assert(badge.invites.parent.point[2] + badge.invites.width <= badge.width + badge.quickReplies.point[2] - badge.quickReplies.width)
+    equal(badge.height, 106)
+    assert(badge.detail.point[3] < badge.toggle.point[3] - badge.toggle.height)
+    assert(badge.detail.point[2] + badge.detail.width < badge.width)
+    assert(badge.invites.parent.point[2] + badge.invites.width <= badge.quickReplies.point[2])
+    assert(badge.summaryButton.point[3] - badge.summaryButton.height >= badge.quickReplies.point[3])
     assert(badge.expand.point[2] + badge.expand.width < badge.width)
+    equal(badge.quickReplies.text, "Ответы · 0")
+    equal(badge.quickReplies.attention, false)
+    if not resumeAfterRelog then equal(badge.detail.text, "Остановлен") end
     equal(badge.invites.text, resumeAfterRelog and "Инвайты 0/7" or "Инвайты 0/0")
     equal(panel.settingsView.shown, true)
     equal(panel.detailsView.shown, false)
@@ -586,9 +591,12 @@ if fullRuntime then
     if combatStart then
         equal(GuildRecruiterForeverInput, nil)
         equal(whoQueries, 0)
+        equal(badge.detail.text, "Поиск после боя")
         combat = false
         emit("PLAYER_REGEN_ENABLED")
         equal(whoQueries, 0)
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(badge.detail.text, "Клик в мире или клавиша · поиск")
         press("W")
     end
     equal(searchFilter, "1-30")
@@ -599,6 +607,8 @@ if fullRuntime then
         whoRows = { { fullName = "Кандидат Мышью", fullGuildName = "", level = 15 } }
         emit("WHO_LIST_UPDATE")
         advance(1)
+        badge.scripts.OnUpdate(badge, 0.5)
+        equal(badge.detail.text, "Клик в мире или клавиша · личка")
         worldClick()
         equal(contacts[1].name, "Кандидат Мышью")
         io.write("GuildWelcomeForever: keyboard fallback after propagation API error passed\n")
@@ -656,12 +666,15 @@ if fullRuntime then
         worldClick()
         equal(inviteCalls, 0)
         click(panel.collapse)
-        equal(badge.quickReplies.text, "Ответы 1")
+        equal(badge.quickReplies.text, "Ответы · 1")
+        local attentionColor = badge.quickReplies.backdropColor
         badge.scripts.OnUpdate(badge, 0.5)
         local glow = badge.replyGlow.shown
         advance(0.5)
         badge.scripts.OnUpdate(badge, 0.5)
         assert(badge.replyGlow.shown ~= glow, "pending replies pulse")
+        assert(badge.quickReplies.attention and badge.quickReplies.backdropColor == attentionColor,
+            "the reply button keeps its accent throughout the pulse")
         local checkInvite = CanGuildInvite
         CanGuildInvite = function() return false end
         click(badge.quickReplies)
@@ -721,6 +734,7 @@ if fullRuntime then
         addon.OnGuildJoin("Альма Длинная")
         equal(badge.command.shown, false)
         equal(badge.replyGlow.shown, false)
+        equal(badge.quickReplies.attention, false)
         equal(panel.rows[1].entry, nil)
         local function inviteReceipt(message, lineId)
             emit("CHAT_MSG_SYSTEM", message, "", "", "", "", "", 0, 0, "", 0, lineId)
@@ -789,7 +803,7 @@ if fullRuntime then
             },
         } }
         emit("PLAYER_GUILD_UPDATE")
-        equal(badge.quickReplies.text, "Ответы 1")
+        equal(badge.quickReplies.text, "Ответы · 1")
         CanGuildInvite = function()
             CanGuildInvite = checkInvite
             guild = "Гильдия после проверки прав"
@@ -842,7 +856,7 @@ if fullRuntime then
         return
     end
     click(panel.collapse)
-    equal(badge.quickReplies.text, "Ответы 1")
+    equal(badge.quickReplies.text, "Ответы · 1")
     click(badge.quickReplies)
     assert(panel.height < 334)
     equal(panel.command.text, "")
