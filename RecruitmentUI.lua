@@ -10,10 +10,10 @@ local pageSize = 6
 local maxLevel = 60
 local sampleName = "Арсений"
 local sampleGuild = "Название гильдии"
-local panelWidth, panelHeight = 420, 365
+local panelWidth, panelHeight = 420, 396
 local navigationHeight = 34
 local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
-local whisperHeight, announcementHeight = 286, 378
+local whisperHeight, announcementHeight = 316, 378
 local statisticsHeight = 367
 local compactWidth, compactHeight = 264, 106
 local locationSettleSeconds = 2
@@ -257,7 +257,7 @@ local function syncGuild()
         profiles[key], db.recruitment[guild] = settings, nil
     end
     if type(settings) ~= "table" then
-        settings = { template = state.model and state.model:GetTemplate() or nil }
+        settings = {}
         profiles[key] = settings
     end
     -- Chat echoes carry no request identity. Keep unresolved payloads out of another profile.
@@ -506,13 +506,15 @@ local function refresh()
 
     local sample = selected and selected.name or sampleName
     local template = panel.template:GetText()
-    local preview, err = state.model:Render(sample, state.guild or sampleGuild, template)
+    local preview, err = state.model:Render(sample, state.guild or L(sampleGuild), template)
     local changed = template ~= state.model:GetTemplate()
-    local sampleMessage, sampleError = state.model:Render(sampleName, state.guild or sampleGuild, template)
+    local sampleMessage, sampleError = state.model:Render(L(sampleName), state.guild or L(sampleGuild), template)
     panel.example:SetText(sampleMessage or sampleError or "")
     panel.example:SetTextColor(sampleMessage and 0.92 or 1, sampleMessage and 0.87 or 0.37, sampleMessage and 0.73 or 0.37)
     panel.length:SetText(sampleMessage and (L("%d / 255 байт")):format(#sampleMessage) or "")
     panel.saveWhisper:SetEnabled(not state.session.running and changed and sampleMessage ~= nil)
+    panel.resetWhisper:SetEnabled(not state.session.running
+        and (template ~= state.model:GetDefaultTemplate() or state.model:GetTemplate() ~= state.model:GetDefaultTemplate()))
     local publicText = panel.announcementTemplate:GetText()
     local publicSample, publicError = state.model:RenderAnnouncement(state.guild, publicText)
     panel.announcementPreview:SetText(publicSample or publicError or "")
@@ -1377,10 +1379,10 @@ local function toggleSession()
     if state.model ~= model then display(L("Гильдия изменилась. Проверь настройки и нажми «Старт» снова.")) return end
     local filter, guild, low, high, localZone = searchCriteria()
     if not filter then return end
+    local publicLocale = Locale.MessageLocale()
     local template = panel.template:GetText()
     local preview, err = state.model:Render(sampleName, guild, template)
     if not preview then display(err) return end
-    local publicLocale = Locale.Resolve()
     local publicTemplate = panel.announcementTemplate:GetText()
     local announcementEnabled = state.model:IsAnnouncementEnabled()
     if announcementEnabled then
@@ -1403,7 +1405,7 @@ local function toggleSession()
         return
     end
     local timestamp, elapsed = now(), runtimeClock()
-    if state.model ~= model or state.session ~= previous or Locale.Resolve() ~= publicLocale then return end
+    if state.model ~= model or state.session ~= previous or Locale.MessageLocale() ~= publicLocale then return end
     if announcementEnabled then model:SetAnnouncementTemplate(publicTemplate) end
     state.announcementInvalid = nil
     model:SetTemplate(template)
@@ -1721,6 +1723,13 @@ local function paintRepeat()
     end
 end
 
+local function paintMessageFonts()
+    local locale = panel.announcementLocale
+    for _, control in ipairs({ panel.template, panel.example, panel.preview, panel.announcementTemplate, panel.announcementPreview }) do
+        Locale.Font(control, 14, locale)
+    end
+end
+
 loadSettings = function()
     local settings = state.settings
     local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
@@ -1736,18 +1745,22 @@ loadSettings = function()
         editor:ClearFocus()
     end
     paintRepeat()
-    panel.template:SetText(state.model:GetTemplate())
     if panel.announcementDraftOwner ~= state.model then
         panel.announcementDraftOwner, panel.announcementDrafts = state.model, {}
+        panel.whisperDrafts = {}
     end
-    panel.announcementLocale = Locale.Resolve()
+    panel.announcementLocale = Locale.MessageLocale()
+    paintMessageFonts()
+    panel.whisperDrafts[panel.announcementLocale] = nil
+    panel.template:SetText(state.model:GetTemplate())
     panel.announcementDrafts[panel.announcementLocale] = nil
     panel.announcementTemplate:SetText(state.model:GetAnnouncementTemplate())
     state.loadingSettings = nil
 end
 
 local function showView(tab)
-    if panel.languageMenu then panel.languageMenu:Hide() end
+    panel.languageMenu:Hide()
+    panel.messageLanguageMenu:Hide()
     panel.settingsView:SetShown(tab == nil)
     local isDetails = tab == "candidates" or tab == "replies"
     panel.detailsView:SetShown(isDetails)
@@ -2058,14 +2071,16 @@ local function build()
     panel.length = label(whisper, "", 13, "TOPRIGHT", -18, -110)
     panel.template = input(whisper, 379, 22, -134, 255)
     panel.template:SetScript("OnTextChanged", refresh)
-    local function saveWhisper()
+    local function saveWhisper(_, useDefault)
         local editor, model, guildKey = panel.template, state.model, state.guildKey
         if state.session.running then editor:ClearFocus() return end
-        local text = editor:GetText()
-        if not ownsSettings(model, guildKey) or state.session.running then return end
+        local locale = Locale.MessageLocale()
+        local text = useDefault == true and model:GetDefaultTemplate() or editor:GetText()
+        if not ownsSettings(model, guildKey) or state.session.running or Locale.MessageLocale() ~= locale then return end
         local valid, err = model:Render(sampleName, state.guild, text)
         local saved = valid and model:SetTemplate(text)
         if saved then
+            panel.whisperDrafts[locale] = nil
             editor:SetText(model:GetTemplate())
             if state.model ~= model then return end
             editor:ClearFocus()
@@ -2079,8 +2094,9 @@ local function build()
     panel.example:SetWidth(384)
     panel.example:SetMaxLines(3)
     panel.saveWhisper = button(whisper, "Сохранить", 96, 306, -240, saveWhisper, true)
-    panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -241)
-    panel.whisperNotice:SetWidth(275)
+    panel.resetWhisper = button(whisper, "По умолчанию", 124, 176, -240, function() saveWhisper(nil, true) end)
+    panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -275)
+    panel.whisperNotice:SetWidth(384)
     panel.whisperNotice:SetMaxLines(2)
     label(settingsView, "Не писать повторно", 14, "TOPLEFT", 18, -188)
     panel.repeatButtons = {}
@@ -2128,45 +2144,57 @@ local function build()
     panel.mainNotice = label(settingsView, "", 13, "TOPLEFT", 18, -301)
     panel.mainNotice:SetWidth(384)
     panel.mainNotice:SetMaxLines(2)
-    label(settingsView, "Язык", 14, "TOPLEFT", 18, -336)
-    local menu = CreateFrame("Frame", nil, settingsView, "BackdropTemplate")
-    menu:SetPoint("BOTTOMLEFT", settingsView, "TOPLEFT", 18, -330)
-    menu:SetSize(384, 164)
-    menu:SetFrameLevel((panel:GetFrameLevel() or 0) + 8)
-    menu:EnableMouse(true)
-    Window.Style(menu)
-    menu:Hide()
-    panel.languageMenu = menu
-    panel.language = button(settingsView, "", 326, 76, -330, function()
-        menu:SetShown(not menu:IsShown())
-    end)
-    local arrow = panel.language:CreateTexture(nil, "ARTWORK")
-    arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-    arrow:SetSize(19, 19)
-    arrow:SetPoint("RIGHT", -7, 0)
-    local choices = {}
-    for index, option in ipairs(Locale.Options) do
-        local value = option
-        local column = math.floor((index - 1) / 6)
-        local row = (index - 1) % 6
-        choices[value] = button(menu, "", 184, 4 + column * 192, -4 - row * 26, function()
-            menu:Hide()
-            Locale.Set(value)
+    local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
+        label(settingsView, caption, 14, "TOPLEFT", 18, y - 6)
+        local menu = CreateFrame("Frame", nil, settingsView, "BackdropTemplate")
+        menu:SetPoint("BOTTOMLEFT", settingsView, "TOPLEFT", 18, y)
+        menu:SetSize(384, 164)
+        menu:SetFrameLevel((panel:GetFrameLevel() or 0) + 8)
+        menu:EnableMouse(true)
+        Window.Style(menu)
+        menu:Hide()
+        local selector = button(settingsView, "", 247, 155, y, function()
+            local opening = not menu:IsShown()
+            panel.languageMenu:Hide()
+            panel.messageLanguageMenu:Hide()
+            menu:SetShown(opening)
         end)
-    end
-    local function refreshLanguage()
-        local current = Locale.Get()
-        local selectorFont = Locale.Font(panel.language:GetFontString(), 14, Locale.CaptionLocale(current))
-        panel.language:SetText(Locale.Name(current, selectorFont))
-        for value, choice in pairs(choices) do
-            choice.selected = current == value
-            local optionFont = Locale.Font(choice:GetFontString(), 14, Locale.CaptionLocale(value))
-            choice:SetText(Locale.Name(value, optionFont))
-            tintButton(choice, false)
+        local arrow = selector:CreateTexture(nil, "ARTWORK")
+        arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+        arrow:SetSize(19, 19)
+        arrow:SetPoint("RIGHT", -7, 0)
+        local choices = {}
+        for index, value in ipairs(Locale.Options) do
+            local option = value
+            local column = math.floor((index - 1) / 6)
+            local row = (index - 1) % 6
+            choices[option] = button(menu, "", 184, 4 + column * 192, -4 - row * 26, function()
+                menu:Hide()
+                setLanguage(option)
+            end)
         end
+        local function paintLanguage(control, value)
+            local messageAuto = messagePicker and value == "auto"
+            local font = Locale.Font(control:GetFontString(), 14, messageAuto and Locale.Resolve() or Locale.CaptionLocale(value))
+            control:SetText(messageAuto and L("Авто (%s)"):format(Locale.Name(Locale.Resolve(), font)) or Locale.Name(value, font))
+        end
+        local function refreshLanguage()
+            local current = getLanguage()
+            paintLanguage(selector, current)
+            for option, choice in pairs(choices) do
+                choice.selected = current == option
+                paintLanguage(choice, option)
+                tintButton(choice, false)
+            end
+        end
+        refreshLanguage()
+        Locale.Observe(refreshLanguage)
+        if messagePicker then Locale.ObserveMessages(refreshLanguage) end
+        return selector, menu
     end
-    refreshLanguage()
-    Locale.Observe(refreshLanguage)
+    panel.language, panel.languageMenu = languagePicker("Язык", -330, Locale.Get, Locale.Set)
+    panel.messageLanguage, panel.messageLanguageMenu = languagePicker(
+        "Язык сообщений", -361, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
 
     panel.announcementEnabled = checkOption(general, "Публиковать в «Общем»", 18, -104, 384)
     panel.announcementEnabled:SetScript("OnClick", function(self)
@@ -2200,9 +2228,9 @@ local function build()
     panel.announcementTemplate:SetScript("OnTextChanged", refresh)
     local function saveAnnouncement(_, useDefault)
         local editor, model, guildKey = panel.announcementTemplate, state.model, state.guildKey
-        local locale = Locale.Resolve()
+        local locale = Locale.MessageLocale()
         local text = useDefault == true and model:GetDefaultAnnouncement() or editor:GetText()
-        if not ownsSettings(model, guildKey) or Locale.Resolve() ~= locale then return end
+        if not ownsSettings(model, guildKey) or Locale.MessageLocale() ~= locale then return end
         local message, err = model:RenderAnnouncement(state.guild, text)
         if message then
             model:SetAnnouncementTemplate(text)
@@ -2290,6 +2318,7 @@ local function build()
     panel.command:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     panel:SetScript("OnHide", function()
         panel.languageMenu:Hide()
+        panel.messageLanguageMenu:Hide()
         for _, editor in ipairs(panel.settingsEditors) do editor:ClearFocus() end
         panel.command:ClearFocus()
         if not state.hideBadge and GuildWelcomeForeverDB.showRecruitmentBadge ~= false then showCompact() end
@@ -2568,18 +2597,26 @@ end)
 SLASH_GUILDRECRUITERFOREVER1 = "/grecruit"
 BINDING_HEADER_GUILDRECRUITFOREVER = "Antrakt Guild Recruiter"
 BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
+Locale.ObserveMessages(function()
+    if not panel or not state.model then return end
+    local locale, previous, model = Locale.MessageLocale(), panel.announcementLocale, state.model
+    if previous and previous ~= locale then
+        local announcement, whisper = panel.announcementTemplate:GetText(), panel.template:GetText()
+        if state.model ~= model or panel.announcementLocale ~= previous or Locale.MessageLocale() ~= locale then return end
+        panel.announcementDrafts[previous], panel.whisperDrafts[previous] = announcement, whisper
+        panel.announcementLocale = locale
+        state.announcementInvalid = nil
+        paintMessageFonts()
+        panel.template:SetText(panel.whisperDrafts[locale] or model:GetTemplate())
+        if state.model ~= model or panel.announcementLocale ~= locale or Locale.MessageLocale() ~= locale then return end
+        panel.announcementTemplate:SetText(panel.announcementDrafts[locale] or model:GetAnnouncementTemplate())
+        announcementNotice(nil)
+        refresh()
+    end
+end)
 Locale.Observe(function()
     BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
     if not panel or not state.model then return end
-    local locale, previous, model = Locale.Resolve(), panel.announcementLocale, state.model
-    if previous and previous ~= locale then
-        local draft = panel.announcementTemplate:GetText()
-        if state.model ~= model or panel.announcementLocale ~= previous or Locale.Resolve() ~= locale then return end
-        panel.announcementDrafts[previous] = draft
-        panel.announcementLocale = locale
-        state.announcementInvalid = nil
-        panel.announcementTemplate:SetText(panel.announcementDrafts[locale] or model:GetAnnouncementTemplate())
-    end
     display(nil)
     announcementNotice(nil)
     paintRepeat()

@@ -3,7 +3,6 @@ local Locale = addon.Localization
 local L = Locale.Text
 local Draft = addon.ChatDraft
 local model = addon and addon.RecruitmentModel
-local defaultTemplate = "Добро пожаловать в {guild}, {name}! Сомнительные намерения уже одобрены."
 local limit = 255
 local echoWait = 10
 local panelWidth, panelHeight = 460, 225
@@ -178,6 +177,10 @@ local function refresh()
     panel.length:SetTextColor(#message > limit and 1 or 0.8, #message > limit and 0.3 or 0.8, 0.8)
     panel.prepare:SetEnabled(guildAvailable and queue[1] ~= nil and valid)
     panel.skip:SetEnabled(queue[1] ~= nil)
+    if panel.resetTemplate then
+        local default = model.GetDefaultWelcome()
+        panel.resetTemplate:SetEnabled(panel.editor:GetText() ~= default or model.GetWelcomeTemplate(db) ~= default)
+    end
 end
 
 local function notice(text)
@@ -391,6 +394,8 @@ local function buildPanel()
 
     local hint = makeLabel(panel, 13)
     hint:SetPoint("TOPLEFT", 16, -46)
+    hint:SetWidth(panelWidth - 166)
+    hint:SetMaxLines(1)
     Locale.Bind(hint, "Шаблон: {name} — имя новичка, {guild} — гильдия")
 
     local editor = CreateFrame("EditBox", nil, panel)
@@ -402,10 +407,13 @@ local function buildPanel()
     Locale.Font(editor, 14)
     editor:SetAutoFocus(false)
     editor:SetMaxLetters(255)
-    editor:SetText(db.template)
+    panel.templateLocale, panel.templateDrafts = Locale.MessageLocale(), {}
+    Locale.Font(editor, 14, panel.templateLocale)
+    editor:SetText(model.GetWelcomeTemplate(db))
     editor:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     panel.preview = makeLabel(panel, 15)
+    Locale.Font(panel.preview, 15, panel.templateLocale)
     panel.preview:SetPoint("TOPLEFT", 16, -105)
     panel.preview:SetPoint("TOPRIGHT", -16, -105)
     panel.preview:SetMaxLines(3)
@@ -415,14 +423,18 @@ local function buildPanel()
     panel.length:SetPoint("BOTTOMRIGHT", -16, 56)
     editor:SetScript("OnTextChanged", refresh)
 
-    local function save()
-        local template = readTemplate()
+    local function save(_, reset)
+        local locale = Locale.MessageLocale()
+        local template = reset == true and model.GetDefaultWelcome() or readTemplate()
+        if Locale.MessageLocale() ~= locale then return end
         if not plainMessage(template) then
             notice(#template > limit and L("Готовое сообщение длиннее 255 байт.")
                 or L("Введи обычный текст приветствия без команд и разметки."))
             return
         end
-        db.template = template
+        model.SetWelcomeTemplate(db, template)
+        panel.templateDrafts[locale] = nil
+        if reset == true then editor:SetText(template) end
         editor:ClearFocus()
         notice(L("Шаблон сохранён."))
     end
@@ -430,6 +442,8 @@ local function buildPanel()
     editor:SetScript("OnEnterPressed", save)
     local saveButton = makeButton(panel, "Сохранить", 106, save)
     saveButton:SetPoint("BOTTOMLEFT", 16, 14)
+    panel.resetTemplate = makeButton(panel, "По умолчанию", 130, function() save(nil, true) end)
+    panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38)
     panel.prepare = makeButton(panel, "Вставить в чат", 150, prepare)
     panel.prepare:SetPoint("BOTTOMRIGHT", -16, 14)
     panel.skip = makeButton(panel, "Пропустить", 110, function()
@@ -513,7 +527,7 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
     if event == "ADDON_LOADED" and first == addonName then
         if type(GuildWelcomeForeverDB) ~= "table" then GuildWelcomeForeverDB = {} end
         db = GuildWelcomeForeverDB
-        if type(db.template) ~= "string" or trim(db.template) == "" then db.template = defaultTemplate end
+        model.GetWelcomeTemplate(db)
         events:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_GUILD_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "INITIAL_CLUBS_LOADED" then
         currentGuild()
@@ -577,3 +591,14 @@ end
 SLASH_GUILDWELCOMEFOREVER1 = "/gwelcome"
 SlashCmdList.GUILDWELCOMEFOREVER = openWelcome
 Locale.Observe(refresh)
+Locale.ObserveMessages(function()
+    if not panel then return end
+    local locale = Locale.MessageLocale()
+    if locale == panel.templateLocale then return end
+    panel.templateDrafts[panel.templateLocale] = panel.editor:GetText()
+    panel.templateLocale = locale
+    Locale.Font(panel.editor, 14, locale)
+    Locale.Font(panel.preview, 15, locale)
+    panel.editor:SetText(panel.templateDrafts[locale] or model.GetWelcomeTemplate(db))
+    refresh()
+end)

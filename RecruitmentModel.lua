@@ -7,6 +7,20 @@ addon.RecruitmentModel = Model
 
 Model.DefaultTemplate = "Привет, {first}! Набираем в {guild}. Мечи большие, намерения сомнительные. Качаемся вместе. Хочешь к нам? Ответь ginv."
 local compactDefaultTemplate = "Привет, {first}! Набираем в {guild}. Для приглашения ответь ginv."
+local legacyWelcome = "Добро пожаловать в {guild}, {name}! Сомнительные намерения уже одобрены."
+local messageDefaults = {
+    enUS = { "Hi {first}! {guild} is recruiting. Interested? Reply ginv and I'll invite you.", "Welcome to {guild}, {name}!" },
+    deDE = { "Hallo {first}! Die Gilde {guild} sucht Mitglieder. Interesse? Antworte mit ginv für eine Einladung.", "Willkommen bei {guild}, {name}!" },
+    esES = { "¡Hola, {first}! La hermandad {guild} busca miembros. Si te interesa, responde ginv.", "¡Te damos la bienvenida a {guild}, {name}!" },
+    esMX = { "¡Hola, {first}! La hermandad {guild} busca integrantes. Si te interesa, responde ginv.", "¡Qué gusto tenerte en {guild}, {name}!" },
+    frFR = { "Salut {first} ! La guilde {guild} recrute. Ça te dit ? Réponds ginv pour une invitation.", "Bienvenue dans {guild}, {name} !" },
+    itIT = { "Ciao {first}! La gilda {guild} recluta. Ti interessa? Rispondi ginv per un invito.", "Benvenuto nella gilda {guild}, {name}!" },
+    ptBR = { "Oi, {first}! A guilda {guild} está recrutando. Se tiver interesse, responda ginv.", "Boas-vindas à guilda {guild}, {name}!" },
+    koKR = { "{first}님, 안녕하세요! {guild} 길드에서 새 길드원을 모집합니다. 가입하려면 ginv라고 답장해 주세요.", "{name}님, {guild} 길드에 오신 것을 환영합니다!" },
+    ruRU = { Model.DefaultTemplate, "Добро пожаловать в {guild}, {name}!" },
+    zhCN = { "{first}，你好！{guild} 公会正在招募。想加入的话，请回复 ginv。", "{name}，欢迎加入 {guild}！" },
+    zhTW = { "{first}，你好！{guild} 公會正在招募。想加入的話，請回覆 ginv。", "{name}，歡迎加入 {guild}！" },
+}
 local legacyAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши мне в личку!"
 Model.DefaultAnnouncement = "Гильдия {guild} набирает игроков. Играем вместе и помогаем друг другу. Хочешь к нам? Напиши «+» в личку!"
 local announcementPrompts = {
@@ -183,8 +197,20 @@ local function checkedTemplate(value)
     return template
 end
 
+local function templates(settings, key, oldDefault)
+    if type(settings[key]) ~= "table" then settings[key] = {} end
+    local saved = settings[key]
+    if settings.template ~= nil then
+        local legacy = checkedTemplate(settings.template)
+        local locale = Locale.Resolve()
+        if legacy and legacy ~= oldDefault and saved[locale] == nil then saved[locale] = legacy end
+        settings.template = nil
+    end
+    return saved
+end
+
 function Model.New(settings)
-    settings.template = checkedTemplate(settings.template) or Model.DefaultTemplate
+    templates(settings, "whisperTemplates", Model.DefaultTemplate)
     if not contactIntervals[settings.contactInterval] then settings.contactInterval = "month" end
     if settings.inviteOnReplyConfigured ~= true then
         settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
@@ -204,14 +230,32 @@ function Model:SetContactInterval(interval)
 end
 
 function Model:GetTemplate()
-    return self.settings.template
+    return checkedTemplate(self.settings.whisperTemplates[Locale.MessageLocale()]) or self:GetDefaultTemplate()
+end
+
+function Model:GetDefaultTemplate()
+    return messageDefaults[Locale.MessageLocale()][1]
 end
 
 function Model:SetTemplate(value)
     local template, reason = checkedTemplate(value)
     if not template then return nil, reason end
-    self.settings.template = template
+    self.settings.whisperTemplates[Locale.MessageLocale()] = template ~= self:GetDefaultTemplate() and template or nil
     return true
+end
+
+function Model.GetWelcomeTemplate(settings)
+    return checkedTemplate(templates(settings, "welcomeTemplates", legacyWelcome)[Locale.MessageLocale()])
+        or Model.GetDefaultWelcome()
+end
+
+function Model.GetDefaultWelcome()
+    return messageDefaults[Locale.MessageLocale()][2]
+end
+
+function Model.SetWelcomeTemplate(settings, template)
+    local saved = templates(settings, "welcomeTemplates", legacyWelcome)
+    saved[Locale.MessageLocale()] = template ~= Model.GetDefaultWelcome() and template or nil
 end
 
 local function renderTokens(template, tokens, compactTemplate)
@@ -246,17 +290,18 @@ local function checkedAnnouncementTemplate(value)
 end
 
 function Model:GetDefaultAnnouncement()
-    return announcementDefaults[Locale.Resolve()] or announcementDefaults.enUS
+    return announcementDefaults[Locale.MessageLocale()]
 end
 
 function Model:GetAnnouncementTemplate()
-    local settings, locale = self.settings, Locale.Resolve()
+    local settings, locale = self.settings, Locale.MessageLocale()
     if type(settings.announcementTemplates) ~= "table" then settings.announcementTemplates = {} end
     if settings.announcementTemplate ~= nil then
         local legacy = checkedAnnouncementTemplate(settings.announcementTemplate)
+        local oldLocale = Locale.Resolve()
         if legacy and legacy ~= legacyAnnouncement and legacy ~= Model.DefaultAnnouncement
-            and settings.announcementTemplates[locale] == nil then
-            settings.announcementTemplates[locale] = legacy
+            and settings.announcementTemplates[oldLocale] == nil then
+            settings.announcementTemplates[oldLocale] = legacy
         end
         settings.announcementTemplate = nil
     end
@@ -267,7 +312,7 @@ function Model:SetAnnouncementTemplate(value)
     local template, reason = checkedAnnouncementTemplate(value)
     if not template then return nil, reason end
     self:GetAnnouncementTemplate()
-    self.settings.announcementTemplates[Locale.Resolve()] = template ~= self:GetDefaultAnnouncement() and template or nil
+    self.settings.announcementTemplates[Locale.MessageLocale()] = template ~= self:GetDefaultAnnouncement() and template or nil
     return true
 end
 

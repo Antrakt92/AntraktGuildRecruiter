@@ -410,6 +410,7 @@ local english = {
     ["Недавно уже писали."] = "Already contacted recently.",
     ["Ответ уже отсутствует."] = "The reply is no longer available.",
     ["Язык"] = "Language",
+    ["Язык сообщений"] = "Message language",
     ["Авто (%s)"] = "Auto (%s)",
 }
 
@@ -431,6 +432,7 @@ local catalogs = { enUS = english }
 local bindings = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
 local observers = {}
+local messageObservers = {}
 local scriptFontPaths = {}
 local findScriptFont, fontProbe
 local isSecret = issecretvalue or function() return false end
@@ -448,6 +450,16 @@ end
 function Localization.Resolve(value)
     value = value or Localization.Get()
     return value == "auto" and clientLocale or value
+end
+
+function Localization.GetMessageLanguage()
+    local saved = GuildWelcomeForeverDB and GuildWelcomeForeverDB.messageLocale
+    return names[saved] and saved or "auto"
+end
+
+function Localization.MessageLocale()
+    local saved = Localization.GetMessageLanguage()
+    return saved == "auto" and Localization.Resolve() or saved
 end
 
 function Localization.CaptionLocale(value)
@@ -537,12 +549,28 @@ function Localization.Observe(callback)
     observers[#observers + 1] = callback
 end
 
+function Localization.ObserveMessages(callback)
+    messageObservers[#messageObservers + 1] = callback
+end
+
+function Localization.SetMessageLanguage(value)
+    if not GuildWelcomeForeverDB or (value ~= "auto" and not names[value]) then return false end
+    if Localization.GetMessageLanguage() == value then return true end
+    GuildWelcomeForeverDB.messageLocale = value
+    for _, observer in ipairs(messageObservers) do observer() end
+    return true
+end
+
 function Localization.Set(value)
     if not GuildWelcomeForeverDB or (value ~= "auto" and not names[value]) then return false end
     if GuildWelcomeForeverDB.forceLocale == value then return true end
+    local oldMessageLocale = Localization.MessageLocale()
     GuildWelcomeForeverDB.forceLocale = value
     for control, font in pairs(fonts) do applyFont(control, font.size, font.value) end
     for control, source in pairs(bindings) do control:SetText(Localization.Text(source)) end
+    if Localization.MessageLocale() ~= oldMessageLocale then
+        for _, observer in ipairs(messageObservers) do observer() end
+    end
     for _, observer in ipairs(observers) do observer() end
     return true
 end

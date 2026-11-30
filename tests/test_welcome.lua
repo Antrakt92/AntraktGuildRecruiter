@@ -169,7 +169,7 @@ equal(opened, nil)
 
 panel.editor:SetText("Привет, {name}! Добро пожаловать в {guild} :)")
 panel.editor:OnEnterPressed()
-equal(GuildWelcomeForeverDB.template, "Привет, {name}! Добро пожаловать в {guild} :)")
+equal(GuildWelcomeForeverDB.welcomeTemplates.ruRU, "Привет, {name}! Добро пожаловать в {guild} :)")
 equal(panel.preview.text, "Привет, Лютик Длинный! Добро пожаловать в Demo Guild :)")
 activeChat = true
 panel.prepare:OnClick()
@@ -623,17 +623,17 @@ guild, guildClubID = "Welcome Template Encoding", 926
 event("PLAYER_GUILD_UPDATE")
 event("CHAT_MSG_SYSTEM", "Игрок Проверка Кодировки вступил в гильдию.")
 panel:Show()
-local originalTemplate = GuildWelcomeForeverDB.template
+local originalTemplate = GuildWelcomeForeverDB.welcomeTemplates.ruRU
 for _, invalid in ipairs({ string.rep("界", 86), "Привет" .. string.char(240, 159), "Привет" .. string.char(194, 133) }) do
     panel.editor:SetText(invalid)
     panel.editor:OnEnterPressed()
-    equal(GuildWelcomeForeverDB.template, originalTemplate)
+    equal(GuildWelcomeForeverDB.welcomeTemplates.ruRU, originalTemplate)
     equal(panel.prepare.enabled, false)
 end
 local valid = string.rep("界", 85)
 panel.editor:SetText(valid)
 panel.editor:OnEnterPressed()
-equal(GuildWelcomeForeverDB.template, valid)
+equal(GuildWelcomeForeverDB.welcomeTemplates.ruRU, valid)
 equal(panel.prepare.enabled, true)
 
 panel.editor:SetText("Welcome {name}!")
@@ -1076,6 +1076,21 @@ for _, phase in ipairs({ "member read", "guild switch", "round-trip switch", "jo
     end
     equal(#timers, before + 1)
     addon.OnGuildJoin = notify
+end
+
+do
+    local locale = addon.Localization
+    assert(locale.SetMessageLanguage("enUS"))
+    equal(panel.editor:GetText(), "Welcome to {guild}, {name}!")
+    panel.editor:SetText("Welcome to the team, {name}!")
+    panel.editor:OnEnterPressed()
+    assert(locale.SetMessageLanguage("zhCN"))
+    equal(panel.editor:GetText(), "{name}，欢迎加入 {guild}！")
+    assert(locale.SetMessageLanguage("enUS"))
+    equal(panel.editor:GetText(), "Welcome to the team, {name}!")
+    panel.resetTemplate:OnClick()
+    equal(panel.editor:GetText(), "Welcome to {guild}, {name}!")
+    equal(GuildWelcomeForeverDB.welcomeTemplates.enUS, nil)
 end
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")

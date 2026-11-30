@@ -23,6 +23,25 @@ local namespace = {}
 assert(loadfile(arg[1]:gsub("RecruitmentModel%.lua$", "Localization.lua")))("GuildWelcomeForever", namespace)
 assert(loadfile(arg[1]))("GuildWelcomeForever", namespace)
 local Model = namespace.RecruitmentModel
+do
+    local originalLocale, originalDB = GetLocale, GuildWelcomeForeverDB
+    GuildWelcomeForeverDB = {}
+    for _, fixture in ipairs({
+        { "enGB", "Hi Alex!", "Welcome to" },
+        { "zhCN", "Alex，你好！", "欢迎加入" },
+        { "zhTW", "Alex，你好！", "歡迎加入" },
+        { "ruRU", "Привет, Alex!", "Добро пожаловать" },
+        { "unsupported", "Hi Alex!", "Welcome to" },
+    }) do
+        GetLocale = function() return fixture[1] end
+        local fresh = {}
+        assert(loadfile(arg[1]:gsub("RecruitmentModel%.lua$", "Localization.lua")))("GuildWelcomeForever", fresh)
+        assert(loadfile(arg[1]))("GuildWelcomeForever", fresh)
+        assert(fresh.RecruitmentModel.New({}):Render("Alex", "Atlas"):find(fixture[2], 1, true), fixture[1])
+        assert(fresh.RecruitmentModel.GetWelcomeTemplate({}):find(fixture[3], 1, true), fixture[1])
+    end
+    GetLocale, GuildWelcomeForeverDB = originalLocale, originalDB
+end
 local settings = {}
 local model = Model.New(settings)
 local day = 24 * 60 * 60
@@ -124,6 +143,10 @@ do
             local template = profile:GetDefaultAnnouncement()
             local maxWidthGuild = string.rep("界", 24)
             local rendered = assert(profile:RenderAnnouncement(maxWidthGuild, template))
+            local whisper = assert(profile:Render("Alex", maxWidthGuild))
+            assert(whisper:find(maxWidthGuild, 1, true) and whisper:find("ginv", 1, true), locale)
+            local welcome = Model.GetWelcomeTemplate({})
+            assert(welcome:find("{guild}", 1, true) and welcome:find("{name}", 1, true), locale)
             assert(not seen[template] and rendered:find(maxWidthGuild, 1, true), locale)
             assert(Model.AnnouncementRequestsPlus(template), locale)
             local prompt = template:match(".*[%.!?] (.+)$")
@@ -135,6 +158,18 @@ do
     end
     assert(namespace.Localization.Set("enUS"))
     assert(profile:GetAnnouncementTemplate():find("is recruiting", 1, true))
+    equal(profile:Render("Alex", "Atlas"), "Hi Alex! Atlas is recruiting. Interested? Reply ginv and I'll invite you.", "English whisper")
+    equal(Model.GetWelcomeTemplate({ template = "Добро пожаловать в {guild}, {name}! Сомнительные намерения уже одобрены." }),
+        "Welcome to {guild}, {name}!", "the old automatically saved welcome yields to the English default")
+    assert(profile:SetTemplate("Hello {first}!"))
+    assert(namespace.Localization.SetMessageLanguage("zhCN"))
+    equal(namespace.Localization.Get(), "enUS", "message selection leaves the interface alone")
+    equal(profile:Render("Alex", "Atlas"), "Alex，你好！Atlas 公会正在招募。想加入的话，请回复 ginv。", "Chinese whisper")
+    equal(Model.GetWelcomeTemplate({}), "{name}，欢迎加入 {guild}！", "Chinese welcome")
+    assert(profile:RenderAnnouncement("Atlas"):find("公会招募", 1, true))
+    assert(profile:SetTemplate("你好 {first}"))
+    assert(namespace.Localization.SetMessageLanguage("auto"))
+    equal(Model.New(settings):GetTemplate(), "Hello {first}!", "the English edit survives an independent language change")
     assert(profile:SetAnnouncementTemplate("Join {guild}!"))
     assert(namespace.Localization.Set("ruRU"))
     equal(Model.New(settings):GetAnnouncementTemplate(), "Свой текст для {guild}", "switching back restores the saved custom text")

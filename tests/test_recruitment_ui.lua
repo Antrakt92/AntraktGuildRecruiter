@@ -388,9 +388,19 @@ if fullRuntime then
         equal(panel.sessionMetrics[3].text, "Searches 0")
         equal(panel.repeatButtons.month.text, "• 30 days")
         equal(badge.toggle.text, "Start")
+        assert(panel.template:GetText():find("is recruiting", 1, true))
+        click(panel.messageLanguage)
+        equal(panel.messageLanguageMenu:IsShown(), true)
+        for _, option in ipairs(frames) do
+            if option.parent == panel.messageLanguageMenu and option:GetText() == "Русский" then click(option) break end
+        end
+        equal(panel.messageLanguageMenu:IsShown(), false)
+        equal(GuildWelcomeForeverDB.messageLocale, "ruRU")
         equal(panel.template:GetText(), tooLong)
+        equal(panel.sessionToggle.text, "Start")
+        assert(addon.Localization.SetMessageLanguage("auto"))
         equal(panel.saveWhisper.enabled, false)
-        equal(GuildWelcomeForeverDB.recruitment[guild].template, template)
+        equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, template)
         local profile = GuildWelcomeForeverDB.recruitment[guild]
         equal(panel.announcementTemplate:GetText(), addon.RecruitmentModel.New(profile):GetDefaultAnnouncement())
         assert(panel.announcementTemplate:GetText():find("is recruiting", 1, true))
@@ -458,7 +468,7 @@ if fullRuntime then
             equal(panel.sessionToggle.text, locale[3])
             equal(GuildRecruiterForeverManagement.activity.text, locale[4])
             equal(panel.language.fontPath, locale[5] or "Fonts\\ARIALN.TTF")
-            equal(GuildWelcomeForeverDB.recruitment[guild].template, template)
+            equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, template)
         end
         assert(addon.Localization.Set("auto"))
         assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
@@ -662,6 +672,7 @@ if fullRuntime then
     equal(#notices, 1)
     if combatStart then serverOffset = 0 end
     if foreverInvite then
+        local initialContacts = #contacts
         advance(1)
         worldClick()
         equal(inviteCalls, 0)
@@ -728,6 +739,7 @@ if fullRuntime then
         equal(panel.command.highlighted, true)
         equal(inviteCalls, 0)
         equal(opened, nil)
+        equal(#contacts, initialContacts, "preparing a guild invite must not send another whisper")
         equal(panel.rows[1].entry.inviteAttempted, false)
         click(panel.collapse)
         click(badge.quickReplies)
@@ -879,7 +891,7 @@ if fullRuntime then
     click(badge.expand)
     equal(panel.settingsView.shown, true)
     equal(panel.width, 420)
-    equal(panel.height, 399)
+    equal(panel.height, 430)
     worldClick()
     equal(whoQueries, 1)
     equal(GuildRecruiterForeverInput.shown, false)
@@ -1231,14 +1243,14 @@ equal(panel.reflowCount, 1)
 click(panel.openWhisper)
 equal(panel.whisperView.shown, true)
 equal(panel.settingsView.shown, false)
-equal(panel.height, 320)
+equal(panel.height, 350)
 panel.template:SetText("Привет, {first}!")
 equal(panel.saveWhisper.enabled, true)
 click(panel.saveWhisper)
-equal(GuildWelcomeForeverDB.recruitment[guild].template, "Привет, {first}!")
+equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, "Привет, {first}!")
 equal(panel.saveWhisper.enabled, false)
 click(panel.navigation.settings)
-equal(panel.height, 399)
+equal(panel.height, 430)
 equal(panel.whisperView.shown, false)
 panel.showOnLogin:SetChecked(false)
 click(panel.showOnLogin)
@@ -2518,7 +2530,7 @@ do
     panel.template:SetText("Edited Whisper A")
     switchDuringRead(panel.template, "GetText")
     panel.template.scripts.OnEnterPressed(panel.template)
-    equal(second.template, "Whisper B")
+    equal(second.whisperTemplates.ruRU, "Whisper B")
     equal(panel.template:GetText(), "Whisper B")
 
     selectGuild(632)
@@ -2572,7 +2584,7 @@ do
     end
     guild, clubID = "Прежняя гильдия", 627
     emit("PLAYER_GUILD_UPDATE")
-    equal(panel.template:GetText(), current.template)
+    equal(panel.template:GetText(), "Текущий шаблон")
 end
 do
     local name = "Участник при смене гильдии"

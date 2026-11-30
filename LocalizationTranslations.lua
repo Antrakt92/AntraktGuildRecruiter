@@ -409,6 +409,7 @@ add("deDE", {
     ["Недавно уже писали."] = "Kürzlich bereits kontaktiert.",
     ["Ответ уже отсутствует."] = "Die Antwort ist nicht mehr verfügbar.",
     ["Язык"] = "Sprache",
+    ["Язык сообщений"] = "Nachrichtensprache",
     ["Авто (%s)"] = "Automatisch (%s)",
 })
 
@@ -820,6 +821,7 @@ add("esES", {
     ["Недавно уже писали."] = "Ya se contactó con este jugador hace poco.",
     ["Ответ уже отсутствует."] = "La respuesta ya no está disponible.",
     ["Язык"] = "Idioma",
+    ["Язык сообщений"] = "Idioma de mensajes",
     ["Авто (%s)"] = "Automático (%s)",
 })
 
@@ -1231,6 +1233,7 @@ add("frFR", {
     ["Недавно уже писали."] = "Ce joueur a déjà été contacté récemment.",
     ["Ответ уже отсутствует."] = "La réponse n'est plus disponible.",
     ["Язык"] = "Langue",
+    ["Язык сообщений"] = "Langue des messages",
     ["Авто (%s)"] = "Automatique (%s)",
 })
 
@@ -1642,6 +1645,7 @@ add("itIT", {
     ["Недавно уже писали."] = "Giocatore già contattato di recente.",
     ["Ответ уже отсутствует."] = "La risposta non è più disponibile.",
     ["Язык"] = "Lingua",
+    ["Язык сообщений"] = "Lingua dei messaggi",
     ["Авто (%s)"] = "Automatico (%s)",
 })
 
@@ -2053,6 +2057,7 @@ add("ptBR", {
     ["Недавно уже писали."] = "Esse jogador já foi contatado recentemente.",
     ["Ответ уже отсутствует."] = "A resposta já não está disponível.",
     ["Язык"] = "Idioma",
+    ["Язык сообщений"] = "Idioma das mensagens",
     ["Авто (%s)"] = "Automático (%s)",
 })
 
@@ -2464,6 +2469,7 @@ add("koKR", {
     ["Недавно уже писали."] = "최근에 이미 연락한 플레이어입니다.",
     ["Ответ уже отсутствует."] = "그 답은 더 이상 제공되지 않습니다.",
     ["Язык"] = "언어",
+    ["Язык сообщений"] = "메시지 언어",
     ["Авто (%s)"] = "자동 (%s)",
 })
 
@@ -2875,6 +2881,7 @@ add("zhCN", {
     ["Недавно уже писали."] = "最近已联系过此玩家。",
     ["Ответ уже отсутствует."] = "答案已经不出现在.",
     ["Язык"] = "语言",
+    ["Язык сообщений"] = "消息语言",
     ["Авто (%s)"] = "自动（%s）",
 })
 
@@ -3286,6 +3293,7 @@ add("zhTW", {
     ["Недавно уже писали."] = "最近已聯絡過此玩家。",
     ["Ответ уже отсутствует."] = "這項問題已被解決.",
     ["Язык"] = "語言",
+    ["Язык сообщений"] = "訊息語言",
     ["Авто (%s)"] = "自動（%s）",
 })
 
