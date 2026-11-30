@@ -1,5 +1,11 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.4.0 — 2026-11-30
+
+- Choose **Message language** separately from the interface language. In Auto mode, default recruitment whispers, General chat announcements, and guild welcomes follow the interface.
+- Use localized defaults in 11 languages. Save custom text for each language, switch back to your drafts while editing, or restore the default in each editor.
+- Existing custom whispers and welcomes are carried over into the new language-specific settings.
+
 ## 1.3.0 — 2026-11-30
 
 - Switch directly between Settings, Candidates, Replies, and Statistics from the top navigation. Settings are grouped, checkbox labels are clickable, and focused fields are easier to spot.
