@@ -2545,7 +2545,23 @@ do
     addon.OnGuildJoin(name)
     equal(byClub["629"].history[key].status, "pending")
     equal(byClub["630"].history[key].status, "pending")
-    addon.OnGuildJoin(name)
+    equal(addon.OnGuildJoin(name, "629", "Гильдия старого отклика"), false)
+    equal(byClub["630"].history[key].status, "pending")
+    guild = "Гильдия после переименования"
+    guildMembership = nil
+    equal(addon.OnGuildJoin(name, "630", "Гильдия нового отклика"), false)
+    equal(byClub["630"].history[key].status, "pending")
+    local membershipCheck = IsInGuild
+    IsInGuild = function() error("membership unavailable") end
+    equal(addon.OnGuildJoin(name, "630", "Гильдия нового отклика"), false)
+    equal(byClub["630"].history[key].status, "pending")
+    IsInGuild, guildMembership = membershipCheck, true
+    local guildInfo = GetGuildInfo
+    GetGuildInfo = function() error("guild info unavailable") end
+    equal(addon.OnGuildJoin(name, "630", "Гильдия нового отклика"), false)
+    equal(byClub["630"].history[key].status, "pending")
+    GetGuildInfo = guildInfo
+    equal(addon.OnGuildJoin(name, "630", "Гильдия нового отклика"), true)
     equal(byClub["630"].history[key].status, "invited")
 end
 do

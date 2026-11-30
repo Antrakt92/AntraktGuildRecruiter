@@ -74,9 +74,13 @@ local function hasInvitePermission()
 end
 
 local function readGuild()
-    local membership = IsInGuild and IsInGuild()
-    if not isSecret(membership) and membership == false then return nil, false end
-    local guild = cleanString(GetGuildInfo("player"))
+    if IsInGuild then
+        local ok, membership = pcall(IsInGuild)
+        if not ok or isSecret(membership) or type(membership) ~= "boolean" then return end
+        if not membership then return nil, false end
+    end
+    local readable, guildName = pcall(GetGuildInfo, "player")
+    local guild = readable and cleanString(guildName)
     if not guild or guild == "" or guild:find("%c") then return end
     local getClubID = C_Club and C_Club.GetGuildClubId
     if not getClubID then return guild, true, "name:" .. guild end
@@ -2236,12 +2240,20 @@ function addon.HideRecruitment()
     if panel then panel:Hide() end
 end
 
-function addon.OnGuildJoin(name)
-    if not syncGuild() then return end
+function addon.OnGuildJoin(name, clubID, guildName)
+    if isSecret(clubID) or isSecret(guildName) or not syncGuild() then return false end
     local model, guildKey = state.model, state.guildKey
+    if clubID ~= nil then
+        local expectedClub = addon.GuildIdentity.ClubKey(clubID)
+        if not expectedClub or guildKey ~= "club:" .. expectedClub then return false end
+    elseif guildName ~= nil then
+        local expectedGuild = cleanString(guildName)
+        if not expectedGuild or guildKey ~= "name:" .. expectedGuild then return false end
+    end
     local timestamp, elapsed = now(), runtimeClock()
-    if not ownsGuild(guildKey) or state.model ~= model then return end
+    if not ownsGuild(guildKey) or state.model ~= model then return false end
     if model:MarkInvited(name, timestamp, elapsed) then refresh() end
+    return true
 end
 
 function addon.OnGuildInviteConfirmed(name, lineId)

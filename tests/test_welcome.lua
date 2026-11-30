@@ -987,4 +987,94 @@ do
     ChatFrameUtil.OpenChat = open
 end
 
+do
+    guild, guildClubID, memberName = "Join Attributed To Original Guild", 967, "Old Guild Join"
+    event("PLAYER_GUILD_UPDATE")
+    local notify, names = addon.OnGuildJoin, {}
+    addon.OnGuildJoin = function(name, club, guildName) names[#names + 1] = { name, club, guildName } end
+    local read = UnitName
+    UnitName = function(...)
+        UnitName = read
+        guild, guildClubID = "New Guild During Join Parse", 968
+        event("PLAYER_GUILD_UPDATE")
+        return read(...)
+    end
+    event("CLUB_MEMBER_ADDED", 967, 425)
+    equal(#names, 0)
+    equal(panel.status.text, "Очередь пока пуста")
+    memberName = "New Guild Join"
+    event("CLUB_MEMBER_ADDED", 968, 426)
+    equal(#names, 1)
+    equal(names[1][1], "New Guild Join")
+    equal(names[1][2], "968")
+    equal(names[1][3], "New Guild During Join Parse")
+    addon.OnGuildJoin = notify
+end
+
+do
+    guild, guildClubID, memberName, activeChat = "Cached Stale Guild", 969, "Member from Previous Guild", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 969, 430)
+    panel:Show()
+    local previous = IsInGuild
+    IsInGuild = function() error("guild membership temporarily unreadable") end
+    event("PLAYER_GUILD_UPDATE")
+    equal(panel.prepare.enabled, false)
+    panel.prepare:OnClick()
+    equal(activeChat, nil)
+    equal(panel.status.text, "В очереди: 1. Следующий: Member from Previous Guild")
+    IsInGuild = previous
+    event("PLAYER_GUILD_UPDATE")
+    equal(panel.prepare.enabled, true)
+end
+
+for _, phase in ipairs({ "member read", "guild switch", "round-trip switch", "join callback", "bridge refusal" }) do
+    guild, guildClubID, memberName = "Late Welcome Membership: " .. phase, guildClubID + 1, "Member Waiting for Membership"
+    event("PLAYER_GUILD_UPDATE")
+    local readMember, memberCheck = C_Club.GetMemberInfo, IsInGuild
+    local notify, reports = addon.OnGuildJoin, 0
+    local function unavailable() return nil end
+    addon.OnGuildJoin = function()
+        reports = reports + 1
+        if phase == "join callback" then IsInGuild = unavailable end
+        if phase == "bridge refusal" and reports == 1 then return false end
+    end
+    if phase ~= "join callback" and phase ~= "bridge refusal" then
+        C_Club.GetMemberInfo = function(...)
+            C_Club.GetMemberInfo = readMember
+            local info = readMember(...)
+            IsInGuild = unavailable
+            return info
+        end
+    end
+    local before, inbox = #timers, #notices
+    event("CLUB_MEMBER_ADDED", guildClubID, 431)
+    equal(panel.status.text, "Очередь пока пуста")
+    equal(#timers, before + 1)
+    IsInGuild = memberCheck
+    local switched = phase == "guild switch" or phase == "round-trip switch"
+    if switched then
+        local previousGuild, previousClub = guild, guildClubID
+        guild, guildClubID = "A Different Guild During Recovery", guildClubID + 1
+        event("PLAYER_GUILD_UPDATE")
+        if phase == "round-trip switch" then
+            guild, guildClubID = previousGuild, previousClub
+            event("PLAYER_GUILD_UPDATE")
+        end
+    end
+    timers[before + 1]()
+    timers[before + 1]()
+    if switched then
+        equal(panel.status.text, "Очередь пока пуста")
+        equal(reports, 0)
+        equal(#notices, inbox)
+    else
+        equal(panel.status.text, "В очереди: 1. Следующий: Member Waiting for Membership")
+        equal(reports, phase == "bridge refusal" and 2 or 1)
+        equal(#notices, inbox + 1)
+    end
+    equal(#timers, before + 1)
+    addon.OnGuildJoin = notify
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

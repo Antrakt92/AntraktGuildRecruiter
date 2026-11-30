@@ -47,9 +47,10 @@ local guildLeave = joinPattern(ERR_GUILD_LEAVE_S)
 local guildInvite = joinPattern(ERR_GUILD_INVITE_S)
 
 local function guildMembership()
-    if type(IsInGuild) ~= "function" then return end
+    if type(IsInGuild) ~= "function" then return nil, false end
     local ok, result = pcall(IsInGuild)
-    if ok and not isSecret(result) and type(result) == "boolean" then return result end
+    if ok and not isSecret(result) and type(result) == "boolean" then return result, true end
+    return nil, true
 end
 
 local function guildClubKey()
@@ -116,7 +117,7 @@ end
 
 local function currentGuild()
     local revision = guildRevision
-    local member = guildMembership()
+    local member, membershipAPI = guildMembership()
     local readable, guildName = pcall(GetGuildInfo, "player")
     local name = readable and cleanString(guildName)
     local clubAPI = C_Club and type(C_Club.GetGuildClubId) == "function"
@@ -124,7 +125,7 @@ local function currentGuild()
     if guildRevision ~= revision then return nil end
     if name == "" then name = nil end
     if member == false then name = nil end
-    if member ~= false and (not name or (clubAPI and not club)) then
+    if member ~= false and ((membershipAPI and member == nil) or not name or (clubAPI and not club)) then
         if guildAvailable then guildRevision = guildRevision + 1 end
         guildAvailable = false
         cancelDraft()
@@ -202,41 +203,51 @@ local function releaseClubEvent(pending)
     if not next(members) then pendingClubEvents[pending.club] = nil end
 end
 
+local function ownsJoin(owner, ownerClub, ownerQueue, pending)
+    local current = currentGuild()
+    return current and guildClub == ownerClub and (ownerClub or current == owner)
+        and queue == ownerQueue and (not pending or isPendingClubEvent(pending))
+end
+
 local function addNewcomer(value, pending)
     local owner = currentGuild()
     local ownerClub, ownerQueue = guildClub, queue
-    if not owner or (pending and (ownerClub ~= pending.club or not isPendingClubEvent(pending))) then return end
+    if not owner or (pending and (ownerClub ~= pending.club or pending.ownerQueue ~= ownerQueue
+        or not isPendingClubEvent(pending))) then return end
     local character = characterName(value)
     local selfName = characterName(UnitName("player"))
     local key, selfKey, name = character, selfName, character
     if model then
         key, selfKey, name = model.NameKey(character), model.NameKey(selfName), model.DisplayName(character)
     end
-    if not key or key == "" or key == selfKey then return end
-    if not name or name == "" then return end
+    if not key or key == "" or key == selfKey or not name or name == "" then return true end
     local memberID = pending and pending.memberID
-    if pending and not isPendingClubEvent(pending) then return end
-    if addon and addon.OnGuildJoin then
-        addon.OnGuildJoin(character)
-    end
     local now = GetTime()
-    local current = currentGuild()
-    if not current or guildClub ~= ownerClub or (not ownerClub and current ~= owner)
-        or queue ~= ownerQueue or (pending and not isPendingClubEvent(pending)) then return end
+    if not ownsJoin(owner, ownerClub, ownerQueue, pending) then return end
+    if addon and addon.OnGuildJoin and (not pending or not pending.reported) then
+        if pending then pending.reported = true end
+        local reported = addon.OnGuildJoin(character, ownerClub, owner)
+        if pending and reported == false then
+            pending.reported = nil
+            return
+        end
+        if not ownsJoin(owner, ownerClub, ownerQueue, pending) then return end
+    end
     for previous, timestamp in pairs(recent) do
         if now - timestamp >= 30 then recent[previous] = nil end
     end
     for _, waiting in ipairs(queue) do
         if waiting.key == key then
             if memberID then waiting.memberID = memberID end
-            return
+            return true
         end
     end
-    if recent[key] or #queue >= 25 then return end
+    if recent[key] or #queue >= 25 then return true end
     recent[key] = now
     queue[#queue + 1] = { key = key, name = name, memberID = memberID }
     refresh()
     notice((L("В гильдию вступил %s. Открыть приветствие: /gwelcome")):format(name))
+    return true
 end
 
 local function discardDeparted(key, memberID)
@@ -466,23 +477,36 @@ local function readClubJoin(clubID, pending, attempt)
     local currentClub = guildClubKey()
     if not isPendingClubEvent(pending) then return end
     if currentClub == eventClub and currentGuild() and guildClub == eventClub and isPendingClubEvent(pending) then
+        if pending.ownerQueue and pending.ownerQueue ~= queue then
+            releaseClubEvent(pending)
+            return
+        end
+        pending.ownerQueue = queue
         local ok, member = pcall(C_Club.GetMemberInfo, clubID, memberID)
         local name = ok and not isSecret(member) and type(member) == "table" and cleanString(member.name)
-        if name and name ~= "" then
-            addNewcomer(name, pending)
+        if name and name ~= "" and addNewcomer(name, pending) then
             releaseClubEvent(pending)
             return
         end
     end
     if not isPendingClubEvent(pending) then return end
-    local delay = joinRetryDelays[attempt]
-    if delay and (currentClub == eventClub or (not currentClub and guildMembership() == true)) and C_Timer and C_Timer.After then
-        C_Timer.After(delay, function()
-            if isPendingClubEvent(pending) then readClubJoin(clubID, pending, attempt + 1) end
-        end)
-    else
+    if pending.ownerQueue and pending.ownerQueue ~= queue then
         releaseClubEvent(pending)
+        return
     end
+    local delay = joinRetryDelays[attempt]
+    if delay and C_Timer and C_Timer.After then
+        currentClub = guildClubKey()
+        local membership = guildMembership()
+        if isPendingClubEvent(pending) and membership ~= false
+            and (currentClub == eventClub or (not currentClub and membership == true)) then
+            C_Timer.After(delay, function()
+                if isPendingClubEvent(pending) then readClubJoin(clubID, pending, attempt + 1) end
+            end)
+            return
+        end
+    end
+    releaseClubEvent(pending)
 end
 
 events:SetScript("OnEvent", function(_, event, first, second, ...)
