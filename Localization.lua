@@ -267,6 +267,7 @@ local english = {
     ["Ждём данные журнала WoW. При необходимости нажми «Обновить»."] = "Waiting for the WoW guild log. Click Refresh if needed.",
     ["В доступном журнале нет таких записей"] = "No matching entries in the available log",
     ["%d %s · доступный журнал WoW"] = "%d %s · available WoW log",
+    [" · записей получено: %d"] = " · %d entries received",
     ["участников"] = "members",
     ["событий"] = "events",
     [" · часть данных недоступна"] = " · some data is unavailable",

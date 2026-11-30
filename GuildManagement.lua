@@ -336,12 +336,18 @@ local function journalWindowVisible()
     return (panel and panel:IsShown()) or (activityWindow and activityWindow:IsShown())
 end
 
-local function scheduleJournal(delay)
-    if journalRetry then return end
-    journalRetry = true
+local function scheduleJournal(delay, force)
+    if journalRetry then
+        if force then journalRetry.forceGuild = guild end
+        return
+    end
+    local retry = { forceGuild = force and guild or nil }
+    journalRetry = retry
     C_Timer.After(delay, function()
         journalRetry = nil
-        if badgeWantsJournal or journalWindowVisible() then requestJournal() end
+        if badgeWantsJournal or journalWindowVisible() then
+            requestJournal(retry.forceGuild ~= nil and retry.forceGuild == guild)
+        end
     end)
 end
 
@@ -363,12 +369,12 @@ requestJournal = function(force)
     local retryTenure = journalNeedsRoster and roster and roster.complete
     if not force and journalGuild == guild and not retryTenure then return end
     if journalLastAttemptAt and now - journalLastAttemptAt < 3 then
-        if retryTenure then scheduleJournal(journalLastAttemptAt + 3 - now) end
+        if retryTenure or force then scheduleJournal(journalLastAttemptAt + 3 - now, force) end
         return
     end
     if journalFenceUntil and now <= journalFenceUntil then
         -- The shared event buffer carries no guild ID. Wait for the old request's reply window to close.
-        scheduleJournal(journalFenceUntil - now + 1)
+        scheduleJournal(journalFenceUntil - now + 1, force)
         return
     end
     if force then journalReadRetried = nil end
@@ -426,7 +432,7 @@ local function importJournal()
         end
         return
     end
-    local entries, inviteTargets, activity = {}, {}, { rows = {}, actors = {}, unread = 0 }
+    local entries, inviteTargets, activity = {}, {}, { rows = {}, actors = {}, unread = 0, total = count }
     local readAny = count == 0
     for _, member in ipairs(ownedRoster and ownedRoster.rows or {}) do
         if member.isSelf then activity.selfKey = Model.NameKey(member.name) break end
@@ -911,6 +917,7 @@ local function renderActivity()
     if data then
         summary = #list == 0 and L("В доступном журнале нет таких записей") or
             (L("%d %s · доступный журнал WoW")):format(#list, rankBy and L("участников") or L("событий"))
+        if rankBy or data.total ~= #list then summary = summary .. L(" · записей получено: %d"):format(data.total) end
         if data.unread > 0 then summary = summary .. L(" · часть данных недоступна") end
     end
     frame.summary:SetText(summary)

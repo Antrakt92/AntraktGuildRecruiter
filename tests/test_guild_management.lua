@@ -1177,4 +1177,41 @@ UIParent.GetHeight = function() return 440 end
 click(panel.activity)
 assert(GuildRecruiterForeverActivity.scale == 1, "the journal fits at full scale independently of the taller roster")
 
+do
+    advance(30)
+    clubId, members = 9911, { self, member, newcomer }
+    log = {}
+    for index = 1, 50 do
+        local actor = index <= 25 and self.name or (index <= 47 and member.name
+            or (index <= 49 and newcomer.name or "Fourth Recruiter"))
+        log[index] = { "invite", actor, "Recruit " .. index, nil, 0, 0, 0, 1 }
+    end
+    log[2] = { "invite", self.name, "Recruit 1", nil, 0, 0, 0, 1 }
+    emit("PLAYER_GUILD_UPDATE")
+    advance(30)
+    click(panel.activity)
+    local activity = GuildRecruiterForeverActivity
+    emit("GUILD_EVENT_LOG_UPDATE")
+    click(activity.invitesTab)
+    for index, expected in ipairs({ "25", "22", "2", "1" }) do
+        assert(activity.entries[index].columns[2].text == expected)
+        assert(activity.entries[index].columns[3].text == "0")
+    end
+    assert(activity.summary.text:find("записей получено: 50", 1, true))
+    local refreshLog
+    for _, control in ipairs(frames) do
+        if control.parent == activity and control.text == "Обновить" then refreshLog = control break end
+    end
+    local requests = logRequests
+    click(assert(refreshLog))
+    click(refreshLog)
+    assert(logRequests == requests, "refresh must respect the journal cooldown")
+    advance(3)
+    assert(logRequests == requests + 1, "refresh during cooldown must request one new snapshot")
+    log[50] = { "remove", self.name, "Removed Recruit", nil, 0, 0, 0, 0 }
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(activity.entries[1].columns[2].text == "25")
+    assert(activity.entries[1].columns[3].text == "1")
+end
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, rank rules, protection, scrolling and direct actions passed\n")
