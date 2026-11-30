@@ -79,6 +79,25 @@ end
 local addon = {}
 assert(loadfile(assert(arg[1], "pass the path to RecruitmentWindow.lua")))("GuildWelcomeForever", addon)
 local layout = addon.RecruitmentWindow
+do
+    local edit = makeRegion()
+    local textures = {}
+    function edit:SetFontObject(font) self.font = font end
+    function edit:SetTextInsets(left, right) self.insets = { left, right } end
+    function edit:CreateTexture()
+        local texture = { SetPoint = function() end, SetAllPoints = function() end }
+        function texture:SetColorTexture(r, g, b) self.color = { r, g, b } end
+        textures[#textures + 1] = texture
+        return texture
+    end
+    layout.StyleInput(edit)
+    assert(edit.mouse and edit.insets[1] > 0 and edit.insets[2] > 0)
+    local idle = textures[1].color[2]
+    edit:Fire("OnEditFocusGained")
+    assert(textures[1].color[2] > idle, "focused input must have a visible rim")
+    edit:Fire("OnEditFocusLost")
+    equal(textures[1].color[2], idle, "clearing focus restores the idle rim")
+end
 local settings = { welcome = { x = -0.1, y = 0.15 } }
 local panel, titleBar = makePanel(), makeRegion()
 local oldHideCount = 0

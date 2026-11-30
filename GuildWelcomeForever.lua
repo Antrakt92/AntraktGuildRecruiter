@@ -393,7 +393,8 @@ local function buildPanel()
     hint:SetPoint("TOPLEFT", 16, -46)
     Locale.Bind(hint, "Шаблон: {name} — имя новичка, {guild} — гильдия")
 
-    local editor = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+    local editor = CreateFrame("EditBox", nil, panel)
+    addon.RecruitmentWindow.StyleInput(editor)
     panel.editor = editor
     editor:SetPoint("TOPLEFT", 20, -64)
     editor:SetPoint("TOPRIGHT", -20, -64)

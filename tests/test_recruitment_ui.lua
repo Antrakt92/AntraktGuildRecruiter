@@ -413,7 +413,7 @@ if fullRuntime then
         equal(profile.announcementTemplates.enUS, nil)
         equal(profile.announcementTemplates.ruRU, "Набор в {guild}!")
         equal(panel.announcementIntervals[60].selected, true)
-        click(panel.detailsToggle)
+        click(panel.navigation.settings)
         equal(addon.WhoSearch:GetStatus(), "No Who search has run yet.")
         assert(addon.WhoSearch:Search("1-30", function() end))
         assert(addon.WhoSearch:GetStatus():find("waiting for WHO_LIST_UPDATE", 1, true))
@@ -865,7 +865,7 @@ if fullRuntime then
     click(badge.expand)
     equal(panel.settingsView.shown, true)
     equal(panel.width, 420)
-    equal(panel.height, 365)
+    equal(panel.height, 399)
     worldClick()
     equal(whoQueries, 1)
     equal(GuildRecruiterForeverInput.shown, false)
@@ -886,12 +886,25 @@ loadModule("RecruitmentUI.lua")
 SlashCmdList.GUILDRECRUITERFOREVER()
 local panel = assert(GuildRecruiterForeverPanel)
 equal(panel.layoutKey, "recruitmentWindowPosition")
+equal(panel.navigation.settings.selected, true)
+click(panel.navigation.replies)
+equal(panel.detailsView.shown, true)
+equal(panel.navigation.replies.selected, true)
+click(panel.navigation.statistics)
+equal(panel.statisticsView.shown, true)
+equal(panel.navigation.statistics.selected, true)
+equal(panel.navigation.replies.selected, false)
+assert(panel.navigation.statistics.point[2] + panel.navigation.statistics.width < panel.width)
+click(panel.navigation.settings)
+equal(panel.settingsView.shown, true)
+equal(panel.navigation.settings.selected, true)
+equal(panel.statisticsView.shown, false)
 assert(panel.zone.hitInsets[2] < 0 and panel.showOnLogin.hitInsets[2] < 0)
 assert(panel.autoInvite.point[2] + panel.autoInvite.width - panel.autoInvite.hitInsets[2] < panel.showOnLogin.point[2],
     "the expanded checkbox targets must not overlap")
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 local emptyHeight = panel.height
-assert(emptyHeight < 250)
+assert(emptyHeight < 260)
 equal(panel.minimum.text, "1")
 equal(panel.maximum.text, "30")
 equal(panel.primary.enabled, false)
@@ -955,11 +968,11 @@ equal(panel.primary.enabled, false)
 emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
 emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
 equal(#notices, 1)
-click(panel.replies)
+click(panel.navigation.replies)
 equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
 local nativeInvite = C_GuildInfo.Invite
 C_GuildInfo.Invite = nil
-click(panel.replies)
+click(panel.navigation.replies)
 equal(panel.command.text, "/ginvite Лана Лесная-Realm")
 activeEdit = nil
 click(panel.primary)
@@ -977,7 +990,7 @@ guild = "Другая гильдия"
 emit("PLAYER_GUILD_UPDATE")
 equal(panel.rows[1].entry, nil)
 equal(GuildWelcomeForeverDB.template, "Старое приветствие")
-click(panel.candidates)
+click(panel.navigation.candidates)
 click(panel.nativeWho)
 equal(nativeFilter, "1-30")
 equal(panel.shown, false)
@@ -1017,7 +1030,7 @@ equal(panel.rows[3].entry, nil)
 SlashCmdList.GUILDRECRUITERFOREVER("status")
 assert(notices[#notices - 1]:find("окно: создано", 1, true))
 
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 equal(panel.settingsView.shown, true)
 equal(panel.detailsView.shown, false)
 click(panel.repeatButtons.never)
@@ -1204,14 +1217,14 @@ equal(panel.reflowCount, 1)
 click(panel.openWhisper)
 equal(panel.whisperView.shown, true)
 equal(panel.settingsView.shown, false)
-equal(panel.height, 286)
+equal(panel.height, 320)
 panel.template:SetText("Привет, {first}!")
 equal(panel.saveWhisper.enabled, true)
 click(panel.saveWhisper)
 equal(GuildWelcomeForeverDB.recruitment[guild].template, "Привет, {first}!")
 equal(panel.saveWhisper.enabled, false)
-click(panel.detailsToggle)
-equal(panel.height, 365)
+click(panel.navigation.settings)
+equal(panel.height, 399)
 equal(panel.whisperView.shown, false)
 panel.showOnLogin:SetChecked(false)
 click(panel.showOnLogin)
@@ -1388,14 +1401,14 @@ click(panel.sessionToggle)
 
 guild = "Проверка Ручного Поиска"
 emit("PLAYER_GUILD_UPDATE")
-if not panel.settingsView:IsShown() then click(panel.detailsToggle) end
+if not panel.settingsView:IsShown() then click(panel.navigation.settings) end
 click(panel.openGeneral)
 panel.announcementEnabled:SetChecked(false)
 click(panel.announcementEnabled)
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 panel.zone:SetChecked(true)
 zone = "Старая Зона"
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 click(panel.search)
 local oldManual = searchCallback
 zone = "Новая Зона"
@@ -1404,7 +1417,7 @@ oldManual({ { name = "Старый Игрок", guild = "", level = 15 } }, nil,
 equal(panel.rows[1].entry, nil)
 click(panel.search)
 local oldRange = searchCallback
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 panel.minimum:SetText("40")
 panel.maximum:SetText("50")
 panel.zone:SetChecked(false)
@@ -1450,7 +1463,7 @@ saved["Видимая Гильдия"] = namedProfile("Видимый Получ
 saved["Новая Гильдия Для Кнопки"] = namedProfile("Сменившийся Получатель", 10)
 guild = "Видимая Гильдия"
 emit("PLAYER_GUILD_UPDATE")
-click(panel.showReplies)
+click(panel.navigation.replies)
 equal(panel.rows[1].entry.name, "Видимый Получатель")
 local beforeWrongGuild = #invites
 guild = "Новая Гильдия Для Кнопки"
@@ -1544,7 +1557,7 @@ click(panel.sessionToggle)
 guild = "Гильдия Ручных Настроек"
 saved[guild] = {}
 emit("PLAYER_GUILD_UPDATE")
-if not panel.settingsView:IsShown() then click(panel.detailsToggle) end
+if not panel.settingsView:IsShown() then click(panel.navigation.settings) end
 panel.minimum:SetText("12")
 panel.maximum:SetText("28")
 panel.perRound:SetText("3")
@@ -1580,24 +1593,24 @@ equal(previousPreferences.minimum, 13)
 equal(saved[guild].minimum, 1)
 emit("PLAYER_GUILD_UPDATE")
 
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 click(panel.search)
 searchCallback({ { name = "Старый Диапазон", guild = "", level = 15 } }, nil, 1)
 equal(panel.primary.enabled, true)
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 panel.minimum:SetText("40")
 panel.maximum:SetText("50")
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 equal(panel.primary.enabled, false)
 opened, activeEdit = nil, nil
 click(panel.primary)
 equal(opened, nil)
 click(panel.import)
 equal(panel.rows[1].entry, nil) -- Native Who's level 20 is outside 40–50.
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 panel.minimum:SetText("10")
 panel.maximum:SetText("30")
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 nativeObservedAt = clock - 119
 nativeRows = { { name = "Импортированный Игрок", guild = "", level = 20 } }
 local beforeNativeImports = GuildWelcomeForeverDB.recruitment[guild].statistics.searches
@@ -1625,19 +1638,19 @@ nativeRows = nil
 nativeBounds = nil
 click(panel.import)
 equal(panel.primary.enabled, true)
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 panel.zone:SetChecked(true)
 click(panel.zone)
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 equal(panel.primary.enabled, false)
 click(panel.import)
 equal(panel.primary.enabled, false) -- A world-wide result cannot authorize a local draft.
 assert(panel.status.text:find("свежий поиск", 1, true))
 
-click(panel.detailsToggle)
+click(panel.navigation.settings)
 panel.zone:SetChecked(false)
 click(panel.zone)
-click(panel.detailsToggle)
+click(panel.navigation.candidates)
 nativeRows = {
     { name = "Строка В Гильдии", guild = "", level = 20 },
     { name = "СТРОКА В ГИЛЬДИИ", guild = "Known Guild" },
@@ -1732,8 +1745,7 @@ click(panel.sessionToggle)
 guild = "Гильдия Ручного Черновика"
 saved[guild] = { localZone = true, announcementEnabled = false }
 emit("PLAYER_GUILD_UPDATE")
-if panel.settingsView:IsShown() then click(panel.detailsToggle) end
-click(panel.candidates)
+click(panel.navigation.candidates)
 click(panel.search)
 searchCallback({ { name = "Игрок Старой Зоны", guild = "", level = 15 } }, nil, 1)
 click(panel.primary)
@@ -1760,7 +1772,7 @@ activeEdit = nil
 guild = "Гильдия Ручного Инвайта"
 saved[guild] = namedProfile("Ручной Отклик", 5)
 emit("PLAYER_GUILD_UPDATE")
-click(panel.replies)
+click(panel.navigation.replies)
 local inviteDirect = C_GuildInfo.Invite
 C_GuildInfo.Invite = nil
 draftReadFailures = 1
@@ -1778,7 +1790,7 @@ activeEdit = nil
 guild = "Гильдия Одного Ручного Черновика"
 saved[guild] = { localZone = true, template = sharedWhisper, announcementEnabled = false }
 emit("PLAYER_GUILD_UPDATE")
-click(panel.candidates)
+click(panel.navigation.candidates)
 click(panel.search)
 local manualCandidate = "Ожидающий Подтверждения Игрок"
 searchCallback({ { name = manualCandidate, guild = "", level = 15 } }, nil, 1)
@@ -1956,7 +1968,7 @@ activeEdit = nil
 guild = "Гильдия Переполненной Очереди"
 saved[guild] = { template = sharedWhisper, announcementEnabled = false }
 emit("PLAYER_GUILD_UPDATE")
-click(panel.candidates)
+click(panel.navigation.candidates)
 for index = 1, 17 do
     local candidate = "Ожидающий Кандидат " .. index
     click(panel.search)
@@ -2060,8 +2072,7 @@ click(panel.sessionToggle)
 guild, clubID = "Гильдия Проверки Часов", 606
 byClub["606"] = { announcementEnabled = false, template = sharedWhisper }
 emit("PLAYER_GUILD_UPDATE")
-if panel.settingsView:IsShown() then click(panel.detailsToggle) end
-click(panel.candidates)
+click(panel.navigation.candidates)
 local clockCandidate = "Игрок Проверки Часов"
 click(panel.search)
 searchCallback({ { name = clockCandidate, guild = "", level = 15 } }, nil, 1)
@@ -2278,7 +2289,7 @@ do
         GetTime = getTime
         guild, clubID = "Гильдия Нового Черновика", 615
         emit("PLAYER_GUILD_UPDATE")
-        click(panel.candidates)
+        click(panel.navigation.candidates)
         click(panel.search)
         searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
         click(panel.primary)
@@ -2297,7 +2308,7 @@ do
     activeEdit = nil
     guild, clubID = "Гильдия С Недоступными Правами", 616
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.replies)
+    click(panel.navigation.replies)
     local canInvite = C_GuildInfo.CanGuildInvite
     local sent = #invites
     C_GuildInfo.CanGuildInvite = function() error("Permission unavailable") end
@@ -2313,7 +2324,7 @@ do
     byClub["617"] = { announcementEnabled = false }
     guild, clubID = "Гильдия Проверки Нечитаемого Поиска", 617
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.candidates)
+    click(panel.navigation.candidates)
     click(panel.search)
     searchCallback({}, nil, 2)
     assert(panel.status.text:find("Повтори диапазон", 1, true))
@@ -2356,7 +2367,7 @@ do
     byClub["620"], byClub["621"] = namedProfile(name, 5), namedProfile(name, 3)
     guild, clubID = "Гильдия До Проверки Приглашения", 620
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.replies)
+    click(panel.navigation.replies)
     local canInvite = C_GuildInfo.CanGuildInvite
     C_GuildInfo.CanGuildInvite = function()
         C_GuildInfo.CanGuildInvite = canInvite
@@ -2416,14 +2427,14 @@ do
     byClub["624"], byClub["625"] = namedProfile(outer, 5), namedProfile(inner, 3)
     guild, clubID = "Гильдия Внешнего Приглашения", 624
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.replies)
+    click(panel.navigation.replies)
     local nativeInvite = C_GuildInfo.Invite
     C_GuildInfo.Invite = function(target)
         equal(target, outer)
         C_GuildInfo.Invite = nativeInvite
         guild, clubID = "Гильдия Вложенного Приглашения", 625
         emit("PLAYER_GUILD_UPDATE")
-        click(panel.replies)
+        click(panel.navigation.replies)
         click(panel.primary)
         emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_GuildInfo.Invite")
     end
@@ -2648,7 +2659,7 @@ do
     equal(profile.history[key].status, "pending")
     serverOffset = 31 * 24 * 60 * 60
     panel.scripts.OnUpdate(panel, 0.5)
-    click(panel.replies)
+    click(panel.navigation.replies)
     equal(profile.history[key].status, "pending")
     equal(panel.rows[1].entry.name, name)
     serverOffset = 0
@@ -2744,7 +2755,7 @@ do
     byClub["729"] = { announcementEnabled = false }
     guild, clubID, activeEdit = "Same named guild", 728, nil
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.replies)
+    click(panel.navigation.replies)
     local invite, open = C_GuildInfo.Invite, ChatFrameUtil.OpenChat
     C_GuildInfo.Invite = nil
     ChatFrameUtil.OpenChat = function(...)
@@ -2777,7 +2788,7 @@ do
     byClub["730"] = { announcementEnabled = false, history = history }
     guild, clubID, activeEdit = "Wheel Guild", 730, nil
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.candidates)
+    click(panel.navigation.candidates)
     click(panel.search)
     searchCallback(candidates, nil, #candidates)
     local function wheel(frame, delta)
@@ -2795,13 +2806,13 @@ do
     equal(panel.pages.text, "3 / 3")
     wheel(first, 1)
     equal(panel.pages.text, "2 / 3")
-    click(panel.replies)
+    click(panel.navigation.replies)
     equal(panel.pages.text, "1 / 3")
     wheel(panel.detailsView, -1)
     equal(panel.pages.text, "2 / 3")
     equal(first.entry.name, "Wheel Reply 07")
 
-    click(panel.candidates)
+    click(panel.navigation.candidates)
     click(panel.primary)
     local sent = assert(activeEdit)
     equal(sent.target, "Wheel Candidate 01")
@@ -2835,7 +2846,7 @@ do
     byClub["732"] = { announcementEnabled = false }
     guild, clubID, activeEdit = "Who Snapshot Guild", 732, nil
     emit("PLAYER_GUILD_UPDATE")
-    click(panel.candidates)
+    click(panel.navigation.candidates)
     click(panel.search)
     local snapshotAt = clock
     advance(301)

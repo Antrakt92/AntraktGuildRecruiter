@@ -6,14 +6,19 @@ local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface
 
 function layout.Style(frame, headerHeight)
     frame:SetBackdrop(surface)
-    frame:SetBackdropColor(0.048, 0.063, 0.082, 0.99)
-    frame:SetBackdropBorderColor(0.24, 0.32, 0.39, 1)
+    frame:SetBackdropColor(0.040, 0.055, 0.073, 0.99)
+    frame:SetBackdropBorderColor(0.22, 0.32, 0.37, 1)
     if not headerHeight then return end
     local header = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(headerHeight)
-    header:SetColorTexture(0.075, 0.10, 0.13, 1)
+    header:SetColorTexture(0.064, 0.090, 0.113, 1)
+    local edge = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
+    edge:SetPoint("TOPLEFT", 1, -1)
+    edge:SetPoint("TOPRIGHT", -1, -1)
+    edge:SetHeight(1)
+    edge:SetColorTexture(0.33, 0.51, 0.49, 1)
 end
 
 function layout.RowTint(texture, index, selected)
@@ -24,6 +29,25 @@ function layout.RowTint(texture, index, selected)
     else
         texture:SetColorTexture(0.092, 0.128, 0.16, 1)
     end
+end
+
+function layout.StyleInput(edit)
+    edit:EnableMouse(true)
+    edit:SetFontObject(GameFontHighlight)
+    edit:SetTextInsets(7, 7, 0, 0)
+    local rim = edit:CreateTexture(nil, "BACKGROUND", nil, 1)
+    rim:SetAllPoints()
+    rim:SetColorTexture(0.26, 0.35, 0.42, 1)
+    local fill = edit:CreateTexture(nil, "BACKGROUND", nil, 2)
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMRIGHT", -1, 1)
+    fill:SetColorTexture(0.029, 0.046, 0.063, 1)
+    edit:HookScript("OnEditFocusGained", function()
+        rim:SetColorTexture(0.44, 0.74, 0.65, 1)
+    end)
+    edit:HookScript("OnEditFocusLost", function()
+        rim:SetColorTexture(0.26, 0.35, 0.42, 1)
+    end)
 end
 
 local attached = {}

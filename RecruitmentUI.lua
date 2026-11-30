@@ -11,7 +11,8 @@ local maxLevel = 60
 local sampleName = "Арсений"
 local sampleGuild = "Название гильдии"
 local panelWidth, panelHeight = 420, 365
-local detailListTop, detailRowHeight, detailRowStep = 163, 22, 23
+local navigationHeight = 34
+local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
 local whisperHeight, announcementHeight = 286, 378
 local statisticsHeight = 367
 local compactWidth, compactHeight = 264, 84
@@ -453,12 +454,6 @@ local function refresh()
         state.selection = selected and selected.name
     end
 
-    local replyCount = isCandidate and state.model:GetReplyCount(timestamp, elapsed) or #list
-    panel.candidates:SetText(isCandidate and L("• Кандидаты") or L("Кандидаты"))
-    panel.replies:SetText((isCandidate and L("Ответы (%d)") or L("• Ответы (%d)")):format(replyCount))
-    panel.candidates.selected, panel.replies.selected = isCandidate, not isCandidate
-    tintButton(panel.candidates, false)
-    tintButton(panel.replies, false)
     panel.pages:SetText(("%d / %d"):format(state.page, pages))
     panel.previous:SetEnabled(state.page > 1)
     panel.next:SetEnabled(state.page < pages)
@@ -1258,11 +1253,13 @@ paintSession = function()
     local replyCount = state.model:GetReplyCount(timestamp, elapsed)
     local labelText = state.guild and actionLabel(action, data) or L("Ты пока не состоишь в гильдии")
     panel.sessionStatus:SetText(labelText)
+    panel.sessionDot:SetColorTexture(0.40, session.running and 0.85 or 0.49,
+        session.running and 0.68 or 0.55, 1)
     panel.sessionMetrics[1]:SetText(L(sessionMetricFormats[1]):format(available))
     panel.sessionMetrics[2]:SetText(L(sessionMetricFormats[2]):format(session.sent))
     panel.sessionMetrics[3]:SetText(L(sessionMetricFormats[3]):format(session.searched))
     paintSessionToggle(panel.sessionToggle, session.running, state.guild ~= nil)
-    panel.showReplies:SetText((L("Ответы (%d)")):format(replyCount))
+    panel.navigation.replies:SetText((L("Ответы (%d)")):format(replyCount))
     if stats and panel:IsShown() and panel.statisticsView:IsShown() then
         local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
         local values = {
@@ -1531,6 +1528,12 @@ tintButton = function(item, hover)
     elseif item.accent then
         item:SetBackdropColor(0.15 + lift, 0.34 + lift, 0.29 + lift, 1)
         item:SetBackdropBorderColor(0.29, 0.58, 0.49, 1)
+    elseif item.navigation then
+        item:SetBackdropColor(0.084 + lift, (item.selected and 0.22 or 0.11) + lift,
+            (item.selected and 0.22 or 0.15) + lift, 1)
+        item:SetBackdropBorderColor(0.22, item.selected and 0.54 or 0.29, item.selected and 0.48 or 0.35, 1)
+        item:GetFontString():SetTextColor(item.selected and 0.72 or 0.86, 0.94, 0.91)
+        return
     elseif item.selected then
         item:SetBackdropColor(0.26 + lift, 0.21 + lift, 0.12 + lift, 1)
         item:SetBackdropBorderColor(0.65, 0.51, 0.29, 1)
@@ -1549,10 +1552,14 @@ local function button(parent, text, width, x, y, callback, accent)
     item:SetBackdrop(surface)
     item.accent = accent == true
     local caption = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    caption:SetPoint("CENTER", 0, 0)
+    caption:SetPoint("LEFT", 5, 0)
+    caption:SetPoint("RIGHT", -5, 0)
+    caption:SetJustifyH("CENTER")
+    caption:SetMaxLines(1)
     item:SetFontString(caption)
     item:SetNormalFontObject(GameFontHighlight)
     item:SetDisabledFontObject(GameFontDisable)
+    item:SetPushedTextOffset(0, -1)
     Locale.Font(item:GetFontString(), 14)
     Locale.Bind(item, text)
     item:SetScript("OnClick", callback)
@@ -1565,7 +1572,8 @@ local function button(parent, text, width, x, y, callback, accent)
 end
 
 local function input(parent, width, x, y, maximum)
-    local item = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    local item = CreateFrame("EditBox", nil, parent)
+    Window.StyleInput(item)
     item:SetSize(width, 26)
     item:SetPoint("TOPLEFT", x, y)
     Locale.Font(item, 14)
@@ -1590,10 +1598,14 @@ local function titleBar(frame, title, width)
     local handle = CreateFrame("Frame", nil, frame)
     handle:SetPoint("TOPLEFT", 0, 0)
     handle:SetSize(width, 43)
-    local heading = label(handle, title, 20, "TOPLEFT", 18, -14)
-    heading:SetWidth(width - 24)
+    local mark = handle:CreateTexture(nil, "ARTWORK")
+    mark:SetTexture("Interface\\AddOns\\GuildWelcomeForever\\Media\\Icon")
+    mark:SetPoint("TOPLEFT", 18, -10)
+    mark:SetSize(24, 24)
+    local heading = label(handle, title, 20, "TOPLEFT", 51, -12)
+    heading:SetWidth(width - 60)
     heading:SetMaxLines(1)
-    heading:SetTextColor(0.99, 0.83, 0.5)
+    heading:SetTextColor(0.96, 0.93, 0.86)
     return handle
 end
 
@@ -1603,6 +1615,14 @@ local function divider(frame, y)
     line:SetPoint("TOPRIGHT", -20, y)
     line:SetHeight(1)
     line:SetColorTexture(0.20, 0.28, 0.34, 1)
+end
+
+local function settingsGroup(frame, top, height)
+    local background = frame:CreateTexture(nil, "BACKGROUND")
+    background:SetPoint("TOPLEFT", 12, -top)
+    background:SetPoint("TOPRIGHT", -12, -top)
+    background:SetHeight(height)
+    background:SetColorTexture(0.059, 0.080, 0.104, 1)
 end
 
 resizePanel = function(rowCount, candidateView)
@@ -1618,6 +1638,7 @@ resizePanel = function(rowCount, candidateView)
         buttonsTop = statusTop + 34
         height = rowCount > 0 and buttonsTop + 38 or statusTop + 40
     end
+    height = height + navigationHeight
     if panel.currentHeight == height then return end
     panel.currentHeight = height
     panel:SetSize(panelWidth, height)
@@ -1712,8 +1733,11 @@ local function showView(tab)
     panel.generalView:SetShown(tab == "general")
     panel.statisticsView:SetShown(tab == "statistics")
     panel.whisperView:SetShown(tab == "whisper")
-    panel.showReplies:SetShown(tab == nil)
-    panel.detailsToggle:SetText(tab and L("Настройки") or L("Кандидаты"))
+    local active = (isDetails or tab == "statistics") and tab or "settings"
+    for name, control in pairs(panel.navigation) do
+        control.selected = name == active
+        tintButton(control, false)
+    end
     for _, editor in ipairs(panel.settingsEditors) do editor:ClearFocus() end
     if isDetails then
         setTab(tab)
@@ -1892,75 +1916,102 @@ local function build()
     local panel = CreateFrame("Frame", "GuildRecruiterForeverPanel", UIParent, "BackdropTemplate")
     panel:Hide()
     panel.elapsed = 0
-    panel:SetSize(panelWidth, panelHeight)
+    panel:SetSize(panelWidth, panelHeight + navigationHeight)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
-    Window.Style(panel, 93)
-    local handle = titleBar(panel, "Рекрутер гильдии", 177)
-    panel.showReplies = button(panel, "Ответы (0)", 85, 183, -11, function() showView("replies") end)
-    panel.detailsToggle = button(panel, "Кандидаты", 94, 275, -11, function()
-        if panel.settingsView:IsShown() then showView("candidates") else showView() end
-    end)
-    panel.collapse = button(panel, "«", 27, 375, -11, showCompact)
+    Window.Style(panel, 93 + navigationHeight)
+    local handle = titleBar(panel, "Рекрутер гильдии", 362)
+    panel.collapse = button(panel, "«", 32, 370, -9, showCompact)
     Locale.Font(panel.collapse:GetFontString(), 18)
     tooltip(panel.collapse, "Свернуть до плашки")
-    local settingsView = CreateFrame("Frame", nil, panel)
-    settingsView:SetAllPoints()
+    panel.navigation = {}
+    local x = 18
+    for _, tab in ipairs({
+        { "settings", "Настройки", 94 }, { "candidates", "Кандидаты", 97 },
+        { "replies", "Ответы (0)", 90 }, { "statistics", "Статистика", 85 },
+    }) do
+        local name, text, width = unpack(tab)
+        local control = button(panel, text, width, x, -42, function()
+            if name == "settings" then showView() else showView(name) end
+        end)
+        control.navigation = true
+        panel.navigation[name] = control
+        x = x + width + 6
+    end
+    local function view()
+        local content = CreateFrame("Frame", nil, panel)
+        content:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -navigationHeight)
+        content:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 0)
+        return content
+    end
+    local settingsView = view()
     panel.settingsView = settingsView
-    local details = CreateFrame("Frame", nil, panel)
-    details:SetAllPoints()
+    local details = view()
     details:Hide()
     panel.detailsView = details
-    local general = CreateFrame("Frame", nil, panel)
-    general:SetAllPoints()
+    local general = view()
     general:Hide()
     panel.generalView = general
-    local statistics = CreateFrame("Frame", nil, panel)
-    statistics:SetAllPoints()
+    local statistics = view()
     statistics:Hide()
     panel.statisticsView = statistics
     panel.statValues = {}
     for index, title in ipairs({
-        L("Лички · за сессию / всего"), L("Подтверждённые инвайты в гильдию"), L("Ответы на поиск /who"),
-        L("Игроки в /who · уникальные / все строки"), L("Игроков в журнале контактов"), L("Из них с подтверждённой личкой"),
-        L("На паузе по сроку повтора"), L("Из записей без подтверждения лички"),
+        "Лички · за сессию / всего", "Подтверждённые инвайты в гильдию", "Ответы на поиск /who",
+        "Игроки в /who · уникальные / все строки", "Игроков в журнале контактов", "Из них с подтверждённой личкой",
+        "На паузе по сроку повтора", "Из записей без подтверждения лички",
     }) do
         local y = -110 - (index - 1) * 24
-        label(statistics, title, 14, "TOPLEFT", 18, y)
-        panel.statValues[index] = label(statistics, "", 14, "TOPRIGHT", -18, y)
-        panel.statValues[index]:SetTextColor(0.99, 0.83, 0.5)
+        local background = statistics:CreateTexture(nil, "BACKGROUND")
+        background:SetPoint("TOPLEFT", 12, y + 5)
+        background:SetPoint("TOPRIGHT", -12, y + 5)
+        background:SetHeight(23)
+        Window.RowTint(background, index)
+        local caption = label(statistics, title, 14, "TOPLEFT", 20, y)
+        caption:SetWidth(286)
+        caption:SetMaxLines(1)
+        local value = label(statistics, "", 14, "TOPRIGHT", -20, y)
+        value:SetWidth(88)
+        value:SetMaxLines(1)
+        value:SetJustifyH("RIGHT")
+        value:SetTextColor(0.70, 0.94, 0.87)
+        panel.statValues[index] = value
     end
     divider(statistics, -304)
     panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -315)
     panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -340)
     panel.statRecovery:SetTextColor(0.68, 0.76, 0.80)
-    local whisper = CreateFrame("Frame", nil, panel)
-    whisper:SetAllPoints()
+    local whisper = view()
     whisper:Hide()
     panel.whisperView = whisper
 
-    panel.sessionStatus = label(panel, "", 16, "TOPLEFT", 18, -48)
-    panel.sessionStatus:SetWidth(271)
+    panel.sessionDot = panel:CreateTexture(nil, "ARTWORK")
+    panel.sessionDot:SetSize(6, 6)
+    panel.sessionDot:SetPoint("TOPLEFT", 18, -53 - navigationHeight)
+    panel.sessionStatus = label(panel, "", 16, "TOPLEFT", 32, -48 - navigationHeight)
+    panel.sessionStatus:SetWidth(259)
     panel.sessionStatus:SetMaxLines(1)
-    panel.sessionStatus:SetTextColor(0.99, 0.83, 0.56)
-    panel.sessionToggle = button(panel, "Старт", 103, 299, -42, toggleSession, true)
+    panel.sessionStatus:SetTextColor(0.87, 0.94, 0.93)
+    panel.sessionToggle = button(panel, "Старт", 103, 299, -42 - navigationHeight, toggleSession, true)
     panel.sessionMetrics = {}
     for index = 1, #sessionMetricFormats do
         local x = 18 + (index - 1) * 130
         local cell = panel:CreateTexture(nil, "BACKGROUND", nil, 2)
-        cell:SetPoint("TOPLEFT", x, -72)
+        cell:SetPoint("TOPLEFT", x, -72 - navigationHeight)
         cell:SetSize(124, 18)
         cell:SetColorTexture(0.047, 0.072, 0.098, 1)
-        local metric = label(panel, "", 13, "TOPLEFT", x + 7, -74)
+        local metric = label(panel, "", 13, "TOPLEFT", x + 7, -74 - navigationHeight)
         metric:SetWidth(110)
         metric:SetMaxLines(1)
         metric:SetTextColor(0.82, 0.88, 0.92)
         panel.sessionMetrics[index] = metric
     end
-    divider(panel, -94)
+    divider(panel, -94 - navigationHeight)
 
+    settingsGroup(settingsView, 99, 72)
+    settingsGroup(settingsView, 181, 84)
     label(settingsView, "Уровни", 14, "TOPLEFT", 18, -114)
     panel.minimum = input(settingsView, 35, 75, -106, 2)
     label(settingsView, "–", 14, "TOPLEFT", 118, -113)
@@ -2052,10 +2103,9 @@ local function build()
         panel.openWhisper = button(settingsView, "Текст лички", 186, 18, -270, function() showView("whisper") end)
         panel.openGeneral = button(settingsView, "", 188, 214, -270, function() showView("general") end)
     end
-    panel.mainNotice = label(settingsView, "", 13, "TOPLEFT", 18, -305)
-    panel.mainNotice:SetWidth(266)
+    panel.mainNotice = label(settingsView, "", 13, "TOPLEFT", 18, -301)
+    panel.mainNotice:SetWidth(384)
     panel.mainNotice:SetMaxLines(2)
-    button(settingsView, "Статистика", 105, 297, -300, function() showView("statistics") end)
     label(settingsView, "Язык", 14, "TOPLEFT", 18, -336)
     local menu = CreateFrame("Frame", nil, settingsView, "BackdropTemplate")
     menu:SetPoint("BOTTOMLEFT", settingsView, "TOPLEFT", 18, -330)
@@ -2160,11 +2210,9 @@ local function build()
         panel.minimum, panel.maximum, panel.perRound, panel.delay, panel.template, panel.announcementTemplate,
     }
 
-    panel.search = button(details, "Поиск /who", 110, 292, -132, search)
-    panel.candidates = button(details, "Кандидаты", 89, 18, -101, function() setTab("candidates") end)
-    panel.replies = button(details, "Ответы", 90, 113, -101, function() setTab("replies") end)
-    panel.nativeWho = button(details, "Открыть Who", 93, 209, -101, openNativeWho)
-    panel.import = button(details, "Импорт Who", 94, 308, -101, importWho)
+    panel.search = button(details, "Поиск /who", 96, 306, -101, search, true)
+    panel.nativeWho = button(details, "Открыть Who", 86, 122, -101, openNativeWho)
+    panel.import = button(details, "Импорт Who", 86, 214, -101, importWho)
     local function changePage(step)
         local arrow = step < 0 and panel.previous or panel.next
         if not arrow:IsEnabled() then return end
@@ -2176,10 +2224,10 @@ local function build()
     end
     details:EnableMouseWheel(true)
     details:SetScript("OnMouseWheel", scrollDetails)
-    panel.previous = button(details, "‹", 28, 18, -132, function() changePage(-1) end)
-    panel.pages = label(details, "", 13, "TOPLEFT", 55, -140)
-    panel.next = button(details, "›", 28, 86, -132, function() changePage(1) end)
-    panel.empty = label(details, "", 14, "TOPLEFT", 18, -170)
+    panel.previous = button(details, "‹", 26, 18, -101, function() changePage(-1) end)
+    panel.pages = label(details, "", 13, "TOPLEFT", 48, -109)
+    panel.next = button(details, "›", 26, 90, -101, function() changePage(1) end)
+    panel.empty = label(details, "", 14, "TOPLEFT", 18, -139)
     panel.empty:SetWidth(384)
     panel.empty:SetMaxLines(2)
     panel.rows = {}
@@ -2257,7 +2305,7 @@ local function showRecruitment()
     end
     refresh()
     if compact then compact:Hide() end
-    Window.Fit(panel, panelWidth, panel.currentHeight or panelHeight)
+    Window.Fit(panel, panelWidth, panel.currentHeight or panelHeight + navigationHeight)
     panel:Show()
 end
 
@@ -2310,7 +2358,7 @@ end
 
 local function reflowVisibleWindows()
     if panel and panel:IsShown() then
-        Window.Reflow(panel, function(frame) Window.Fit(frame, panelWidth, frame.currentHeight or panelHeight) end)
+        Window.Reflow(panel, function(frame) Window.Fit(frame, panelWidth, frame.currentHeight or panelHeight + navigationHeight) end)
     end
     if compact and compact:IsShown() then
         Window.Reflow(compact, function(frame) Window.Fit(frame, compactWidth, compactHeight) end)
@@ -2512,7 +2560,6 @@ Locale.Observe(function()
     end
     display(nil)
     announcementNotice(nil)
-    panel.detailsToggle:SetText(panel.settingsView:IsShown() and L("Кандидаты") or L("Настройки"))
     paintRepeat()
     refresh()
 end)

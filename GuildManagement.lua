@@ -767,6 +767,8 @@ local function render()
         and (("%d/%d · %s · %s · %s"):format(historyIndex, historyCount, calendarDate(last.at), L(last.action), last.name)) or "")
     panel.historyNext:SetEnabled(historyCount > 1)
     panel.historyToggle:SetEnabled(historyCount > 0)
+    panel.historyToggle:SetSectionOpen(panel.historyOpen)
+    panel.rulesToggle:SetSectionOpen(panel.rulesOpen)
     panel.historyToggle:SetText(panel.historyOpen and L("Скрыть историю") or L("История"))
     panel.rulesToggle:SetText(panel.rulesOpen and L("Скрыть правила") or L("Правила"))
     panel.history:SetShown(panel.historyOpen)
@@ -862,7 +864,7 @@ local function button(parent, x, y, width, text, click, secure, danger)
     if click then item:SetScript("OnClick", click) end
     local function paint(hot)
         local enabled = item:IsEnabled()
-        if item.tab and not enabled then
+        if (item.tab and not enabled) or (enabled and item.sectionOpen) then
             item:SetBackdropColor(0.14, 0.26, 0.25, 1)
             item:SetBackdropBorderColor(0.32, 0.56, 0.51, 1)
             caption:SetTextColor(0.84, 0.98, 0.93)
@@ -881,6 +883,11 @@ local function button(parent, x, y, width, text, click, secure, danger)
     item:SetScript("OnLeave", function() paint(false) end)
     item:SetScript("OnEnable", function() paint(false) end)
     item:SetScript("OnDisable", function() paint(false) end)
+    function item:SetSectionOpen(open)
+        if self.sectionOpen == open then return end
+        self.sectionOpen = open
+        paint(false)
+    end
     paint(false)
     return item
 end
@@ -895,7 +902,8 @@ local function configureActionButton(button, prepareClick, finishClick)
 end
 
 local function input(parent, x, y, width, limit)
-    local item = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    local item = CreateFrame("EditBox", nil, parent)
+    Window.StyleInput(item)
     item:SetSize(width, 25)
     item:SetPoint("TOPLEFT", x, y)
     Locale.Font(item, 14)
@@ -1154,6 +1162,9 @@ local function build()
         row:SetScript("OnMouseWheel", scrollWithWheel)
         row.background = row:CreateTexture(nil, "BACKGROUND")
         row.background:SetAllPoints()
+        local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+        highlight:SetAllPoints()
+        highlight:SetColorTexture(0.44, 0.75, 0.66, 0.11)
         row.name = label(row, 4, -2, 170)
         row.rank = label(row, 178, -2, 109)
         row.age = label(row, 291, -2, 144)
