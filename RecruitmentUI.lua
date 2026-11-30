@@ -11,7 +11,8 @@ local maxLevel = 60
 local sampleName = "Арсений"
 local sampleGuild = "Название гильдии"
 local panelWidth, panelHeight = 420, 365
-local candidateHeight, whisperHeight, announcementHeight = 420, 286, 378
+local detailListTop, detailRowHeight, detailRowStep = 163, 22, 23
+local whisperHeight, announcementHeight = 286, 378
 local statisticsHeight = 367
 local compactWidth, compactHeight = 264, 84
 local locationSettleSeconds = 2
@@ -34,6 +35,7 @@ local recentInviteLines, inviteLineRing, nextInviteLine = {}, {}, 1
 local panel, compact
 local paintSession, loadSettings, setInputActive, runNext, ensurePanel, resizePanel
 local tintButton
+local sessionMetricFormats = { "Очередь %d", "Отправлено %d", "Поисков %d" }
 local closeCompactCommand
 local inviteAPI
 local lastError
@@ -440,7 +442,7 @@ local function refresh()
     state.page = math.min(state.page, pages)
     local first = (state.page - 1) * pageSize + 1
     local last = math.min(first + pageSize - 1, #list)
-    resizePanel(not isCandidate and last - first + 1 or nil)
+    resizePanel(last - first + 1, isCandidate)
     local selected
     for index = first, last do
         local entry = list[index]
@@ -454,6 +456,9 @@ local function refresh()
     local replyCount = isCandidate and state.model:GetReplyCount(timestamp, elapsed) or #list
     panel.candidates:SetText(isCandidate and L("• Кандидаты") or L("Кандидаты"))
     panel.replies:SetText((isCandidate and L("Ответы (%d)") or L("• Ответы (%d)")):format(replyCount))
+    panel.candidates.selected, panel.replies.selected = isCandidate, not isCandidate
+    tintButton(panel.candidates, false)
+    tintButton(panel.replies, false)
     panel.pages:SetText(("%d / %d"):format(state.page, pages))
     panel.previous:SetEnabled(state.page > 1)
     panel.next:SetEnabled(state.page < pages)
@@ -1232,6 +1237,14 @@ local function actionLabel(action, data)
     return L("Рекрутинг остановлен")
 end
 
+local function paintSessionToggle(control, running, available)
+    local changed = control.stopping ~= running
+    control.stopping = running
+    control:SetText(running and L("Стоп") or L("Старт"))
+    control:SetEnabled(available)
+    if changed then tintButton(control, false) end
+end
+
 paintSession = function()
     if not panel or not state.session then return end
     local action, data, available = sessionView()
@@ -1243,12 +1256,12 @@ paintSession = function()
     local inviteTotal = stats and tostring(state.model:GetGuildInviteTotal(stats, inviteFloor, inviteTargets)) or "—"
     local whisperTotal = stats and stats.whispers + stats.recoveredWhispers or 0
     local replyCount = state.model:GetReplyCount(timestamp, elapsed)
-    local summary = (L("Очередь %d   ·   Отправлено %d   ·   Поисков %d")):format(available, session.sent, session.searched)
     local labelText = state.guild and actionLabel(action, data) or L("Ты пока не состоишь в гильдии")
     panel.sessionStatus:SetText(labelText)
-    panel.sessionSummary:SetText(summary)
-    panel.sessionToggle:SetText(session.running and L("Стоп") or L("Старт"))
-    panel.sessionToggle:SetEnabled(state.guild ~= nil)
+    panel.sessionMetrics[1]:SetText(L(sessionMetricFormats[1]):format(available))
+    panel.sessionMetrics[2]:SetText(L(sessionMetricFormats[2]):format(session.sent))
+    panel.sessionMetrics[3]:SetText(L(sessionMetricFormats[3]):format(session.searched))
+    paintSessionToggle(panel.sessionToggle, session.running, state.guild ~= nil)
     panel.showReplies:SetText((L("Ответы (%d)")):format(replyCount))
     if stats and panel:IsShown() and panel.statisticsView:IsShown() then
         local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
@@ -1340,8 +1353,7 @@ paintSession = function()
             replyCount > 0 and 0.84 or 0.76, replyCount > 0 and 0.61 or 0.80)
         compact.dot:SetColorTexture(session.running and 0.31 or 0.44, session.running and 0.78 or 0.51,
             session.running and 0.60 or 0.56, 1)
-        compact.toggle:SetText(session.running and L("Стоп") or L("Старт"))
-        compact.toggle:SetEnabled(state.guild ~= nil)
+        paintSessionToggle(compact.toggle, session.running, state.guild ~= nil)
     end
 end
 
@@ -1513,7 +1525,10 @@ tintButton = function(item, hover)
         return
     end
     local lift = hover and 0.035 or 0
-    if item.accent then
+    if item.stopping then
+        item:SetBackdropColor(0.31 + lift, 0.20 + lift, 0.15 + lift, 1)
+        item:SetBackdropBorderColor(0.62, 0.41, 0.29, 1)
+    elseif item.accent then
         item:SetBackdropColor(0.15 + lift, 0.34 + lift, 0.29 + lift, 1)
         item:SetBackdropBorderColor(0.29, 0.58, 0.49, 1)
     elseif item.selected then
@@ -1560,6 +1575,17 @@ local function input(parent, width, x, y, maximum)
     return item
 end
 
+local function checkOption(parent, text, x, y, width)
+    local control = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    control:SetPoint("TOPLEFT", x, y)
+    control:SetSize(26, 26)
+    control:SetHitRectInsets(0, 26 - width, 0, 0)
+    local caption = label(parent, text, 14, "TOPLEFT", x + 30, y - 7)
+    caption:SetWidth(width - 30)
+    caption:SetMaxLines(1)
+    return control
+end
+
 local function titleBar(frame, title, width)
     local handle = CreateFrame("Frame", nil, frame)
     handle:SetPoint("TOPLEFT", 0, 0)
@@ -1579,27 +1605,32 @@ local function divider(frame, y)
     line:SetColorTexture(0.20, 0.28, 0.34, 1)
 end
 
-resizePanel = function(replyRows)
-    local compactReplies = panel.detailsView:IsShown() and replyRows ~= nil
-    local offset = compactReplies and 186 + (math.max(1, replyRows) - 1) * 23 or nil
+resizePanel = function(rowCount, candidateView)
+    local listBottom, statusTop, buttonsTop
     local height = panelHeight
     if panel.generalView:IsShown() then height = announcementHeight
     elseif panel.statisticsView:IsShown() then height = statisticsHeight
     elseif panel.whisperView:IsShown() then height = whisperHeight
-    elseif panel.detailsView:IsShown() then height = offset and offset + 74 or candidateHeight end
+    elseif panel.detailsView:IsShown() then
+        listBottom = detailListTop + detailRowHeight + (math.max(1, rowCount) - 1) * detailRowStep
+        local hasPreview = candidateView and rowCount > 0
+        statusTop = listBottom + (rowCount == 0 and 24 or hasPreview and 45 or 8)
+        buttonsTop = statusTop + 34
+        height = rowCount > 0 and buttonsTop + 38 or statusTop + 40
+    end
     if panel.currentHeight == height then return end
     panel.currentHeight = height
     panel:SetSize(panelWidth, height)
     Window.Fit(panel, panelWidth, height)
-    local statusY = offset and -offset - 10 or -345
-    local buttonY = offset and -offset - 40 or -382
-    for _, item in ipairs({ panel.status, panel.primary, panel.finish, panel.command }) do
+    if not listBottom then return end
+    for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.command }) do
         item:ClearAllPoints()
     end
-    panel.status:SetPoint("TOPLEFT", 18, statusY)
-    panel.primary:SetPoint("TOPLEFT", 18, buttonY)
-    panel.finish:SetPoint("TOPLEFT", 158, buttonY)
-    panel.command:SetPoint("TOPLEFT", 281, buttonY)
+    panel.preview:SetPoint("TOPLEFT", 18, -listBottom - 8)
+    panel.status:SetPoint("TOPLEFT", 18, -statusTop)
+    panel.primary:SetPoint("TOPLEFT", 18, -buttonsTop)
+    panel.finish:SetPoint("TOPLEFT", 158, -buttonsTop)
+    panel.command:SetPoint("TOPLEFT", 281, -buttonsTop)
 end
 
 local function updateVisibleStatus(self, elapsed)
@@ -1910,13 +1941,24 @@ local function build()
     whisper:Hide()
     panel.whisperView = whisper
 
-    panel.sessionStatus = label(panel, "", 16, "TOPLEFT", 18, -49)
+    panel.sessionStatus = label(panel, "", 16, "TOPLEFT", 18, -48)
     panel.sessionStatus:SetWidth(271)
     panel.sessionStatus:SetMaxLines(1)
     panel.sessionStatus:SetTextColor(0.99, 0.83, 0.56)
-    panel.sessionSummary = label(panel, "", 13, "TOPLEFT", 18, -72)
-    panel.sessionSummary:SetTextColor(0.79, 0.77, 0.73)
-    panel.sessionToggle = button(panel, "Старт", 103, 299, -50, toggleSession, true)
+    panel.sessionToggle = button(panel, "Старт", 103, 299, -42, toggleSession, true)
+    panel.sessionMetrics = {}
+    for index = 1, #sessionMetricFormats do
+        local x = 18 + (index - 1) * 130
+        local cell = panel:CreateTexture(nil, "BACKGROUND", nil, 2)
+        cell:SetPoint("TOPLEFT", x, -72)
+        cell:SetSize(124, 18)
+        cell:SetColorTexture(0.047, 0.072, 0.098, 1)
+        local metric = label(panel, "", 13, "TOPLEFT", x + 7, -74)
+        metric:SetWidth(110)
+        metric:SetMaxLines(1)
+        metric:SetTextColor(0.82, 0.88, 0.92)
+        panel.sessionMetrics[index] = metric
+    end
     divider(panel, -94)
 
     label(settingsView, "Уровни", 14, "TOPLEFT", 18, -114)
@@ -1925,10 +1967,8 @@ local function build()
     panel.maximum = input(settingsView, 35, 133, -106, 2)
     panel.minimum:SetNumeric(true)
     panel.maximum:SetNumeric(true)
-    panel.zone = CreateFrame("CheckButton", nil, settingsView, "UICheckButtonTemplate")
-    panel.zone:SetPoint("TOPLEFT", 225, -104)
+    panel.zone = checkOption(settingsView, "Только текущая зона", 225, -106, 177)
     panel.zone:SetScript("OnClick", saveManualPreferences)
-    label(settingsView, "Только текущая зона", 14, "TOPLEFT", 258, -114)
     label(settingsView, "Личек за раунд", 14, "TOPLEFT", 18, -146)
     panel.perRound = input(settingsView, 34, 128, -138, 1)
     panel.perRound:SetNumeric(true)
@@ -1985,8 +2025,7 @@ local function build()
         panel.repeatButtons[key] = control
         x = x + width + 4
     end
-    panel.autoInvite = CreateFrame("CheckButton", nil, settingsView, "UICheckButtonTemplate")
-    panel.autoInvite:SetPoint("TOPLEFT", 14, -235)
+    panel.autoInvite = checkOption(settingsView, forever and "Оповещать об отклике" or "Автоинвайт", 18, -238, 195)
     panel.autoInvite:SetScript("OnClick", function(self)
         local model, guildKey = state.model, state.guildKey
         local checked = self:GetChecked() == true
@@ -1996,18 +2035,15 @@ local function build()
             self:SetChecked(state.settings.inviteOnReply == true)
         end
     end)
-    label(settingsView, forever and "Оповещать об отклике" or "Автоинвайт", 14, "TOPLEFT", 47, -245)
     tooltip(panel.autoInvite, forever and "Оповещать об отклике" or "Приглашать после согласия", function()
         return forever and L("При согласии аддон подскажет открыть «Ответы» и скопировать /ginvite.")
             or L("Срабатывает на +, го, go, погнали и кидай.")
     end)
-    panel.showOnLogin = CreateFrame("CheckButton", nil, settingsView, "UICheckButtonTemplate")
-    panel.showOnLogin:SetPoint("TOPLEFT", 225, -235)
+    panel.showOnLogin = checkOption(settingsView, "Плашка при входе", 225, -238, 177)
     panel.showOnLogin:SetChecked(GuildWelcomeForeverDB.showRecruitmentBadge ~= false)
     panel.showOnLogin:SetScript("OnClick", function(self)
         GuildWelcomeForeverDB.showRecruitmentBadge = self:GetChecked() == true
     end)
-    label(settingsView, "Плашка при входе", 14, "TOPLEFT", 258, -245)
     if addon.OpenGuildManagement then
         panel.openWhisper = button(settingsView, "Текст лички", 124, 18, -270, function() showView("whisper") end)
         panel.openGeneral = button(settingsView, "", 148, 148, -270, function() showView("general") end)
@@ -2060,9 +2096,7 @@ local function build()
     refreshLanguage()
     Locale.Observe(refreshLanguage)
 
-    panel.announcementEnabled = CreateFrame("CheckButton", nil, general, "UICheckButtonTemplate")
-    panel.announcementEnabled:SetPoint("TOPLEFT", 14, -101)
-    label(general, "Публиковать в «Общем»", 14, "TOPLEFT", 47, -111)
+    panel.announcementEnabled = checkOption(general, "Публиковать в «Общем»", 18, -104, 384)
     panel.announcementEnabled:SetScript("OnClick", function(self)
         local model, guildKey = state.model, state.guildKey
         local checked = self:GetChecked() == true
@@ -2147,11 +2181,12 @@ local function build()
     panel.next = button(details, "›", 28, 86, -132, function() changePage(1) end)
     panel.empty = label(details, "", 14, "TOPLEFT", 18, -170)
     panel.empty:SetWidth(384)
+    panel.empty:SetMaxLines(2)
     panel.rows = {}
     for index = 1, pageSize do
         local row = CreateFrame("Button", nil, details)
-        row:SetSize(384, 22)
-        row:SetPoint("TOPLEFT", 18, -163 - (index - 1) * 23)
+        row:SetSize(384, detailRowHeight)
+        row:SetPoint("TOPLEFT", 18, -detailListTop - (index - 1) * detailRowStep)
         row.background = row:CreateTexture(nil, "BACKGROUND")
         row.background:SetAllPoints()
         row.label = label(row, "", 15, "LEFT", 10, 0)

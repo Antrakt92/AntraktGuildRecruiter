@@ -81,6 +81,8 @@ end
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:SetWidth(width) self.width = width end
 function methods:SetPoint(...) self.point = { ... } end
+function methods:SetHitRectInsets(...) self.hitInsets = { ... } end
+function methods:SetBackdropColor(...) self.backdropColor = { ... } end
 function methods:SetFrameStrata(strata) self.strata = strata end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
@@ -381,6 +383,9 @@ if fullRuntime then
         equal(GuildWelcomeForeverDB.forceLocale, "enUS")
         equal(panel.languageMenu:IsShown(), false)
         equal(panel.sessionToggle.text, "Start")
+        equal(panel.sessionMetrics[1].text, "Queue 0")
+        equal(panel.sessionMetrics[2].text, "Sent 0")
+        equal(panel.sessionMetrics[3].text, "Searches 0")
         equal(panel.repeatButtons.month.text, "• 30 days")
         equal(badge.toggle.text, "Start")
         equal(panel.template:GetText(), tooLong)
@@ -881,7 +886,12 @@ loadModule("RecruitmentUI.lua")
 SlashCmdList.GUILDRECRUITERFOREVER()
 local panel = assert(GuildRecruiterForeverPanel)
 equal(panel.layoutKey, "recruitmentWindowPosition")
+assert(panel.zone.hitInsets[2] < 0 and panel.showOnLogin.hitInsets[2] < 0)
+assert(panel.autoInvite.point[2] + panel.autoInvite.width - panel.autoInvite.hitInsets[2] < panel.showOnLogin.point[2],
+    "the expanded checkbox targets must not overlap")
 click(panel.detailsToggle)
+local emptyHeight = panel.height
+assert(emptyHeight < 250)
 equal(panel.minimum.text, "1")
 equal(panel.maximum.text, "30")
 equal(panel.primary.enabled, false)
@@ -899,6 +909,9 @@ searchCallback({
 equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
 equal(panel.rows[3].entry, nil)
 equal(panel.primary.enabled, true)
+assert(panel.height > emptyHeight and panel.height < 360)
+assert(panel.preview.point[3] < panel.rows[2].point[3] - panel.rows[2].height)
+assert(panel.primary.point[3] < panel.status.point[3])
 
 panel.template:SetText("Привет, {first}! Ответь ginv.")
 equal(panel.primary.enabled, false)
@@ -1014,8 +1027,10 @@ panel.delay:SetText("9")
 panel.autoInvite:SetChecked(true)
 C_GuildInfo.CanGuildInvite = function() return true end
 sendMode = "confirmed"
+local startColor = panel.sessionToggle.backdropColor
 click(panel.sessionToggle)
 equal(panel.sessionToggle.text, "Стоп")
+assert(startColor[2] > startColor[1] and panel.sessionToggle.backdropColor[1] > panel.sessionToggle.backdropColor[2])
 equal(searchFilter, "1-30")
 local firstQuery = searchCallback
 local scoutRows = {
@@ -1038,7 +1053,7 @@ chatLocked = false
 equal(#contacts, 0)
 keyDown("W")
 equal(contacts[1].name, "Белый Ветер")
-assert(panel.sessionSummary.text:find("Отправлено 1", 1, true))
+equal(panel.sessionMetrics[2].text, "Отправлено 1")
 advance(8)
 worldClick()
 equal(#contacts, 1)
@@ -1050,7 +1065,7 @@ SlashCmdList.GUILDRECRUITERFOREVER()
 equal(panel.shown, false)
 worldClick()
 equal(contacts[2].name, "Красный Ветер")
-assert(panel.sessionSummary.text:find("Отправлено 2", 1, true))
+equal(panel.sessionMetrics[2].text, "Отправлено 2")
 emit("CHAT_MSG_WHISPER", "ДА!", "Незнакомец")
 emit("CHAT_MSG_WHISPER", "да, но не сегодня", "Белый Ветер")
 emit("CHAT_MSG_WHISPER", "не кидай", "Белый Ветер")
