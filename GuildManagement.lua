@@ -8,6 +8,7 @@ local day, pageSize = 86400, 8
 local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
+local classWindow, classFilter, renderClasses
 local pendingAction, actionStatus
 local activityWidth, notesWidth, maximumHeight = 748, 146, 466
 local journalTop, journalRowHeight, journalFooterHeight = 128, 25, 41
@@ -163,6 +164,26 @@ local function online(member)
         or member.presence == presence.Busy)
 end
 
+local classDetails = {}
+local function classInfo(id)
+    if id == 0 then return end
+    local details = classDetails[id]
+    if details then return details end
+    local info = readable(call(C_CreatureInfo and C_CreatureInfo.GetClassInfo, id), "table")
+    local name = info and readable(info.className, "string")
+    local token = info and readable(info.classFile, "string")
+    if name and name ~= "" and token and token:match("^[A-Z]+$") then
+        details = { name = name, token = token }
+        classDetails[id] = details
+        return details
+    end
+end
+
+local function className(id)
+    local details = classInfo(id)
+    return details and details.name or (id == 0 and L("Неизвестно") or L("Класс %d"):format(id))
+end
+
 local function rankRule(rank)
     local saved = rank and profile.rules[rank]
     if type(saved) ~= "table" then saved = nil end
@@ -208,7 +229,7 @@ local function snapshot()
             journalFenceUntil = math.max(journalFenceUntil or 0, journalLastAttemptAt + journalReplyLifetime)
         end
         guild, profile, selection, observations, knownIds, removedIds, offset = key, nil, nil, {}, {}, {}, 0
-        membershipEvents = {}
+        membershipEvents, classFilter = {}, nil
         pendingAction, actionStatus, settingsRank, rankFilter, journalGuild = nil, nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyIndex = nil, nil, 1
         journalForceGuild, journalForceWait = nil, nil
@@ -256,6 +277,7 @@ local function snapshot()
                     note = nameKey and readableNote(info.memberNote),
                     rank = readable(info.guildRank, "string"), order = rank, isSelf = isSelf,
                     offline = offline, offlineUpper = offlineUpper, presence = readable(info.presence, "number"),
+                    classID = integer(info.classID, 1, 255) or 0,
                 }
                 byGuid[guid], nextIds[memberId] = member, guid
                 if nameKey then byName[nameKey] = byName[nameKey] == nil and member or false end
@@ -597,7 +619,7 @@ local function filterRows(permissions)
         if online(member) then active = active + 1 end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
-        if (not rankFilter or member.rank == rankFilter)
+        if (not rankFilter or member.rank == rankFilter) and (not classFilter or member.classID == classFilter)
             and (query == "" or (queryKey and key and key:find(queryKey, 1, true)))
             and (filter == "all" or filter == "age"
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
@@ -610,6 +632,10 @@ local function filterRows(permissions)
         if filter == "promote" and a.age ~= b.age then return a.age > b.age end
         if filter == "new" and a.ageSeconds ~= b.ageSeconds then return a.ageSeconds < b.ageSeconds end
         if filter == "offline" and a.offline ~= b.offline then return a.offline > b.offline end
+        if filter == "all" and classFilter then
+            local aOnline, bOnline = online(a), online(b)
+            if aOnline ~= bOnline then return aOnline end
+        end
         local aName, bName = a.name or "", b.name or ""
         if aName ~= bName then return aName < bName end
         return a.guid < b.guid
@@ -741,6 +767,8 @@ local function render()
     panel.next:SetEnabled(offset < maxOffset)
     for _, button in ipairs(panel.filters) do button:SetEnabled(filter ~= button.mode) end
     panel.rankFilter:SetText(rankFilter or L("Все ранги"))
+    panel.classFilter:SetShown(classFilter ~= nil)
+    if classFilter then panel.classFilter:SetText(L("Класс: %s ×"):format(className(classFilter))) end
     panel.protection:SetEnabled(selected ~= nil and selected.isSelf == false and not pendingAction)
     panel.protection:SetText(selected and selected.protected and L("Снять защиту") or L("Защитить"))
     panel.selected:SetText(selected and ((selected.name or L("Имя недоступно")) .. "  ·  " .. (selected.rank or "—")) or "")
@@ -795,6 +823,7 @@ end
 local function refresh()
     snapshot()
     render()
+    if renderClasses then renderClasses() end
 end
 
 local function requestRoster()
@@ -1000,6 +1029,7 @@ local function renderActivity()
 end
 
 local function openActivity()
+    if classWindow then classWindow:Hide() end
     if not activityWindow then
         local frame = CreateFrame("Frame", "GuildRecruiterForeverActivity", UIParent, "BackdropTemplate")
         frame:Hide()
@@ -1064,6 +1094,150 @@ local function openActivity()
     requestJournal(true)
 end
 
+local classWidth, classTop, classRowHeight = 520, 108, 27
+
+local function fitClasses(frame)
+    Window.Fit(frame, classWidth, frame:GetHeight())
+end
+
+local function createClassRow(frame, index)
+    local row = CreateFrame("Button", nil, frame)
+    row:SetPoint("TOPLEFT", 16, -classTop - (index - 1) * classRowHeight)
+    row:SetSize(classWidth - 32, classRowHeight - 1)
+    local background = row:CreateTexture(nil, "BACKGROUND")
+    background:SetAllPoints()
+    Window.RowTint(background, index)
+    local hover = row:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(0.44, 0.75, 0.66, 0.14)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetPoint("LEFT", 8, 0)
+    row.icon:SetSize(19, 19)
+    row.className = label(row, 34, -4, 146)
+    row.total = label(row, 183, -4, 62)
+    row.online = label(row, 252, -4, 68)
+    row.online:SetTextColor(0.62, 0.90, 0.77)
+    row.percent = label(row, 431, -4, 48)
+    row.percent:SetJustifyH("RIGHT")
+    local track = row:CreateTexture(nil, "ARTWORK")
+    track:SetPoint("LEFT", 331, 0)
+    track:SetSize(90, 4)
+    track:SetColorTexture(0.19, 0.24, 0.28, 1)
+    row.bar = row:CreateTexture(nil, "ARTWORK", nil, 1)
+    row.bar:SetPoint("LEFT", track, "LEFT")
+    row.bar:SetHeight(4)
+    row:SetScript("OnClick", function(self)
+        if inCombat() or not roster or self.classID == nil or frame.roster ~= roster then return end
+        local owner, current, id = guild, roster, self.classID
+        if guildContext() ~= owner or roster ~= current then return end
+        panel.days:ClearFocus()
+        if roster ~= current or not frame:IsShown() or self.classID ~= id then return end
+        filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
+        panel.search:SetText("")
+        frame:Hide()
+        render()
+    end)
+    return row
+end
+
+renderClasses = function()
+    local frame, current = classWindow, roster
+    if not frame or not frame:IsShown() then return end
+    local groups, byClass, active = {}, {}, 0
+    for _, member in ipairs(current and current.rows or {}) do
+        local id = member.classID
+        local group = byClass[id]
+        if not group then
+            group = { id = id, name = className(id), total = 0, online = 0 }
+            byClass[id], groups[#groups + 1] = group, group
+        end
+        group.total = group.total + 1
+        if online(member) then group.online, active = group.online + 1, active + 1 end
+    end
+    if roster ~= current or not frame:IsShown() then return end
+    table.sort(groups, function(a, b)
+        if (a.id == 0) ~= (b.id == 0) then return b.id == 0 end
+        if a.total ~= b.total then return a.total > b.total end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+    end)
+    local loaded = current and #current.rows or 0
+    local total = current and current.expected and math.max(current.expected, loaded)
+    if current and current.complete then
+        frame.summary:SetText(L("%s  ·  %d в гильдии  ·  %d онлайн"):format(current.name, loaded, active))
+    elseif current and total then
+        frame.summary:SetText(L("Загружено: %d / %d · онлайн: %d"):format(loaded, total, active))
+    else
+        frame.summary:SetText(L("Ждём состав гильдии…"))
+    end
+    for index, group in ipairs(groups) do
+        local row = frame.entries[index] or createClassRow(frame, index)
+        frame.entries[index], row.classID = row, group.id
+        row.className:SetText(group.name)
+        row.total:SetText(tostring(group.total))
+        row.online:SetText(tostring(group.online))
+        local share = total and group.total / total
+        row.percent:SetText(share and ("%.1f%%"):format(share * 100) or "—")
+        row.bar:SetShown(share ~= nil)
+        if share then row.bar:SetWidth(math.max(1, share * 90)) end
+        local details = classInfo(group.id)
+        local token = details and details.token
+        local coords = readable(CLASS_ICON_TCOORDS, "table")
+        coords = token and coords and readable(coords[token], "table")
+        row.icon:SetShown(coords ~= nil)
+        if coords then
+            row.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+            row.icon:SetTexCoord(unpack(coords, 1, 4))
+        end
+        local colors = readable(RAID_CLASS_COLORS, "table")
+        local color = token and colors and readable(colors[token], "table")
+        local red, green, blue
+        if color then red, green, blue = readable(color.r, "number"), readable(color.g, "number"), readable(color.b, "number") end
+        row.bar:SetColorTexture(red or 0.36, green or 0.75, blue or 0.65, 1)
+        row:Show()
+    end
+    for index = #groups + 1, #frame.entries do
+        frame.entries[index].classID = nil
+        frame.entries[index]:Hide()
+    end
+    frame.roster = current
+    frame.hint:SetShown(#groups > 0)
+    local height = classTop + math.max(1, #groups) * classRowHeight + 34
+    if frame:GetHeight() ~= height then frame:SetHeight(height) fitClasses(frame) end
+end
+
+local function openClasses()
+    if activityWindow then activityWindow:Hide() end
+    if not classWindow then
+        local frame = CreateFrame("Frame", "GuildRecruiterForeverClasses", UIParent, "BackdropTemplate")
+        frame:Hide()
+        frame:SetSize(classWidth, classTop + classRowHeight + 34)
+        frame:SetPoint("CENTER")
+        frame:SetFrameStrata("DIALOG")
+        frame:SetFrameLevel(panel:GetFrameLevel() + 5)
+        frame:SetClampedToScreen(true)
+        frame:EnableMouse(true)
+        Window.Style(frame, 65)
+        label(frame, 20, -13, 420, "Состав по классам", "GameFontNormalLarge")
+        frame.summary = label(frame, 20, -42, 480)
+        button(frame, classWidth - 44, -10, 28, "×", function() frame:Hide() end)
+        label(frame, 49, -82, 145, "Класс", "GameFontNormal")
+        label(frame, 199, -82, 62, "Всего", "GameFontNormal")
+        label(frame, 268, -82, 68, "Онлайн", "GameFontNormal")
+        label(frame, 347, -82, 149, "Доля состава", "GameFontNormal")
+        frame.hint = label(frame, 20, 0, 480, "Нажми на класс, чтобы открыть список.", "GameFontDisableSmall")
+        frame.hint:ClearAllPoints()
+        frame.hint:SetPoint("BOTTOMLEFT", 20, 8)
+        frame.entries = {}
+        UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
+        classWindow = frame
+    end
+    fitClasses(classWindow)
+    classWindow:Show()
+    refresh()
+    if not inCombat() then requestRoster() end
+end
+
 local function build()
     local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate")
     frame:Hide()
@@ -1080,6 +1254,7 @@ local function build()
     button(frame, 704 + notesWidth, -9, 28, "×", function() if not inCombat() then frame:Hide() end end)
     button(frame, 632 + notesWidth, -37, 100, "Обновить", function() requestRoster() refresh() requestJournal(true) end)
     frame.activity = button(frame, 504 + notesWidth, -37, 122, "Журнал гильдии", openActivity)
+    frame.classes = button(frame, 382 + notesWidth, -37, 116, "По классам", openClasses)
     frame.filters = {}
     local x = 16
     for index, choice in ipairs({ { "all", "Все", 52 }, { "age", "Стаж", 59 }, { "offline", "Неактивные", 119 },
@@ -1123,6 +1298,11 @@ local function build()
         rankFilter, offset = nextRank(rankFilter, true), 0
         render()
     end)
+    frame.classFilter = button(frame, 600, -99, 147, "", function()
+        classFilter, offset, selection, actionStatus = nil, 0, nil, nil
+        render()
+    end)
+    frame.classFilter:Hide()
     label(frame, 183, -102, 39, "Имя")
     frame.search = input(frame, 221, -99, 129, 128)
     frame.search:SetScript("OnTextChanged", function() offset = 0 render() end)
@@ -1278,6 +1458,7 @@ local function build()
     frame:SetScript("OnHide", function()
         hideNote()
         if activityWindow then activityWindow:Hide() end
+        if classWindow then classWindow:Hide() end
         selection = nil
         frame.search:ClearFocus()
         frame.days:ClearFocus()
@@ -1356,6 +1537,7 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
     end
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         if activityWindow and activityWindow:IsShown() then fitActivity(activityWindow) end
+        if classWindow and classWindow:IsShown() then fitClasses(classWindow) end
         if panel and panel:IsShown() then Window.Reflow(panel, fitRoster) end
         return
     end
@@ -1394,4 +1576,5 @@ Locale.Observe(function()
     actionStatus = nil
     render()
     renderActivity()
+    renderClasses()
 end)

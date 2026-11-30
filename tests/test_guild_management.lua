@@ -56,6 +56,8 @@ function methods:SetScale(value)
 end
 function methods:GetEffectiveScale() return self.scale or 1 end
 function methods:SetText(text) self.text = text end
+function methods:SetTexture(texture) self.texture = texture end
+function methods:SetTexCoord(...) self.coords = { ... } end
 function methods:SetOwner(owner) self.owner = owner end
 function methods:AddLine(text, _, _, _, wrap) self.tooltipLine, self.tooltipWrap = text, wrap end
 function methods:NumLines() return 2 end
@@ -1266,4 +1268,53 @@ do
     assert(logRequests == requests + 3, "a readable in-flight response coalesces the second user refresh")
 end
 
-io.write("GuildManagement: roster, tenure, journal, leaderboard, rank rules, protection, scrolling and direct actions passed\n")
+do
+    clubId, locked, combat, offline, members = 1401, false, false, true, { self, member, unreadable, newcomer }
+    self.classID, member.classID, unreadable.classID, newcomer.classID = 3, 3, secret, 8
+    self.presence, newcomer.presence = Enum.ClubMemberPresence.Online, Enum.ClubMemberPresence.Away
+    C_CreatureInfo = {
+        GetClassInfo = function(id)
+            return ({
+                [3] = { className = "Охотник", classFile = "HUNTER" },
+                [8] = { className = "Маг", classFile = "MAGE" },
+            })[id]
+        end,
+    }
+    CLASS_ICON_TCOORDS = { HUNTER = { 0, 0.25, 0.25, 0.5 }, MAGE = { 0.25, 0.5, 0, 0.25 } }
+    addon.OpenGuildManagement()
+    click(panel.classes)
+    local stats = assert(GuildRecruiterForeverClasses)
+    assert(stats:IsShown())
+    assert(stats.summary.text:find("4 в гильдии  ·  2 онлайн", 1, true))
+    local hunter, mage, unknown = unpack(stats.entries)
+    assert(hunter.className.text == "Охотник" and hunter.total.text == "2" and hunter.online.text == "1")
+    assert(hunter.percent.text == "50.0%" and hunter.icon.shown and hunter.icon.coords[2] == 0.25)
+    assert(mage.className.text == "Маг" and mage.percent.text == "25.0%" and mage.online.text == "1")
+    assert(unknown.className.text == "Неизвестно" and unknown.total.text == "1" and not unknown.icon.shown)
+
+    click(hunter)
+    assert(not stats:IsShown() and panel.classFilter:IsShown())
+    assert(rowFor(panel, self.name) and rowFor(panel, member.name) and not rowFor(panel, newcomer.name))
+    assert(panel.rows[1].member.name == self.name, "online hunters are listed first")
+    click(panel.classFilter)
+    assert(not panel.classFilter:IsShown() and rowFor(panel, newcomer.name))
+
+    local getClubInfo = C_Club.GetClubInfo
+    C_Club.GetClubInfo = function() return { memberCount = 5 } end
+    click(panel.classes)
+    assert(stats.summary.text == "Загружено: 4 / 5 · онлайн: 2")
+    assert(hunter.percent.text == "40.0%", "partial counts still use the full guild denominator")
+    offline = false
+    dispatch("CLUB_MEMBER_PRESENCE_UPDATED", clubId, 2)
+    advance(0.25)
+    assert(hunter.online.text == "2" and stats.summary.text == "Загружено: 4 / 5 · онлайн: 3")
+    C_Club.GetClubInfo = function() return { memberCount = secret } end
+    click(panel.classes)
+    assert(hunter.percent.text == "—" and not hunter.bar.shown)
+    locked = true
+    click(panel.classes)
+    assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown)
+    C_Club.GetClubInfo = getClubInfo
+end
+
+io.write("GuildManagement: roster, tenure, journal, leaderboard, class breakdown, rank rules, protection, scrolling and direct actions passed\n")
