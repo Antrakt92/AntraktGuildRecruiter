@@ -160,8 +160,7 @@ local function stageManualEdit(record, getActive, selectionIsCurrent)
             or not selectionIsCurrent() or state.manualEdit ~= previous then return false end
         state.deferredManualClear = nil
         state.manualEdit = record
-        record.edit:SetText(record.text)
-        Draft.MarkWritten(record)
+        Draft.Write(record, record.text)
         local actual = cleanString(record.edit:GetText())
         local owned = Draft.Owns(record, getActive, matchesManualTarget)
         if not owned or Draft.WasEdited(record) or state.manualEdit ~= record then return false end

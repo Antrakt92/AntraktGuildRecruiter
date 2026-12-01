@@ -1951,6 +1951,33 @@ do
     activeEdit = nil
 end
 do
+    local name = "Кандидат С Правкой Во Время Вставки"
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local open = ChatFrameUtil.OpenChat
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local setText = edit.SetText
+        edit.SetText = function(self, text)
+            setText(self, text)
+            if text == sharedWhisper then
+                self.SetText = setText
+                setText(self, "Личный текст из обработчика игрового поля")
+                setText(self, text)
+            end
+        end
+        return edit
+    end
+    click(panel.primary)
+    ChatFrameUtil.OpenChat = open
+    zone = "Локация после правки во время вызова SetText"
+    emit("ZONE_CHANGED_NEW_AREA")
+    equal(activeEdit.text, sharedWhisper)
+    emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, name)
+    equal(saved[guild].history[addon.RecruitmentModel.NameKey(name)], nil)
+    activeEdit = nil
+end
+do
     local name = "Кандидат С Черновиком Во Время Подготовки"
     click(panel.search)
     searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)

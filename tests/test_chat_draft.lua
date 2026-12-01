@@ -1,0 +1,46 @@
+local addon = {}
+assert(loadfile(assert(arg[1], "pass the path to ChatDraft.lua")))("GuildWelcomeForever", addon)
+local Draft = addon.ChatDraft
+
+local function newEdit(observable)
+    local edit = { text = "", hooks = {} }
+    function edit:GetText() return self.text end
+    function edit:GetChatType() return "GUILD" end
+    function edit:SetText(text)
+        self.text = text
+        local changed = self.hooks.OnTextChanged
+        if changed then changed(self) end
+        if self.afterWrite then self:afterWrite() end
+    end
+    if observable then
+        function edit:HookScript(event, handler) self.hooks[event] = handler end
+    end
+    local record = { edit = edit, kind = "GUILD" }
+    local function active() return edit end
+    assert(Draft.CanStage(record, active))
+    return edit, record, active
+end
+
+for _, observable in ipairs({ true, false }) do
+    local edit, record, active = newEdit(observable)
+    Draft.Write(record, "Greeting")
+    assert(not Draft.WasEdited(record))
+    local readable, cleared = Draft.Clear(record, "Greeting", active)
+    assert(readable and cleared and edit:GetText() == "")
+end
+
+for _, fails in ipairs({ false, true }) do
+    local edit, record, active = newEdit(true)
+    function edit:afterWrite()
+        self.afterWrite = nil
+        self:SetText("A player-owned draft")
+        self:SetText("Greeting")
+        if fails then error("native setter failed after a replacement") end
+    end
+    local ok = pcall(Draft.Write, record, "Greeting")
+    assert(ok ~= fails and Draft.WasEdited(record))
+    local readable, cleared = Draft.Clear(record, "Greeting", active)
+    assert(readable and not cleared and edit:GetText() == "Greeting", "the player still owns the same text")
+end
+
+print("ChatDraft: synchronous write ownership and legacy fallback passed")

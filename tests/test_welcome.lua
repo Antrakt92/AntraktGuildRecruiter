@@ -1006,6 +1006,30 @@ do
 end
 
 do
+    guild, guildClubID, memberName, activeChat = "During Write Guild", 966, "During Write Member", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", 966, 425)
+    panel:Show()
+    local open, expected = ChatFrameUtil.OpenChat, panel.preview.text
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local write = edit.SetText
+        function edit:SetText(text)
+            self.SetText = write
+            write(self, text)
+            write(self, "Draft owned by the player")
+            write(self, text)
+        end
+        return edit
+    end
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), expected)
+    panel:Hide()
+    equal(activeChat:GetText(), expected)
+    ChatFrameUtil.OpenChat = open
+end
+
+do
     guild, guildClubID, memberName = "Join Attributed To Original Guild", 967, "Old Guild Join"
     event("PLAYER_GUILD_UPDATE")
     local notify, names = addon.OnGuildJoin, {}

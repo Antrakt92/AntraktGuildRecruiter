@@ -331,8 +331,7 @@ local function prepare()
     local written, verified = pcall(function()
         if not Draft.CanStage(record, getActive) or draft ~= record then return false end
         record.attemptedWrite = true
-        edit:SetText(message)
-        Draft.MarkWritten(record)
+        Draft.Write(record, message)
         local actualText = cleanString(edit:GetText())
         local actualChannel = cleanString(edit:GetChatType())
         knownMismatch = Draft.WasEdited(record) or (actualText ~= nil and actualText ~= message)

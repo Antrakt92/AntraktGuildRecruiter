@@ -65,9 +65,14 @@ function Draft.CanStage(record, getActive, matchesTarget)
     return not revision or revision.value == before
 end
 
-function Draft.MarkWritten(record)
+function Draft.Write(record, text)
     local revision = editRevisions[record.edit]
-    if revision then record.writtenRevision = revision.value end
+    -- The initial write can run a text-change handler that edits the same box.
+    if revision then record.writtenRevision = revision.value + 1 end
+    record.edit:SetText(text)
+    if revision and revision.value < record.writtenRevision then
+        record.writtenRevision = revision.value
+    end
 end
 
 function Draft.WasEdited(record)
