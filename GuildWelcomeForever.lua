@@ -190,7 +190,7 @@ end
 local function claimClubEvent(club, memberID)
     local members = pendingClubEvents[club]
     if not members then members = {} pendingClubEvents[club] = members end
-    local pending = { club = club, memberID = memberID, members = members }
+    local pending = { club = club, memberID = memberID, members = members, ownerQueue = guildClub == club and queue or nil }
     members[memberID] = pending
     return pending
 end
@@ -513,7 +513,8 @@ local function readClubJoin(clubID, pending, attempt)
         currentClub = guildClubKey()
         local membership = guildMembership()
         if isPendingClubEvent(pending) and membership ~= false
-            and (currentClub == eventClub or (not currentClub and membership == true)) then
+            and (currentClub == eventClub
+                or (not currentClub and (membership == true or guildClub == eventClub))) then
             C_Timer.After(delay, function()
                 if isPendingClubEvent(pending) then readClubJoin(clubID, pending, attempt + 1) end
             end)
@@ -560,7 +561,9 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
             currentGuild()
             if not isPendingClubEvent(pending) then return end
             releaseClubEvent(pending)
-            if guildClub == eventClub then discardDeparted(nil, second) end
+            if guildClub == eventClub and (not pending.ownerQueue or pending.ownerQueue == queue) then
+                discardDeparted(nil, second)
+            end
         end
     elseif event == "CHAT_MSG_GUILD" and currentGuild() then
         local record = draft

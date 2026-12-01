@@ -1046,11 +1046,30 @@ do
     equal(panel.prepare.enabled, true)
 end
 
-for _, phase in ipairs({ "member read", "guild switch", "round-trip switch", "join callback", "bridge refusal" }) do
+do
+    guild, guildClubID, memberName = "Original Queue Guild", 970, "Member from Original Queue"
+    event("PLAYER_GUILD_UPDATE")
+    local readClub, before = C_Club.GetGuildClubId, #notices
+    C_Club.GetGuildClubId = function()
+        C_Club.GetGuildClubId = readClub
+        guild, guildClubID = "Intervening Guild", 971
+        event("PLAYER_GUILD_UPDATE")
+        guild, guildClubID = "Original Queue Guild", 970
+        event("PLAYER_GUILD_UPDATE")
+        return readClub()
+    end
+    event("CLUB_MEMBER_ADDED", 970, 431)
+    equal(panel.status.text, "Очередь пока пуста")
+    equal(#notices, before)
+end
+
+for _, phase in ipairs({ "member read", "guild switch", "round-trip switch", "join callback", "bridge refusal",
+    "both membership fields unavailable", "both unavailable before round-trip switch" }) do
     guild, guildClubID, memberName = "Late Welcome Membership: " .. phase, guildClubID + 1, "Member Waiting for Membership"
     event("PLAYER_GUILD_UPDATE")
     local readMember, memberCheck = C_Club.GetMemberInfo, IsInGuild
     local notify, reports = addon.OnGuildJoin, 0
+    local readClub = C_Club.GetGuildClubId
     local function unavailable() return nil end
     addon.OnGuildJoin = function()
         reports = reports + 1
@@ -1066,16 +1085,21 @@ for _, phase in ipairs({ "member read", "guild switch", "round-trip switch", "jo
         end
     end
     local before, inbox = #timers, #notices
+    if phase:find("^both") then
+        IsInGuild, C_Club.GetGuildClubId = unavailable, unavailable
+        C_Club.GetMemberInfo = readMember
+    end
     event("CLUB_MEMBER_ADDED", guildClubID, 431)
     equal(panel.status.text, "Очередь пока пуста")
     equal(#timers, before + 1)
-    IsInGuild = memberCheck
-    local switched = phase == "guild switch" or phase == "round-trip switch"
+    IsInGuild, C_Club.GetGuildClubId = memberCheck, readClub
+    local roundTrip = phase == "round-trip switch" or phase == "both unavailable before round-trip switch"
+    local switched = phase == "guild switch" or roundTrip
     if switched then
         local previousGuild, previousClub = guild, guildClubID
         guild, guildClubID = "A Different Guild During Recovery", guildClubID + 1
         event("PLAYER_GUILD_UPDATE")
-        if phase == "round-trip switch" then
+        if roundTrip then
             guild, guildClubID = previousGuild, previousClub
             event("PLAYER_GUILD_UPDATE")
         end
