@@ -179,8 +179,7 @@ local function classInfo(id)
     end
 end
 
-local function className(id)
-    local details = classInfo(id)
+local function className(id, details)
     return details and details.name or (id == 0 and L("Неизвестно") or L("Класс %d"):format(id))
 end
 
@@ -697,8 +696,9 @@ local function render()
     local permissions = {}
     local rows, active, promotionCount, inactiveCount = filterRows(permissions)
     if not rows or roster ~= checkedRoster then return end
+    local total = roster and math.max(roster.expected or 0, #roster.rows)
     panel.subtitle:SetText(roster and (L("%s  ·  %d в гильдии  ·  %d онлайн")):format(
-        roster.name, roster.expected or #roster.rows, active)
+        roster.name, total, active)
         or (guild and L("Ждём состав гильдии…") or L("Нет данных о текущей гильдии")))
     panel.promotionTab:SetText((L("К повышению (%d)")):format(promotionCount))
     panel.inactiveTab:SetText((L("Неактивные (%d)")):format(inactiveCount))
@@ -762,13 +762,18 @@ local function render()
         end
     end
     local range = #rows > 0 and ("%d–%d / "):format(offset + 1, math.min(offset + pageSize, #rows)) or ""
-    panel.count:SetText(roster and (L("%s%d  ·  В гильдии %d")):format(range, #rows, roster.expected or #roster.rows) or "")
+    panel.count:SetText(roster and (L("%s%d  ·  В гильдии %d")):format(range, #rows, total) or "")
     panel.previous:SetEnabled(offset > 0)
     panel.next:SetEnabled(offset < maxOffset)
     for _, button in ipairs(panel.filters) do button:SetEnabled(filter ~= button.mode) end
     panel.rankFilter:SetText(rankFilter or L("Все ранги"))
     panel.classFilter:SetShown(classFilter ~= nil)
-    if classFilter then panel.classFilter:SetText(L("Класс: %s ×"):format(className(classFilter))) end
+    if classFilter then
+        local id = classFilter
+        local name = className(id, classInfo(id))
+        if roster ~= checkedRoster or classFilter ~= id then return end
+        panel.classFilter:SetText(L("Класс: %s ×"):format(name))
+    end
     panel.protection:SetEnabled(selected ~= nil and selected.isSelf == false and not pendingAction)
     panel.protection:SetText(selected and selected.protected and L("Снять защиту") or L("Защитить"))
     panel.selected:SetText(selected and ((selected.name or L("Имя недоступно")) .. "  ·  " .. (selected.rank or "—")) or "")
@@ -1148,7 +1153,8 @@ renderClasses = function()
         local id = member.classID
         local group = byClass[id]
         if not group then
-            group = { id = id, name = className(id), total = 0, online = 0 }
+            local details = classInfo(id)
+            group = { id = id, name = className(id, details), token = details and details.token, total = 0, online = 0 }
             byClass[id], groups[#groups + 1] = group, group
         end
         group.total = group.total + 1
@@ -1162,7 +1168,8 @@ renderClasses = function()
         return a.id < b.id
     end)
     local loaded = current and #current.rows or 0
-    local total = current and current.expected and math.max(current.expected, loaded)
+    local expected = current and current.expected
+    local total = expected and expected >= loaded and expected or nil
     if current and current.complete then
         frame.summary:SetText(L("%s  ·  %d в гильдии  ·  %d онлайн"):format(current.name, loaded, active))
     elseif current and total then
@@ -1180,8 +1187,7 @@ renderClasses = function()
         row.percent:SetText(share and ("%.1f%%"):format(share * 100) or "—")
         row.bar:SetShown(share ~= nil)
         if share then row.bar:SetWidth(math.max(1, share * 90)) end
-        local details = classInfo(group.id)
-        local token = details and details.token
+        local token = group.token
         local coords = readable(CLASS_ICON_TCOORDS, "table")
         coords = token and coords and readable(coords[token], "table")
         row.icon:SetShown(coords ~= nil)

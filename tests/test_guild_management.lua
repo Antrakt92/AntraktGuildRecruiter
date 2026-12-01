@@ -1308,6 +1308,13 @@ do
     dispatch("CLUB_MEMBER_PRESENCE_UPDATED", clubId, 2)
     advance(0.25)
     assert(hunter.online.text == "2" and stats.summary.text == "Загружено: 4 / 5 · онлайн: 3")
+    C_Club.GetClubInfo = function() return { memberCount = 3 } end
+    click(panel.classes)
+    assert(panel.subtitle.text:find("4 в гильдии", 1, true) and panel.count.text:find("В гильдии 4", 1, true),
+        "a stale native count cannot be displayed below the number of loaded members")
+    assert(hunter.percent.text == "—" and not hunter.bar.shown,
+        "a stale count cannot produce an exact composition percentage")
+    assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
     C_Club.GetClubInfo = function() return { memberCount = secret } end
     click(panel.classes)
     assert(hunter.percent.text == "—" and not hunter.bar.shown)
@@ -1315,6 +1322,28 @@ do
     click(panel.classes)
     assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown)
     C_Club.GetClubInfo = getClubInfo
+end
+
+do
+    locked, clubId, members, self.classID = false, 1451, { self }, 4
+    local stats = GuildRecruiterForeverClasses
+    local getClass, reads = C_CreatureInfo.GetClassInfo, 0
+    C_CreatureInfo.GetClassInfo = function(id)
+        if id ~= 4 then return getClass(id) end
+        reads = reads + 1
+        if reads == 2 then
+            clubId, self.classID = 1452, 8
+            emit("PLAYER_GUILD_UPDATE")
+        end
+    end
+    click(panel.classes)
+    local entry = stats.entries[1]
+    assert(entry:IsShown())
+    C_CreatureInfo.GetClassInfo = getClass
+    click(entry)
+    assert(not stats:IsShown() and panel.classFilter:IsShown(),
+        "the visible class row must remain actionable when class metadata is not hydrated")
+    assert(reads == 1, "an unhydrated class is read only once per breakdown render")
 end
 
 io.write("GuildManagement: roster, tenure, journal, leaderboard, class breakdown, rank rules, protection, scrolling and direct actions passed\n")
