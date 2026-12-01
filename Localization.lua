@@ -530,16 +530,23 @@ end
 
 local function applyFont(control, size, value)
     local locale = Localization.Resolve(value)
+    local font = fonts[control]
+    local function isCurrent()
+        return fonts[control] == font and Localization.Resolve(value) == locale
+    end
     local scriptFont = scriptFonts[locale]
     if scriptFont then
         local path = findScriptFont(locale)
+        if not isCurrent() then return false end
         if path ~= false and setScriptFont(control, path or scriptFont, size) then return true end
+        if not isCurrent() then return false end
         if path == nil and clientLocale == locale and type(STANDARD_TEXT_FONT) == "string" then
             if setScriptFont(control, STANDARD_TEXT_FONT, size) then return true end
+            if not isCurrent() then return false end
         end
         if path == nil and value == nil then scriptFontPaths[locale] = false end
     end
-    if not setScriptFont(control, "Fonts\\ARIALN.TTF", size) and type(STANDARD_TEXT_FONT) == "string" then
+    if not setScriptFont(control, "Fonts\\ARIALN.TTF", size) and isCurrent() and type(STANDARD_TEXT_FONT) == "string" then
         setScriptFont(control, STANDARD_TEXT_FONT, size)
     end
     return not scriptFont

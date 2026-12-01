@@ -437,8 +437,24 @@ local function playerKeys()
     return Model.NameKey(fullName), realm and realm ~= "" and Model.NameKey(fullName .. "-" .. realm)
 end
 
+local function paintPreview(control, message, reason, revision)
+    if state.refreshRevision ~= revision then return false end
+    local locale = message and panel.announcementLocale or nil
+    if control.previewLocale ~= locale then
+        control.previewLocale = locale
+        Locale.Font(control, 14, locale)
+        if state.refreshRevision ~= revision then return false end
+    end
+    control:SetText(message or reason or "")
+    if state.refreshRevision ~= revision then return false end
+    control:SetTextColor(message and 0.92 or 1, message and 0.87 or 0.37, message and 0.73 or 0.37)
+    return state.refreshRevision == revision
+end
+
 local function refresh()
     if not panel or not state.model then return end
+    local revision = (state.refreshRevision or 0) + 1
+    state.refreshRevision = revision
     local isCandidate = state.tab == "candidates"
     local timestamp, elapsed = now(), runtimeClock()
     local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
@@ -508,23 +524,20 @@ local function refresh()
     local preview, err = state.model:Render(sample, state.guild or L(sampleGuild), template)
     local changed = template ~= state.model:GetTemplate()
     local sampleMessage, sampleError = state.model:Render(L(sampleName), state.guild or L(sampleGuild), template)
-    panel.example:SetText(sampleMessage or sampleError or "")
-    panel.example:SetTextColor(sampleMessage and 0.92 or 1, sampleMessage and 0.87 or 0.37, sampleMessage and 0.73 or 0.37)
+    if not paintPreview(panel.example, sampleMessage, sampleError, revision) then return end
     panel.length:SetText(sampleMessage and (L("%d / 255 байт")):format(#sampleMessage) or "")
     panel.saveWhisper:SetEnabled(not state.session.running and changed and sampleMessage ~= nil)
     panel.resetWhisper:SetEnabled(not state.session.running
         and (template ~= state.model:GetDefaultTemplate() or state.model:GetTemplate() ~= state.model:GetDefaultTemplate()))
     local publicText = panel.announcementTemplate:GetText()
     local publicSample, publicError = state.model:RenderAnnouncement(state.guild, publicText)
-    panel.announcementPreview:SetText(publicSample or publicError or "")
-    panel.announcementPreview:SetTextColor(publicSample and 0.92 or 1, publicSample and 0.87 or 0.37, publicSample and 0.73 or 0.37)
+    if not paintPreview(panel.announcementPreview, publicSample, publicError, revision) then return end
     local publicSaved, publicDefault = state.model:GetAnnouncementTemplate(), state.model:GetDefaultAnnouncement()
     panel.saveAnnouncement:SetEnabled(publicSample ~= nil and publicText ~= publicSaved)
     panel.resetAnnouncement:SetEnabled(publicText ~= publicDefault or publicSaved ~= publicDefault)
     panel.generalNotice:SetText(state.announcementNotice or "")
     if isCandidate then
-        panel.preview:SetText(selected and (preview or err or "") or "")
-        panel.preview:SetTextColor(preview and 0.92 or 1, preview and 0.87 or 0.37, preview and 0.73 or 0.37)
+        if not paintPreview(panel.preview, selected and preview, selected and err, revision) then return end
     end
     panel.preview:SetShown(isCandidate and selected ~= nil)
     local directInvite = type(inviteAPI()) == "function"
@@ -1722,39 +1735,56 @@ local function paintRepeat()
     end
 end
 
-local function paintMessageFonts()
-    local locale = panel.announcementLocale
-    for _, control in ipairs({ panel.template, panel.example, panel.preview, panel.announcementTemplate, panel.announcementPreview }) do
-        Locale.Font(control, 14, locale)
+local function loadMessageEditors(model, locale)
+    local load = {}
+    panel.messageLoad = load
+    local function ownsEditors()
+        return state.model == model and panel.messageLoad == load
+            and panel.announcementLocale == locale and Locale.MessageLocale() == locale
     end
+    for _, control in ipairs({ panel.template, panel.announcementTemplate }) do
+        Locale.Font(control, 14, locale)
+        if not ownsEditors() then return false end
+    end
+    panel.template.messageLocale = locale
+    panel.template:SetText(panel.whisperDrafts[locale] or model:GetTemplate())
+    if not ownsEditors() then return false end
+    panel.announcementTemplate.messageLocale = locale
+    panel.announcementTemplate:SetText(panel.announcementDrafts[locale] or model:GetAnnouncementTemplate())
+    return ownsEditors()
 end
 
 loadSettings = function()
-    local settings = state.settings
+    local settings, model = state.settings, state.model
     local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
     state.loadingSettings = true
-    panel.minimum:SetText(tostring(settings.minimum or 1))
-    panel.maximum:SetText(tostring(settings.maximum or 30))
-    panel.zone:SetChecked(settings.localZone == true)
-    panel.perRound:SetText(tostring(perRound))
-    panel.delay:SetText(tostring(delay))
-    panel.autoInvite:SetChecked(settings.inviteOnReply == true)
-    panel.announcementEnabled:SetChecked(state.model:IsAnnouncementEnabled())
+    local function update(control, setter, value)
+        setter(control, value)
+        return state.model == model
+    end
+    if not update(panel.minimum, panel.minimum.SetText, tostring(settings.minimum or 1))
+        or not update(panel.maximum, panel.maximum.SetText, tostring(settings.maximum or 30))
+        or not update(panel.zone, panel.zone.SetChecked, settings.localZone == true)
+        or not update(panel.perRound, panel.perRound.SetText, tostring(perRound))
+        or not update(panel.delay, panel.delay.SetText, tostring(delay))
+        or not update(panel.autoInvite, panel.autoInvite.SetChecked, settings.inviteOnReply == true)
+        or not update(panel.announcementEnabled, panel.announcementEnabled.SetChecked, model:IsAnnouncementEnabled()) then return end
     for _, editor in ipairs(panel.settingsEditors) do
         editor:ClearFocus()
+        if state.model ~= model then return end
     end
     paintRepeat()
-    if panel.announcementDraftOwner ~= state.model then
-        panel.announcementDraftOwner, panel.announcementDrafts = state.model, {}
+    if state.model ~= model then return end
+    if panel.announcementDraftOwner ~= model then
+        panel.announcementDraftOwner, panel.announcementDrafts = model, {}
         panel.whisperDrafts = {}
+        panel.template.messageLocale, panel.announcementTemplate.messageLocale = false, false
     end
-    panel.announcementLocale = Locale.MessageLocale()
-    paintMessageFonts()
-    panel.whisperDrafts[panel.announcementLocale] = nil
-    panel.template:SetText(state.model:GetTemplate())
-    panel.announcementDrafts[panel.announcementLocale] = nil
-    panel.announcementTemplate:SetText(state.model:GetAnnouncementTemplate())
-    state.loadingSettings = nil
+    local locale = Locale.MessageLocale()
+    panel.announcementLocale = locale
+    panel.whisperDrafts[locale], panel.announcementDrafts[locale] = nil, nil
+    loadMessageEditors(model, locale)
+    if state.model == model then state.loadingSettings = nil end
 end
 
 local function showView(tab)
@@ -2600,15 +2630,17 @@ Locale.ObserveMessages(function()
     if not panel or not state.model then return end
     local locale, previous, model = Locale.MessageLocale(), panel.announcementLocale, state.model
     if previous and previous ~= locale then
-        local announcement, whisper = panel.announcementTemplate:GetText(), panel.template:GetText()
-        if state.model ~= model or panel.announcementLocale ~= previous or Locale.MessageLocale() ~= locale then return end
-        panel.announcementDrafts[previous], panel.whisperDrafts[previous] = announcement, whisper
+        local load = panel.messageLoad
+        local announcementLocale, whisperLocale = panel.announcementTemplate.messageLocale, panel.template.messageLocale
+        local announcement = announcementLocale and panel.announcementTemplate:GetText()
+        local whisper = whisperLocale and panel.template:GetText()
+        if state.model ~= model or panel.messageLoad ~= load or panel.announcementLocale ~= previous
+            or Locale.MessageLocale() ~= locale then return end
+        if announcementLocale then panel.announcementDrafts[announcementLocale] = announcement end
+        if whisperLocale then panel.whisperDrafts[whisperLocale] = whisper end
         panel.announcementLocale = locale
         state.announcementInvalid = nil
-        paintMessageFonts()
-        panel.template:SetText(panel.whisperDrafts[locale] or model:GetTemplate())
-        if state.model ~= model or panel.announcementLocale ~= locale or Locale.MessageLocale() ~= locale then return end
-        panel.announcementTemplate:SetText(panel.announcementDrafts[locale] or model:GetAnnouncementTemplate())
+        if not loadMessageEditors(model, locale) then return end
         announcementNotice(nil)
         refresh()
     end

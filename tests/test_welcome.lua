@@ -26,6 +26,8 @@ end
 function frameMethods:IsShown() return self.shown end
 function frameMethods:GetFontString() return self end
 function frameMethods:SetScale(scale) self.scale = scale end
+function frameMethods:SetFont(path, size) self.fontPath, self.fontSize = path, size return true end
+function frameMethods:GetFont() return self.fontPath, self.fontSize end
 
 function CreateFrame(_, name)
     local frame = setmetatable({ name = name }, {
@@ -1156,6 +1158,41 @@ do
     panel.resetTemplate:OnClick()
     equal(panel.editor:GetText(), "Welcome to {guild}, {name}!")
     equal(GuildWelcomeForeverDB.welcomeTemplates.enUS, nil)
+    assert(locale.Set("zhTW"))
+    panel.editor:SetText("/say blocked")
+    equal(panel.preview:GetText(), locale.Text("Введи обычный текст приветствия без команд и разметки."))
+    equal(panel.preview.fontPath, "Fonts\\bHEI00M.ttf")
+    equal(panel.editor.fontPath, "Fonts\\ARIALN.TTF")
+    panel.editor:SetText("Welcome to the team, {name}!")
+    equal(panel.preview.fontPath, "Fonts\\ARIALN.TTF")
+    assert(locale.Set("auto"))
+
+    local setFont = panel.editor.SetFont
+    panel.editor.SetFont = function(self, path, size)
+        local applied = setFont(self, path, size)
+        self.SetFont = setFont
+        assert(locale.SetMessageLanguage("enUS"))
+        return applied
+    end
+    assert(locale.SetMessageLanguage("zhCN"))
+    equal(locale.MessageLocale(), "enUS")
+    equal(panel.editor:GetText(), "Welcome to the team, {name}!")
+    assert(locale.SetMessageLanguage("zhCN"))
+    equal(panel.editor:GetText(), "{name}，欢迎加入 {guild}！")
+
+    assert(locale.SetMessageLanguage("enUS"))
+    local expectedPreview = panel.preview:GetText()
+    local setPreviewFont = panel.preview.SetFont
+    panel.preview.SetFont = function(self, path, size)
+        local applied = setPreviewFont(self, path, size)
+        self.SetFont = setPreviewFont
+        assert(locale.SetMessageLanguage("enUS"))
+        return applied
+    end
+    assert(locale.SetMessageLanguage("zhCN"))
+    equal(locale.MessageLocale(), "enUS")
+    equal(panel.preview:GetText(), expectedPreview)
+    equal(panel.preview.fontPath, "Fonts\\ARIALN.TTF")
 end
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")

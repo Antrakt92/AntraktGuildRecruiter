@@ -163,6 +163,8 @@ end
 
 local function refresh()
     if not panel then return end
+    local revision = panel.previewRevision + 1
+    panel.previewRevision = revision
     local message = previewMessage()
     local valid = plainMessage(message)
     local preview = valid and message or ""
@@ -170,6 +172,12 @@ local function refresh()
         preview = #message > limit and L("Готовое сообщение длиннее 255 байт.")
             or L("Введи обычный текст приветствия без команд и разметки.")
     end
+    local previewLocale = valid and Locale.MessageLocale() or false
+    if panel.previewLocale ~= previewLocale then
+        panel.previewLocale = previewLocale
+        Locale.Font(panel.preview, 15, previewLocale or nil)
+    end
+    if panel.previewRevision ~= revision then return end
     panel.preview:SetText(preview)
     panel.status:SetText(queue[1] and (L("В очереди: %d. Следующий: %s")):format(#queue, queue[1].name)
         or L("Очередь пока пуста"))
@@ -403,7 +411,6 @@ local function buildPanel()
     editor:SetPoint("TOPLEFT", 20, -64)
     editor:SetPoint("TOPRIGHT", -20, -64)
     editor:SetHeight(28)
-    Locale.Font(editor, 14)
     editor:SetAutoFocus(false)
     editor:SetMaxLetters(255)
     panel.templateLocale, panel.templateDrafts = Locale.MessageLocale(), {}
@@ -412,7 +419,7 @@ local function buildPanel()
     editor:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     panel.preview = makeLabel(panel, 15)
-    Locale.Font(panel.preview, 15, panel.templateLocale)
+    panel.previewLocale, panel.previewRevision = false, 0
     panel.preview:SetPoint("TOPLEFT", 16, -105)
     panel.preview:SetPoint("TOPRIGHT", -16, -105)
     panel.preview:SetMaxLines(3)
@@ -598,10 +605,13 @@ Locale.ObserveMessages(function()
     if not panel then return end
     local locale = Locale.MessageLocale()
     if locale == panel.templateLocale then return end
-    panel.templateDrafts[panel.templateLocale] = panel.editor:GetText()
+    local previous = panel.templateLocale
+    local text = panel.editor:GetText()
+    if panel.templateLocale ~= previous or Locale.MessageLocale() ~= locale then return end
+    panel.templateDrafts[previous] = text
     panel.templateLocale = locale
-    Locale.Font(panel.editor, 14, locale)
-    Locale.Font(panel.preview, 15, locale)
     panel.editor:SetText(panel.templateDrafts[locale] or model.GetWelcomeTemplate(db))
+    if panel.templateLocale ~= locale or Locale.MessageLocale() ~= locale then return end
+    Locale.Font(panel.editor, 14, locale)
     refresh()
 end)

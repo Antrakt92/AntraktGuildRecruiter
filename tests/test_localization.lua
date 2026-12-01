@@ -81,4 +81,19 @@ for _, key in ipairs(Locale.Options) do
     end
 end
 
+do
+    local changing = font()
+    local setFont = changing.SetFont
+    STANDARD_TEXT_FONT = "Fonts\\ARIALN.TTF"
+    function changing:SetFont(path, size)
+        local applied = setFont(self, path, size)
+        self.SetFont = setFont
+        assert(Locale.Font(self, size, "zhCN"))
+        return applied
+    end
+    Locale.Font(changing, 14, "enUS")
+    equal(changing.path, "Fonts/ARKai_T.ttf")
+    STANDARD_TEXT_FONT = nil
+end
+
 print("Localization: live language, catalog samples and script font fallback passed")

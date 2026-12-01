@@ -470,6 +470,21 @@ if fullRuntime then
             equal(panel.language.fontPath, locale[5] or "Fonts\\ARIALN.TTF")
             equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, template)
         end
+        assert(addon.Localization.Set("zhTW"))
+        assert(addon.Localization.SetMessageLanguage("enUS"))
+        panel.template:SetText("/say blocked")
+        panel.announcementTemplate:SetText("/say blocked")
+        assert(panel.example.text:find("[\128-\255]"))
+        assert(panel.announcementPreview.text:find("[\128-\255]"))
+        equal(panel.example.fontPath, "Fonts\\bHEI00M.ttf")
+        equal(panel.announcementPreview.fontPath, "Fonts\\bHEI00M.ttf")
+        equal(panel.template.fontPath, "Fonts\\ARIALN.TTF")
+        equal(panel.announcementTemplate.fontPath, "Fonts\\ARIALN.TTF")
+        panel.template:SetText("Hi {first}!")
+        panel.announcementTemplate:SetText("Join {guild}!")
+        equal(panel.example.fontPath, "Fonts\\ARIALN.TTF")
+        equal(panel.announcementPreview.fontPath, "Fonts\\ARIALN.TTF")
+        assert(addon.Localization.SetMessageLanguage("auto"))
         assert(addon.Localization.Set("auto"))
         assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
         equal(addon.Localization.Get(), "auto")
@@ -2917,5 +2932,81 @@ do
     emit("PLAYER_GUILD_UPDATE")
     searchCallback({ { name = "Rename Candidate", guild = "", level = 15 } }, nil, 1, clock)
     equal(panel.rows[1].entry.name, "Rename Candidate")
+end
+do
+    assert(addon.Localization.SetMessageLanguage("enUS"))
+    byClub["12001"] = { announcementEnabled = false, whisperTemplates = { enUS = "Old English", frFR = "Old French" },
+        announcementTemplates = { enUS = "Old notice in English", frFR = "Old notice in French" } }
+    byClub["12002"] = { announcementEnabled = false, whisperTemplates = { enUS = "New English", frFR = "New French" },
+        announcementTemplates = { enUS = "New notice in English", frFR = "New notice in French" } }
+    guild, clubID, guildMembership = "Earlier Font Guild", 12001, true
+    emit("PLAYER_GUILD_UPDATE")
+    local setFont = panel.template.SetFont
+    panel.template.SetFont = function(self, ...)
+        self.SetFont = setFont
+        guild, clubID = "Later Font Guild", 12002
+        emit("PLAYER_GUILD_UPDATE")
+        return setFont(self, ...)
+    end
+    assert(addon.Localization.SetMessageLanguage("frFR"))
+    equal(panel.template:GetText(), "New French")
+    equal(panel.announcementTemplate:GetText(), "New notice in French")
+end
+do
+    assert(addon.Localization.SetMessageLanguage("enUS"))
+    byClub["12003"] = { announcementEnabled = false,
+        whisperTemplates = { enUS = "English original", frFR = "French current template" } }
+    guild, clubID = "Preview Font Reentry Guild", 12003
+    emit("PLAYER_GUILD_UPDATE")
+    local setFont = panel.example.SetFont
+    panel.example.SetFont = function(self, ...)
+        self.SetFont = setFont
+        assert(addon.Localization.SetMessageLanguage("frFR"))
+        return setFont(self, ...)
+    end
+    panel.template:SetText("/say blocked")
+    equal(panel.example:GetText(), "French current template")
+end
+do
+    assert(addon.Localization.SetMessageLanguage("enUS"))
+    byClub["12004"] = { announcementEnabled = false,
+        whisperTemplates = { enUS = "English original", frFR = "French original", deDE = "German original" },
+        announcementTemplates = { enUS = "English notice", frFR = "French notice", deDE = "German notice" } }
+    guild, clubID = "Nested Font Locale Guild", 12004
+    emit("PLAYER_GUILD_UPDATE")
+    panel.template:SetText("Unsaved English whisper")
+    panel.announcementTemplate:SetText("Unsaved English notice")
+    local setFont = panel.template.SetFont
+    panel.template.SetFont = function(self, ...)
+        self.SetFont = setFont
+        assert(addon.Localization.SetMessageLanguage("deDE"))
+        return setFont(self, ...)
+    end
+    assert(addon.Localization.SetMessageLanguage("frFR"))
+    equal(panel.template:GetText(), "German original")
+    equal(panel.announcementTemplate:GetText(), "German notice")
+    assert(addon.Localization.SetMessageLanguage("frFR"))
+    equal(panel.template:GetText(), "French original")
+    equal(panel.announcementTemplate:GetText(), "French notice")
+    assert(addon.Localization.SetMessageLanguage("enUS"))
+    equal(panel.template:GetText(), "Unsaved English whisper")
+    equal(panel.announcementTemplate:GetText(), "Unsaved English notice")
+end
+do
+    byClub["12005"] = { minimum = 5, maximum = 55, delay = 9, announcementEnabled = false }
+    byClub["12006"] = { minimum = 30, maximum = 40, delay = 17, announcementEnabled = true }
+    local setText = panel.minimum.SetText
+    panel.minimum.SetText = function(self, text)
+        self.SetText = setText
+        setText(self, text)
+        guild, clubID = "Current Numeric Settings Guild", 12006
+        emit("PLAYER_GUILD_UPDATE")
+    end
+    guild, clubID = "Previous Numeric Settings Guild", 12005
+    emit("PLAYER_GUILD_UPDATE")
+    equal(panel.minimum:GetText(), "30")
+    equal(panel.maximum:GetText(), "40")
+    equal(panel.delay:GetText(), "17")
+    equal(panel.announcementEnabled:GetChecked(), true)
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
