@@ -8,6 +8,8 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 **Message language** selects the defaults for recruitment whispers, General announcements, and welcome messages. **Auto** follows the interface language. Save custom text in each language or use **Reset to default** in its editor.
 
+Open **By class** in Guild Management to see how many members of each class are in the guild and online. Click a class to filter the roster.
+
 In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
 
 ## Руководство на русском
@@ -62,6 +64,8 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 ## Управление гильдией
 
 Кнопка **Гильдия** в настройках рекрутера и команда `/gmanage` открывают состав. Вверху видны размер гильдии и число игроков онлайн. Вкладки **К повышению** и **Неактивные** показывают, кто подходит под правила. Кнопка **Все ранги** переключает фильтр по рангу.
+
+Кнопка **По классам** открывает разбивку со значками классов, долями от состава и числом игроков онлайн. Нажми на класс, чтобы отфильтровать состав по нему.
 
 Колёсико над списком прокручивает состав на три строки. Стрелки внизу листают по восемь строк.
 

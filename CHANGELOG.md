@@ -1,5 +1,12 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.5.0 — 2026-12-01
+
+- Open **By class** in Guild Management to see class icons, member counts, online counts, and each class’s share of the guild. Select a class to filter the roster. Percentages stay hidden when the game cannot provide a reliable total.
+- Switching the message language keeps saved templates and unsaved drafts with the right language. Validation messages use the interface font, and previews use the message font.
+- Switching guilds keeps each guild’s level range, whisper delay, and templates with its own profile.
+- Welcome entries recover when guild information becomes available again. Recruitment and welcome drafts preserve edits the game chat makes while filling the chat box.
+
 ## 1.4.0 — 2026-11-30
 
 - Choose **Message language** separately from the interface language. In Auto mode, default recruitment whispers, General chat announcements, and guild welcomes follow the interface.
