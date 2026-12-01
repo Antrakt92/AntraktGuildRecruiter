@@ -136,7 +136,24 @@ assert(loadfile(arg[1]:gsub("GuildWelcomeForever%.lua$", "ChatDraft.lua")))("Gui
 local modelPath = arg[1]:gsub("GuildWelcomeForever%.lua$", "RecruitmentModel.lua")
 assert(loadfile(modelPath))("GuildWelcomeForever", addon)
 assert(loadfile(arg[1]))("GuildWelcomeForever", addon)
+local dormantProfile = { template = "Личка для {first}", announcementTemplate = "Набор в {guild}" }
+local dormantClub = { template = "Вступай в {guild}", announcementTemplate = "Ищем игроков в {guild}" }
+GuildWelcomeForeverDB = {
+    recruitment = { ["Other Guild"] = dormantProfile },
+    recruitmentByClub = { ["81"] = dormantClub },
+}
 event("ADDON_LOADED", "GuildWelcomeForever")
+assert(addon.Localization.Set("enUS"))
+for _, settings in ipairs({ dormantProfile, dormantClub }) do
+    local profile = addon.RecruitmentModel.New(settings)
+    equal(profile:GetTemplate(), profile:GetDefaultTemplate())
+    equal(profile:GetAnnouncementTemplate(), profile:GetDefaultAnnouncement())
+end
+assert(addon.Localization.Set("auto"))
+equal(dormantProfile.whisperTemplates.ruRU, "Личка для {first}")
+equal(dormantProfile.announcementTemplates.ruRU, "Набор в {guild}")
+equal(dormantClub.whisperTemplates.ruRU, "Вступай в {guild}")
+equal(dormantClub.announcementTemplates.ruRU, "Ищем игроков в {guild}")
 SlashCmdList.GUILDWELCOMEFOREVER()
 local panel = GuildWelcomeForeverPanel
 equal(panel.prepare.enabled, false)

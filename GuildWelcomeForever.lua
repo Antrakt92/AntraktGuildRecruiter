@@ -528,6 +528,7 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         if type(GuildWelcomeForeverDB) ~= "table" then GuildWelcomeForeverDB = {} end
         db = GuildWelcomeForeverDB
         model.GetWelcomeTemplate(db)
+        model.MigrateRecruitmentTemplates(db)
         events:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_GUILD_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "INITIAL_CLUBS_LOADED" then
         currentGuild()

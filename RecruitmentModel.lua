@@ -293,8 +293,7 @@ function Model:GetDefaultAnnouncement()
     return announcementDefaults[Locale.MessageLocale()]
 end
 
-function Model:GetAnnouncementTemplate()
-    local settings, locale = self.settings, Locale.MessageLocale()
+local function announcementTemplates(settings)
     if type(settings.announcementTemplates) ~= "table" then settings.announcementTemplates = {} end
     if settings.announcementTemplate ~= nil then
         local legacy = checkedAnnouncementTemplate(settings.announcementTemplate)
@@ -305,15 +304,32 @@ function Model:GetAnnouncementTemplate()
         end
         settings.announcementTemplate = nil
     end
-    return checkedAnnouncementTemplate(settings.announcementTemplates[locale]) or self:GetDefaultAnnouncement()
+    return settings.announcementTemplates
+end
+
+function Model:GetAnnouncementTemplate()
+    return checkedAnnouncementTemplate(announcementTemplates(self.settings)[Locale.MessageLocale()])
+        or self:GetDefaultAnnouncement()
 end
 
 function Model:SetAnnouncementTemplate(value)
     local template, reason = checkedAnnouncementTemplate(value)
     if not template then return nil, reason end
-    self:GetAnnouncementTemplate()
-    self.settings.announcementTemplates[Locale.MessageLocale()] = template ~= self:GetDefaultAnnouncement() and template or nil
+    announcementTemplates(self.settings)[Locale.MessageLocale()] = template ~= self:GetDefaultAnnouncement() and template or nil
     return true
+end
+
+function Model.MigrateRecruitmentTemplates(db)
+    for _, profiles in pairs({ names = db.recruitment, clubs = db.recruitmentByClub }) do
+        if type(profiles) == "table" then
+            for _, settings in pairs(profiles) do
+                if type(settings) == "table" then
+                    if settings.template ~= nil then templates(settings, "whisperTemplates", Model.DefaultTemplate) end
+                    if settings.announcementTemplate ~= nil then announcementTemplates(settings) end
+                end
+            end
+        end
+    end
 end
 
 function Model:RenderAnnouncement(guildName, overrideTemplate)
