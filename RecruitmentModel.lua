@@ -465,7 +465,7 @@ local privateReplies = {
 
 local shortAnnouncementReplies = {
     ["+"] = true, ["++"] = true, ["плюс"] = true, ["кидай"] = true, ["погнали"] = true,
-    ["го"] = true, ["гоу"] = true, ["go"] = true,
+    ["го"] = true, ["гоу"] = true, ["газ"] = true, ["go"] = true,
 }
 local explicitInviteReplies = {
     ["ginv"] = true, ["приглашай"] = true, ["приглашайте"] = true, ["пригласи"] = true,
