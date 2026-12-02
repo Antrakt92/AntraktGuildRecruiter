@@ -703,4 +703,17 @@ local merged = Model.New({ history = repeated })
 assert(merged:RecordReply("Repeat Person", "ginv", now + 21))
 equal(repeated["repeat person"].contactedAt, now + 10, "an earlier contact cannot override a later confirmed one")
 equal(#merged:GetReplies(now + 21), 1, "an old closure does not suppress consent after the next contact")
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    assert(replies:RecordWhisper("Earlier Reply", now, 100))
+    assert(replies:RecordReply("Earlier Reply", "ginv", now + 1, false, 101))
+    assert(replies:RecordWhisper("Later Reply", now - 600, 102))
+    assert(replies:RecordReply("Later Reply", "ginv", now - 599, false, 103))
+    replies = Model.New(settings)
+    equal(replies:NextInviteName(now - 598, 1800, 104), "Earlier Reply", "automatic invites follow live receipt order")
+    equal(replies:GetReplies(now - 598, 104)[1].name, "Earlier Reply", "manual replies follow live receipt order")
+    equal(replies:GetReplies(now + 2)[1].name, "Later Reply", "stored wall time still orders replies without a live clock")
+end
+
 print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")
