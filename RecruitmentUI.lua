@@ -2634,15 +2634,25 @@ function addon.OnGuildInviteConfirmed(name, lineId)
     end
 end
 
-function addon.OnGuildInviteFailed(name, message)
+local function dismissGuildInviteReply(name, message)
     if not Model.NameKey(name) or not syncGuild() then return end
     local model, guildKey = state.model, state.guildKey
     local timestamp, elapsed = now(), runtimeClock()
     if not ownsGuild(guildKey) or state.model ~= model then return end
     if model:Dismiss(name, timestamp, elapsed) then
-        display(message)
+        if message then display(message) end
         refresh()
     end
+end
+
+addon.OnGuildInviteFailed = dismissGuildInviteReply
+
+if forever and C_GuildInfo and type(C_GuildInfo.Invite) == "function" and type(hooksecurefunc) == "function" then
+    -- Observe Blizzard's invite call after it runs. The chat draft never reaches this hook.
+    pcall(hooksecurefunc, C_GuildInfo, "Invite", function(target)
+        local name = cleanString(target)
+        if name and hasInvitePermission() ~= false then dismissGuildInviteReply(name) end
+    end)
 end
 
 local function reflowVisibleWindows()

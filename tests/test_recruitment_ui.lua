@@ -910,6 +910,16 @@ if fullRuntime then
             elseif outcome == "typed-success" then
                 emit("UI_INFO_MESSAGE", LE_GAME_ERR_GUILD_INVITE_S, ERR_GUILD_INVITE_S:format(player))
                 expected = "invited"
+            elseif outcome == "submitted" then
+                C_GuildInfo.Invite("Другой Игрок")
+                equal(badge.quickReplies.text, "Ответы · 1", "another player's invite preserves this reply")
+                C_GuildInfo.Invite(restrictedClubID)
+                equal(badge.quickReplies.text, "Ответы · 1", "an unreadable target preserves this reply")
+                CanGuildInvite = function() return false end
+                C_GuildInfo.Invite(player)
+                equal(badge.quickReplies.text, "Ответы · 1", "a known permission failure preserves this reply")
+                CanGuildInvite = checkInvite
+                C_GuildInfo.Invite(player)
             elseif outcome == "dismissed" then
                 badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
                 click(panel.finish)
@@ -924,7 +934,12 @@ if fullRuntime then
             equal(persistedProfile.statistics.guildInvites, 0)
             emit("CHAT_MSG_WHISPER", consent, player)
             equal(badge.quickReplies.text, "Ответы · 0", "the resolved contact cannot reopen the same reply")
-            print("GuildWelcomeForever: reply closed after " .. outcome)
+            if outcome == "submitted" then
+                local success = ERR_GUILD_INVITE_S:format(player)
+                inviteReceipt(success, 109)
+                inviteReceipt(success, 109)
+                equal(persistedProfile.statistics.guildInvites, 1, "only the deduplicated receipt counts")
+            end
             return
         end
         inviteReceipt("Ты пригласил Альма Длинная в группу.", 101)
