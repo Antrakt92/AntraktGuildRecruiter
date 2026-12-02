@@ -370,12 +370,28 @@ local function makeLabel(parent, size)
     return label
 end
 
-local function makeButton(parent, text, width, callback)
-    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+local function makeButton(parent, text, width, callback, primary)
+    local window = addon.RecruitmentWindow
+    local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
     button:SetSize(width, 26)
+    window.Style(button)
+    local caption = makeLabel(button, 14)
+    caption:SetPoint("LEFT", 5, 0)
+    caption:SetPoint("RIGHT", -5, 0)
+    caption:SetJustifyH("CENTER")
+    caption:SetMaxLines(1)
+    button:SetFontString(caption)
     Locale.Bind(button, text)
-    Locale.Font(button:GetFontString(), 14)
+    local function paint(hover)
+        local enabled = button:IsEnabled()
+        window.PaintControl(button, caption, enabled and (primary and "primary" or "plain") or "disabled", hover and enabled)
+    end
+    button:SetScript("OnEnter", function() paint(true) end)
+    button:SetScript("OnLeave", function() paint(false) end)
+    button:SetScript("OnEnable", function() paint(false) end)
+    button:SetScript("OnDisable", function() paint(false) end)
     button:SetScript("OnClick", callback)
+    paint(false)
     return button
 end
 
@@ -395,10 +411,10 @@ local function buildPanel()
 
     local title = makeLabel(panel, 18)
     title:SetPoint("TOPLEFT", 16, -14)
-    title:SetTextColor(0.97, 0.84, 0.61)
+    title:SetTextColor(0.95, 0.91, 0.81)
     Locale.Bind(title, "Приветствие в гильдии")
-    local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", -2, -2)
+    local close = makeButton(panel, "×", 28, function() panel:Hide() end)
+    close:SetPoint("TOPRIGHT", -12, -8)
 
     local hint = makeLabel(panel, 13)
     hint:SetPoint("TOPLEFT", 16, -46)
@@ -451,7 +467,7 @@ local function buildPanel()
     saveButton:SetPoint("BOTTOMLEFT", 16, 14)
     panel.resetTemplate = makeButton(panel, "По умолчанию", 130, function() save(nil, true) end)
     panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38)
-    panel.prepare = makeButton(panel, "Вставить в чат", 150, prepare)
+    panel.prepare = makeButton(panel, "Вставить в чат", 150, prepare, true)
     panel.prepare:SetPoint("BOTTOMRIGHT", -16, 14)
     panel.skip = makeButton(panel, "Пропустить", 110, function()
         local entry = queue[1]
@@ -461,7 +477,7 @@ local function buildPanel()
     panel.skip:SetPoint("RIGHT", panel.prepare, "LEFT", -8, 0)
     if addon and addon.OpenRecruitment then
         local recruitment = makeButton(panel, "Рекрутинг", 102, function() addon.OpenRecruitment() end)
-        recruitment:SetPoint("TOPRIGHT", -38, -10)
+        recruitment:SetPoint("TOPRIGHT", -48, -8)
     end
     panel:SetScript("OnHide", function()
         cancelDraft()

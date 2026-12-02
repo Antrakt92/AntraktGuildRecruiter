@@ -1545,39 +1545,14 @@ end
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 
 tintButton = function(item, hover)
-    if item:IsEnabled() == false then
-        item:SetBackdropColor(0.08, 0.11, 0.13, 1)
-        item:SetBackdropBorderColor(0.17, 0.23, 0.26, 1)
-        item:GetFontString():SetTextColor(0.52, 0.58, 0.61)
-        return
-    end
-    local lift = hover and 0.035 or 0
-    if item.stopping then
-        item:SetBackdropColor(0.31 + lift, 0.20 + lift, 0.15 + lift, 1)
-        item:SetBackdropBorderColor(0.62, 0.41, 0.29, 1)
-    elseif item.accent then
-        item:SetBackdropColor(0.15 + lift, 0.34 + lift, 0.29 + lift, 1)
-        item:SetBackdropBorderColor(0.29, 0.58, 0.49, 1)
-    elseif item.attention then
-        item:SetBackdropColor(0.29 + lift, 0.21 + lift, 0.12 + lift, 1)
-        item:SetBackdropBorderColor(0.64, 0.48, 0.27, 1)
-        item:GetFontString():SetTextColor(1, 0.88, 0.66)
-        return
-    elseif item.navigation then
-        item:SetBackdropColor(0.084 + lift, (item.selected and 0.22 or 0.11) + lift,
-            (item.selected and 0.22 or 0.15) + lift, 1)
-        item:SetBackdropBorderColor(0.22, item.selected and 0.54 or 0.29, item.selected and 0.48 or 0.35, 1)
-        item:GetFontString():SetTextColor(item.selected and 0.72 or 0.86, 0.94, 0.91)
-        return
-    elseif item.selected then
-        item:SetBackdropColor(0.26 + lift, 0.21 + lift, 0.12 + lift, 1)
-        item:SetBackdropBorderColor(0.65, 0.51, 0.29, 1)
-    else
-        item:SetBackdropColor(0.10 + lift, 0.15 + lift, 0.18 + lift, 1)
-        item:SetBackdropBorderColor(0.24, 0.33, 0.38, 1)
-    end
-    item:GetFontString():SetTextColor(item.selected and 1 or 0.92, item.selected and 0.84 or 0.95,
-        item.selected and 0.48 or 0.96)
+    local style = "plain"
+    if item:IsEnabled() == false then style = "disabled" hover = false
+    elseif item.stopping then style = "danger"
+    elseif item.accent then style = "primary"
+    elseif item.attention then style = "active"
+    elseif item.navigation then style = item.selected and "current" or "tab"
+    elseif item.selected then style = "active" end
+    Window.PaintControl(item, item:GetFontString(), style, hover)
 end
 
 local function button(parent, text, width, x, y, callback, accent)
@@ -1645,19 +1620,7 @@ local function titleBar(frame, title, width)
 end
 
 local function divider(frame, y)
-    local line = frame:CreateTexture(nil, "BACKGROUND")
-    line:SetPoint("TOPLEFT", 20, y)
-    line:SetPoint("TOPRIGHT", -20, y)
-    line:SetHeight(1)
-    line:SetColorTexture(0.20, 0.28, 0.34, 1)
-end
-
-local function settingsGroup(frame, top, height)
-    local background = frame:CreateTexture(nil, "BACKGROUND")
-    background:SetPoint("TOPLEFT", 12, -top)
-    background:SetPoint("TOPRIGHT", -12, -top)
-    background:SetHeight(height)
-    background:SetColorTexture(0.059, 0.080, 0.104, 1)
+    Window.Rule(frame, 18, 18, y)
 end
 
 resizePanel = function(rowCount, candidateView)
@@ -1870,7 +1833,7 @@ local function showCompact()
         statusPlate:SetPoint("TOPLEFT", 12, -39)
         statusPlate:SetPoint("TOPRIGHT", -12, -39)
         statusPlate:SetHeight(20)
-        statusPlate:SetColorTexture(0.064, 0.094, 0.121, 1)
+        statusPlate:SetColorTexture(0.090, 0.087, 0.078, 1)
         bar.detail = label(bar, "", 13, "TOPLEFT", 20, -42)
         bar.detail:SetWidth(compactWidth - 40)
         bar.detail:SetMaxLines(1)
@@ -2034,6 +1997,7 @@ local function build()
         local name, text, width = unpack(tab)
         local control = button(panel, text, width, x, -42, function() showView(name) end)
         control.navigation = true
+        Window.MarkTab(control)
         panel.navigation[name] = control
         x = x + width + 6
     end
@@ -2055,7 +2019,7 @@ local function build()
     statistics:Hide()
     panel.statisticsView = statistics
     local statisticsTitle = label(statistics, "Статистика рекрутинга", 15, "TOPLEFT", 20, -105)
-    statisticsTitle:SetTextColor(0.87, 0.94, 0.93)
+    statisticsTitle:SetTextColor(0.94, 0.91, 0.85)
     statisticsTitle:SetWidth(380)
     statisticsTitle:SetMaxLines(1)
     panel.statValues = {}
@@ -2077,7 +2041,7 @@ local function build()
         value:SetWidth(88)
         value:SetMaxLines(1)
         value:SetJustifyH("RIGHT")
-        value:SetTextColor(0.70, 0.94, 0.87)
+        value:SetTextColor(0.95, 0.81, 0.57)
         panel.statValues[index] = value
     end
     divider(statistics, -314)
@@ -2094,33 +2058,28 @@ local function build()
     panel.sessionStatus = label(panel, "", 16, "TOPLEFT", 32, -48 - navigationHeight)
     panel.sessionStatus:SetWidth(259)
     panel.sessionStatus:SetMaxLines(1)
-    panel.sessionStatus:SetTextColor(0.87, 0.94, 0.93)
+    panel.sessionStatus:SetTextColor(0.94, 0.91, 0.85)
     panel.sessionToggle = button(panel, "Старт", 103, 299, -42 - navigationHeight, toggleSession, true)
     panel.sessionMetrics = {}
     for index = 1, #sessionMetricFormats do
         local x = 18 + (index - 1) * 130
-        local cell = panel:CreateTexture(nil, "BACKGROUND", nil, 2)
-        cell:SetPoint("TOPLEFT", x, -72 - navigationHeight)
-        cell:SetSize(124, 18)
-        cell:SetColorTexture(0.047, 0.072, 0.098, 1)
-        local metric = label(panel, "", 13, "TOPLEFT", x + 7, -74 - navigationHeight)
+        local metric = label(panel, "", 13, "TOPLEFT", x, -74 - navigationHeight)
         metric:SetWidth(110)
         metric:SetMaxLines(1)
-        metric:SetTextColor(0.82, 0.88, 0.92)
+        metric:SetTextColor(0.78, 0.75, 0.68)
         panel.sessionMetrics[index] = metric
     end
     divider(panel, -94 - navigationHeight)
 
     local function settingsHeading(text, y)
         local heading = label(settingsView, text, 14, "TOPLEFT", 18, y)
-        heading:SetTextColor(0.82, 0.92, 0.91)
+        heading:SetTextColor(0.78, 0.73, 0.63)
     end
     local advanced = CreateFrame("Frame", nil, settingsView)
     panel.advancedView, panel.advancedHeight = advanced, 132
     advanced:SetSize(panelWidth, panel.advancedHeight)
     advanced:Hide()
 
-    settingsGroup(settingsView, 99, 104)
     settingsHeading("Поиск кандидатов", -108)
     label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
     panel.minimum = input(settingsView, 35, 75, -127, 2)
@@ -2130,7 +2089,7 @@ local function build()
     panel.maximum:SetNumeric(true)
     panel.zone = checkOption(settingsView, "Только текущая зона", 225, -127, 177)
     panel.zone:SetScript("OnClick", saveManualPreferences)
-    settingsGroup(advanced, 0, panel.advancedHeight)
+    divider(advanced, 0)
     label(advanced, "Личек за раунд", 14, "TOPLEFT", 18, -14)
     panel.perRound = input(advanced, 34, 128, -6, 1)
     panel.perRound:SetNumeric(true)
@@ -2208,14 +2167,14 @@ local function build()
     panel.showOnLogin:SetScript("OnClick", function(self)
         GuildWelcomeForeverDB.showRecruitmentBadge = self:GetChecked() == true
     end)
-    settingsGroup(settingsView, 209, 42)
+    divider(settingsView, -209)
     settingsHeading("Сообщения", -223)
     panel.openWhisper = button(settingsView, "Текст лички", 134, 116, -217, function() showView("whisper") end)
     panel.openGeneral = button(settingsView, "", 143, 259, -217, function() showView("general") end)
 
     local menuEnd = 251
     if addon.OpenGuildManagement or addon.OpenWelcome then
-        settingsGroup(settingsView, 257, 42)
+        divider(settingsView, -257)
         settingsHeading("Гильдия", -271)
         if addon.OpenGuildManagement then
             panel.openManagement = button(settingsView, "Состав гильдии", 134, 116, -265, function() addon.OpenGuildManagement() end)
@@ -2393,7 +2352,7 @@ local function build()
         row.label:SetMaxLines(1)
         local highlight = row:CreateTexture(nil, "HIGHLIGHT")
         highlight:SetAllPoints()
-        highlight:SetColorTexture(0.44, 0.75, 0.66, 0.15)
+        highlight:SetColorTexture(0.74, 0.57, 0.34, 0.15)
         row.detail = label(row, "", 13, "LEFT", 199, 0)
         row.detail:SetWidth(175)
         row.detail:SetMaxLines(1)

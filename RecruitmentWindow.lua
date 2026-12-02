@@ -6,28 +6,69 @@ local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface
 
 function layout.Style(frame, headerHeight)
     frame:SetBackdrop(surface)
-    frame:SetBackdropColor(0.040, 0.055, 0.073, 0.99)
-    frame:SetBackdropBorderColor(0.22, 0.32, 0.37, 1)
+    frame:SetBackdropColor(0.075, 0.074, 0.070, 1)
+    frame:SetBackdropBorderColor(0.30, 0.28, 0.24, 1)
     if not headerHeight then return end
     local header = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(headerHeight)
-    header:SetColorTexture(0.064, 0.090, 0.113, 1)
+    header:SetColorTexture(0.101, 0.097, 0.088, 1)
     local edge = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
     edge:SetPoint("TOPLEFT", 1, -1)
     edge:SetPoint("TOPRIGHT", -1, -1)
     edge:SetHeight(1)
-    edge:SetColorTexture(0.33, 0.51, 0.49, 1)
+    edge:SetColorTexture(0.49, 0.39, 0.26, 1)
+end
+
+function layout.Rule(parent, left, right, y)
+    local line = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
+    line:SetPoint("TOPLEFT", left, y)
+    line:SetPoint("TOPRIGHT", -right, y)
+    line:SetHeight(1)
+    line:SetColorTexture(0.25, 0.23, 0.20, 1)
+end
+
+local tabMarks = setmetatable({}, { __mode = "k" })
+
+function layout.MarkTab(button)
+    local mark = button:CreateTexture(nil, "ARTWORK")
+    mark:SetPoint("BOTTOMLEFT", 5, 0)
+    mark:SetPoint("BOTTOMRIGHT", -5, 0)
+    mark:SetHeight(2)
+    mark:SetColorTexture(0.86, 0.66, 0.37, 1)
+    mark:Hide()
+    tabMarks[button] = mark
+end
+
+local controls = {
+    plain = { {0.14, 0.13, 0.12, 1}, {0.30, 0.27, 0.23, 1}, {0.93, 0.90, 0.84} },
+    primary = { {0.26, 0.34, 0.25, 1}, {0.43, 0.51, 0.38, 1}, {0.96, 0.96, 0.88} },
+    danger = { {0.27, 0.16, 0.14, 1}, {0.46, 0.30, 0.25, 1}, {1, 0.82, 0.76} },
+    active = { {0.24, 0.19, 0.13, 1}, {0.43, 0.33, 0.21, 1}, {1, 0.86, 0.63} },
+    tab = { {0.10, 0.097, 0.088, 0}, {0, 0, 0, 0}, {0.74, 0.71, 0.65} },
+    current = { {0.17, 0.15, 0.12, 0.65}, {0, 0, 0, 0}, {1, 0.87, 0.64} },
+    disabled = { {0.11, 0.10, 0.09, 1}, {0.21, 0.19, 0.16, 1}, {0.55, 0.52, 0.47} },
+}
+
+function layout.PaintControl(button, caption, style, hover)
+    local colors = controls[style]
+    local fill = colors[1]
+    local lift = hover and 0.035 or 0
+    button:SetBackdropColor(fill[1] + lift, fill[2] + lift, fill[3] + lift, hover and 1 or fill[4])
+    button:SetBackdropBorderColor(unpack(colors[2]))
+    caption:SetTextColor(unpack(colors[3]))
+    local mark = tabMarks[button]
+    if mark then mark:SetShown(style == "current") end
 end
 
 function layout.RowTint(texture, index, selected)
     if selected then
-        texture:SetColorTexture(0.14, 0.26, 0.25, 1)
+        texture:SetColorTexture(0.23, 0.18, 0.12, 1)
     elseif index % 2 == 0 then
-        texture:SetColorTexture(0.078, 0.108, 0.14, 1)
+        texture:SetColorTexture(0.103, 0.099, 0.090, 1)
     else
-        texture:SetColorTexture(0.092, 0.128, 0.16, 1)
+        texture:SetColorTexture(0.083, 0.080, 0.074, 1)
     end
 end
 
@@ -37,16 +78,16 @@ function layout.StyleInput(edit)
     edit:SetTextInsets(7, 7, 0, 0)
     local rim = edit:CreateTexture(nil, "BACKGROUND", nil, 1)
     rim:SetAllPoints()
-    rim:SetColorTexture(0.26, 0.35, 0.42, 1)
+    rim:SetColorTexture(0.34, 0.30, 0.25, 1)
     local fill = edit:CreateTexture(nil, "BACKGROUND", nil, 2)
     fill:SetPoint("TOPLEFT", 1, -1)
     fill:SetPoint("BOTTOMRIGHT", -1, 1)
-    fill:SetColorTexture(0.029, 0.046, 0.063, 1)
+    fill:SetColorTexture(0.052, 0.051, 0.047, 1)
     edit:HookScript("OnEditFocusGained", function()
-        rim:SetColorTexture(0.44, 0.74, 0.65, 1)
+        rim:SetColorTexture(0.79, 0.62, 0.37, 1)
     end)
     edit:HookScript("OnEditFocusLost", function()
-        rim:SetColorTexture(0.26, 0.35, 0.42, 1)
+        rim:SetColorTexture(0.34, 0.30, 0.25, 1)
     end)
 end
 

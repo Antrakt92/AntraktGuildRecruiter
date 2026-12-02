@@ -1303,10 +1303,10 @@ do
     assert(unknown.className.text == "Неизвестно" and unknown.total.text == "1" and not unknown.icon.shown)
     local cap, experienced = unpack(stats.levelEntries)
     local levelUnknown = stats.levelEntries[7]
-    assert(cap.className.text == "Уровень 60" and cap.total.text == "1" and cap.online.text == "1"
-        and cap.percent.text == "25.0%" and cap.bar.width == cap.barWidth)
+    assert(cap.className.text == "60" and cap.total.text == "1" and cap.online.text == "1"
+        and cap.percent.text == "25.0%" and cap.bar.height > 0 and cap.bar.shown)
     assert(experienced.className.text == "50–59" and experienced.total.text == "1" and experienced.online.text == "0")
-    assert(levelUnknown.className.text == "Уровень неизвестен" and levelUnknown.total.text == "1" and levelUnknown.online.text == "0")
+    assert(levelUnknown.className.text == "?" and levelUnknown.total.text == "1" and levelUnknown.online.text == "0")
     assert(addon.Localization.Set("enUS"))
     assert(hunter.className.text == "Hunter" and mage.className.text == "Mage",
         "class labels follow the addon language instead of the native API returned names")

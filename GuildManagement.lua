@@ -78,7 +78,7 @@ local function showNote(row)
     if not ownsTooltip() then return end
     noteTooltip:SetText(member.name)
     if not ownsTooltip() then return end
-    noteTooltip:AddLine(member.note, 0.98, 0.85, 0.62, true)
+    noteTooltip:AddLine(member.note, 0.82, 0.73, 0.60, true)
     if not ownsTooltip() then return end
     for index = 1, noteTooltip:NumLines() do
         local line = _G["GuildRecruiterForeverNoteTooltipTextLeft" .. index]
@@ -791,7 +791,7 @@ local function render()
             if online then
                 row.activity:SetTextColor(0.53, 0.86, 0.73)
             else
-                row.activity:SetTextColor(0.74, 0.81, 0.86)
+                row.activity:SetTextColor(0.76, 0.72, 0.65)
             end
         end
     end
@@ -911,6 +911,8 @@ end
 local function label(parent, x, y, width, text, font)
     local item = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
     Locale.Font(item, font == "GameFontNormalLarge" and 19 or 14)
+    if font == "GameFontNormalLarge" then item:SetTextColor(0.95, 0.91, 0.81)
+    elseif font == "GameFontNormal" then item:SetTextColor(0.73, 0.69, 0.61) end
     item:SetPoint("TOPLEFT", x, y)
     item:SetSize(width, 19)
     item:SetJustifyH("LEFT")
@@ -932,25 +934,22 @@ local function button(parent, x, y, width, text, click, secure, danger)
     if click then item:SetScript("OnClick", click) end
     local function paint(hot)
         local enabled = item:IsEnabled()
-        if (item.tab and not enabled) or (enabled and item.sectionOpen) then
-            item:SetBackdropColor(0.14, 0.26, 0.25, 1)
-            item:SetBackdropBorderColor(0.32, 0.56, 0.51, 1)
-            caption:SetTextColor(0.84, 0.98, 0.93)
-        elseif enabled and danger then
-            item:SetBackdropColor(hot and 0.36 or 0.20, 0.13, 0.16, 1)
-            item:SetBackdropBorderColor(0.49, 0.29, 0.33, 1)
-            caption:SetTextColor(1, 0.77, 0.76)
-        else
-            item:SetBackdropColor(hot and enabled and 0.14 or 0.092, hot and enabled and 0.22 or 0.13,
-                hot and enabled and 0.26 or 0.17, 1)
-            item:SetBackdropBorderColor(0.25, 0.35, 0.42, 1)
-            caption:SetTextColor(enabled and 0.92 or 0.52, enabled and 0.94 or 0.57, enabled and 0.97 or 0.61)
-        end
+        local style = "plain"
+        if item.tab then style = enabled and "tab" or "current"
+        elseif not enabled then style = "disabled" hot = false
+        elseif danger then style = "danger"
+        elseif item.sectionOpen then style = "active" end
+        Window.PaintControl(item, caption, style, hot and enabled)
     end
     item:SetScript("OnEnter", function() paint(true) end)
     item:SetScript("OnLeave", function() paint(false) end)
     item:SetScript("OnEnable", function() paint(false) end)
     item:SetScript("OnDisable", function() paint(false) end)
+    function item:SetTab()
+        self.tab = true
+        Window.MarkTab(self)
+        paint(false)
+    end
     function item:SetSectionOpen(open)
         if self.sectionOpen == open then return end
         self.sectionOpen = open
@@ -1089,7 +1088,7 @@ local function openActivity()
         frame.eventsTab = button(frame, 16, -68, 110, "События", function() choose(nil) end)
         frame.invitesTab = button(frame, 132, -68, 155, "Топ приглашений", function() choose("invite") end)
         frame.removalsTab = button(frame, 293, -68, 155, "Топ исключений", function() choose("remove") end)
-        frame.eventsTab.tab, frame.invitesTab.tab, frame.removalsTab.tab = true, true, true
+        for _, tab in ipairs({ frame.eventsTab, frame.invitesTab, frame.removalsTab }) do tab:SetTab() end
         frame.headings, frame.entries, frame.page = {}, {}, 1
         local left = { 16, 246, 389, 607 }
         local widths = { 224, 139, 212, 125 }
@@ -1133,13 +1132,10 @@ local function openActivity()
     requestJournal(true)
 end
 
-local statisticsWidth, chartsTop, chartRowHeight = 844, 165, 24
+local statisticsWidth, chartsTop, chartRowHeight = 844, 144, 24
 local classChartWidth, levelChartWidth = 444, 348
 local chartTop, chartBottom = 54, 10
-local levelColors = {
-    { 0.88, 0.67, 0.27 }, { 0.27, 0.74, 0.62 }, { 0.24, 0.66, 0.64 }, { 0.28, 0.60, 0.70 },
-    { 0.39, 0.56, 0.71 }, { 0.49, 0.54, 0.68 }, { 0.40, 0.47, 0.54 },
-}
+local plotBase, plotHeight, levelColumn = 166, 113, 41
 
 local function fitClasses(frame)
     Window.Fit(frame, statisticsWidth, frame:GetHeight())
@@ -1151,29 +1147,26 @@ local function rightLabel(parent, x, y, width, text, font)
     return item
 end
 
-local function chartSurface(parent, x, y, width, height)
-    local frame = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+local function chartSection(parent, x, y, width, height)
+    local frame = CreateFrame("Frame", nil, parent)
     frame:SetPoint("TOPLEFT", x, y)
     frame:SetSize(width, height)
-    frame:SetBackdrop(surface)
-    frame:SetBackdropColor(0.062, 0.090, 0.115, 1)
-    frame:SetBackdropBorderColor(0.20, 0.30, 0.35, 1)
     return frame
 end
 
 local function metric(parent, x, title, highlight)
-    local card = chartSurface(parent, x, -78, 260, 68)
-    label(card, 13, -7, 222, title, "GameFontNormal")
-    card.value = label(card, 13, -29, 100, "", "GameFontNormalLarge")
-    card.value:SetHeight(32)
-    Locale.Font(card.value, 25)
-    card.value:SetTextColor(unpack(highlight))
-    card.note = rightLabel(card, 122, -28, 123, "")
-    card.note:SetHeight(32)
-    card.note:SetMaxLines(2)
-    Locale.Font(card.note, 12)
-    card.note:SetTextColor(0.65, 0.75, 0.80)
-    return card
+    local metric = chartSection(parent, x, -67, 262, 58)
+    label(metric, 0, 0, 225, title, "GameFontNormal")
+    metric.value = label(metric, 0, -19, 113, "", "GameFontNormalLarge")
+    metric.value:SetHeight(34)
+    Locale.Font(metric.value, 28)
+    metric.value:SetTextColor(unpack(highlight))
+    metric.note = label(metric, 77, -21, 179)
+    metric.note:SetHeight(30)
+    metric.note:SetMaxLines(2)
+    Locale.Font(metric.note, 12)
+    metric.note:SetTextColor(0.71, 0.66, 0.57)
+    return metric
 end
 
 local function classAppearance(token)
@@ -1199,36 +1192,66 @@ local function classAppearance(token)
     return atlas, coords, color
 end
 
-local function createChartRow(parent, index, classChart)
-    local row = CreateFrame(classChart and "Button" or "Frame", nil, parent)
-    local width = classChart and classChartWidth or levelChartWidth
-    row:SetPoint("TOPLEFT", 10, -chartTop - (index - 1) * chartRowHeight)
-    row:SetSize(width - 20, chartRowHeight - 2)
-    local background = row:CreateTexture(nil, "BACKGROUND")
-    background:SetAllPoints()
-    Window.RowTint(background, index)
-    if classChart then
-        local hover = row:CreateTexture(nil, "HIGHLIGHT")
-        hover:SetAllPoints()
-        hover:SetColorTexture(0.42, 0.78, 0.63, 0.18)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetPoint("LEFT", 6, 0)
-        row.icon:SetSize(17, 17)
-    end
-    row.className = label(row, classChart and 29 or 8, -2, classChart and 125 or 130)
-    row.total = rightLabel(row, width - 153, -2, 36)
-    row.online = rightLabel(row, width - 112, -2, 38)
-    row.online:SetTextColor(0.58, 0.88, 0.79)
-    row.percent = rightLabel(row, width - 69, -2, 41)
+local function createClassRow(parent, index)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetPoint("TOPLEFT", 0, -chartTop - (index - 1) * chartRowHeight)
+    row:SetSize(classChartWidth, chartRowHeight - 1)
+    Window.Rule(row, 0, 0, -chartRowHeight)
+    local hover = row:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(0.74, 0.57, 0.34, 0.16)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetPoint("LEFT", 4, 0)
+    row.icon:SetSize(17, 17)
+    row.className = label(row, 27, -2, 128)
+    row.total = rightLabel(row, 296, -2, 43)
+    row.online = rightLabel(row, 345, -2, 43)
+    row.online:SetTextColor(0.68, 0.81, 0.67)
+    row.percent = rightLabel(row, 395, -2, 44)
+    row.percent:SetTextColor(0.71, 0.67, 0.60)
     local track = row:CreateTexture(nil, "ARTWORK")
-    track:SetPoint("LEFT", classChart and 158 or 139, 0)
-    row.barWidth = classChart and 119 or 48
-    track:SetSize(row.barWidth, 6)
-    track:SetColorTexture(0.18, 0.25, 0.29, 1)
+    track:SetPoint("LEFT", 158, 0)
+    row.barWidth = 121
+    track:SetSize(row.barWidth, 4)
+    track:SetColorTexture(0.17, 0.16, 0.14, 1)
     row.bar = row:CreateTexture(nil, "ARTWORK", nil, 1)
     row.bar:SetPoint("LEFT", track, "LEFT")
-    row.bar:SetHeight(6)
+    row.bar:SetHeight(4)
     return row
+end
+
+local function levelCaption(parent, y)
+    local item = label(parent, 0, y, levelColumn)
+    item:SetJustifyH("CENTER")
+    return item
+end
+
+local function createLevelColumn(parent, index)
+    local column = chartSection(parent, 57 + (index - 1) * levelColumn, 0, levelColumn, 231)
+    column.bar = column:CreateTexture(nil, "ARTWORK")
+    column.bar:SetPoint("BOTTOM", column, "TOP", 0, -plotBase)
+    column.bar:SetWidth(19)
+    column.bar:SetColorTexture(index == 1 and 0.85 or 0.60, index == 1 and 0.67 or 0.54, index == 1 and 0.39 or 0.43, 1)
+    column.total = levelCaption(column, 0)
+    column.className = levelCaption(column, -plotBase - 3)
+    column.online = levelCaption(column, -195)
+    column.online:SetTextColor(0.68, 0.81, 0.67)
+    column.percent = levelCaption(column, -218)
+    column.percent:SetTextColor(0.71, 0.67, 0.60)
+    return column
+end
+
+local function paintLevelColumn(column, band, total, maximum)
+    local height = maximum > 0 and math.floor(plotHeight * band.total / maximum + 0.5) or 0
+    column.bar:SetHeight(math.max(1, height))
+    column.bar:SetShown(band.total > 0)
+    column.total:ClearAllPoints()
+    column.total:SetPoint("BOTTOM", column.bar, "TOP", 0, 2)
+    column.total:SetText(tostring(band.total))
+    column.className:SetText(band.min == nil and "?" or band.min == band.max and tostring(band.min)
+        or ("%d–%d"):format(band.min, band.max))
+    column.online:SetText(tostring(band.online))
+    column.percent:SetText(total and ("%.1f%%"):format(100 * band.total / total) or "—")
 end
 
 local function paintChartRow(row, name, group, total, maximum, r, g, b)
@@ -1321,7 +1344,7 @@ renderClasses = function()
     for index, group in ipairs(statistics.classes) do
         local row = frame.entries[index]
         if not row then
-            row = createChartRow(frame.classChart, index, true)
+            row = createClassRow(frame.classChart, index)
             row:SetScript("OnClick", function(self) openClassRoster(frame, self) end)
             frame.entries[index] = row
         end
@@ -1333,18 +1356,15 @@ renderClasses = function()
         frame.entries[index]:Hide()
     end
     for index, band in ipairs(statistics.levels) do
-        local row = frame.levelEntries[index]
-        if not row then
-            row = createChartRow(frame.levelChart, index, false)
-            frame.levelEntries[index] = row
+        local column = frame.levelEntries[index]
+        if not column then
+            column = createLevelColumn(frame.levelChart, index)
+            frame.levelEntries[index] = column
         end
-        local name = band.min == nil and L("Уровень неизвестен")
-            or (band.min == band.max and L("Уровень %d"):format(band.min) or ("%d–%d"):format(band.min, band.max))
-        local color = levelColors[index]
-        paintChartRow(row, name, band, denominator, levelMaximum, color[1], color[2], color[3])
+        paintLevelColumn(column, band, denominator, levelMaximum)
         if not ownsRender() then return end
     end
-    local chartHeight = chartTop + math.max(#statistics.classes, #statistics.levels) * chartRowHeight + chartBottom
+    local chartHeight = math.max(270, chartTop + #statistics.classes * chartRowHeight + chartBottom)
     frame.classChart:SetHeight(chartHeight)
     frame.levelChart:SetHeight(chartHeight)
     local height = hasMembers and (chartsTop + chartHeight + 34) or (chartsTop + 51)
@@ -1363,27 +1383,35 @@ local function openClasses()
         frame:SetFrameLevel(panel:GetFrameLevel() + 5)
         frame:SetClampedToScreen(true)
         frame:EnableMouse(true)
-        Window.Style(frame, 65)
-        label(frame, 20, -13, 744, "Статистика гильдии", "GameFontNormalLarge")
-        frame.guildName = label(frame, 20, -40, 340)
-        frame.summary = rightLabel(frame, 372, -40, 398)
-        frame.summary:SetTextColor(0.73, 0.81, 0.84)
+        Window.Style(frame, 58)
+        label(frame, 20, -11, 744, "Статистика гильдии", "GameFontNormalLarge")
+        frame.guildName = label(frame, 20, -35, 340)
+        frame.guildName:SetTextColor(0.73, 0.69, 0.61)
+        frame.summary = rightLabel(frame, 372, -35, 398)
+        frame.summary:SetTextColor(0.73, 0.69, 0.61)
         button(frame, statisticsWidth - 44, -10, 28, "×", function() frame:Hide() end)
         frame.metrics = {
-            metric(frame, 18, "Всего", { 0.91, 0.96, 0.99 }),
-            metric(frame, 292, "Онлайн", { 0.59, 0.92, 0.79 }),
-            metric(frame, 566, "Макс. уровень", { 0.98, 0.80, 0.45 }),
+            metric(frame, 20, "Всего", { 0.95, 0.91, 0.82 }),
+            metric(frame, 293, "Онлайн", { 0.72, 0.83, 0.69 }),
+            metric(frame, 566, "Макс. уровень", { 0.92, 0.77, 0.52 }),
         }
-        frame.classChart = chartSurface(frame, 18, -chartsTop, classChartWidth, 100)
-        frame.levelChart = chartSurface(frame, 478, -chartsTop, levelChartWidth, 100)
-        label(frame.classChart, 12, -9, 419, "Состав по классам", "GameFontNormalLarge")
-        label(frame.levelChart, 12, -9, 300, "Уровни персонажей", "GameFontNormalLarge")
-        for _, chart in ipairs({ frame.classChart, frame.levelChart }) do
-            local width = chart == frame.classChart and classChartWidth or levelChartWidth
-            rightLabel(chart, width - 144, -33, 37, "Всего", "GameFontNormal")
-            rightLabel(chart, width - 106, -33, 45, "Онлайн", "GameFontNormal")
-            rightLabel(chart, width - 59, -33, 40, "%", "GameFontNormal")
-        end
+        Window.Rule(frame, 20, 20, -129)
+        frame.classChart = chartSection(frame, 20, -chartsTop, classChartWidth, 100)
+        frame.levelChart = chartSection(frame, 479, -chartsTop, levelChartWidth, 100)
+        label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
+        rightLabel(frame.classChart, 287, -31, 52, "Всего", "GameFontNormal")
+        rightLabel(frame.classChart, 340, -31, 48, "Онлайн", "GameFontNormal")
+        rightLabel(frame.classChart, 395, -31, 44, "%", "GameFontNormal")
+        Window.Rule(frame.classChart, 0, 0, -51)
+
+        label(frame.levelChart, 0, -1, 300, "Уровни персонажей", "GameFontNormalLarge")
+        for _, y in ipairs({ -56, -111, -plotBase }) do Window.Rule(frame.levelChart, 57, 4, y) end
+        Window.Rule(frame.levelChart, 0, 4, -188)
+        label(frame.levelChart, 0, -195, 59, "Онлайн", "GameFontNormal")
+        label(frame.levelChart, 0, -218, 59, "%", "GameFontNormal")
+        label(frame.levelChart, 16, -246, 323, "Уровень неизвестен", "GameFontNormal")
+        label(frame.levelChart, 0, -246, 12, "?", "GameFontNormal")
+
         frame.empty = label(frame, 20, -chartsTop - 8, 780, "Статистика доступна после загрузки состава.")
         frame.empty:SetTextColor(0.68, 0.78, 0.81)
         frame.hint = label(frame, 20, 0, 780, "Нажми на класс, чтобы открыть список.", "GameFontDisableSmall")
@@ -1425,7 +1453,8 @@ local function build()
             filter, offset, actionStatus = mode, 0, nil
             render()
         end)
-        control.mode, control.tab = mode, true
+        control.mode = mode
+        control:SetTab()
         frame.filters[index] = control
         x = x + choice[3] + 6
     end
@@ -1511,7 +1540,7 @@ local function build()
         row.activity = label(row, 440, -2, 94)
         row.suggested = label(row, 538, -2, 91)
         row.note = label(row, 634, -2, notesWidth - 8)
-        row.note:SetTextColor(0.98, 0.85, 0.62)
+        row.note:SetTextColor(0.82, 0.73, 0.60)
         row:SetScript("OnEnter", showNote)
         row:SetScript("OnLeave", hideNote)
         -- The secure visibility driver can show buttons independently of the
