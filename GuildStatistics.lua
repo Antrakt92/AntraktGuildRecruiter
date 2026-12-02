@@ -69,7 +69,7 @@ function Statistics.Build(roster)
         end
     end
 
-    local classes = {}
+    local classes, levelSum = {}, 0
     for key, member in pairs(members) do
         local classID = member.classID ~= conflicting and member.classID or nil
         classID = classID or 0
@@ -89,12 +89,15 @@ function Statistics.Build(roster)
             result.unknownPresence = result.unknownPresence + 1
         end
         if level then
+            levelSum = levelSum + level
             result.maxLevel = math.max(result.maxLevel or 0, level)
             if level == maxLevel then result.atCap = result.atCap + 1 end
         else
             result.unknownLevel = result.unknownLevel + 1
         end
     end
+    local knownLevels = result.loaded - result.unknownLevel
+    if knownLevels > 0 then result.averageLevel = levelSum / knownLevels end
     table.sort(result.classes, function(a, b)
         if (a.id == 0) ~= (b.id == 0) then return b.id == 0 end
         if a.total ~= b.total then return a.total > b.total end
