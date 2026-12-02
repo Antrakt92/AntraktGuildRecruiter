@@ -140,35 +140,51 @@ local function restore(frame, position, state, request)
     local frameWidth, frameHeight = frame:GetWidth(), frame:GetHeight()
     local geometry = width ~= nil and finite(frameWidth) and finite(frameHeight) and frameWidth > 0 and frameHeight > 0
     if state.reflow ~= request or (not geometry and state.placed) then return false end
-    if geometry and not isSecret(position) and type(position) == "table"
-        and finite(position.x) and finite(position.y) then
-        x = clamp(clamp(position.x, 0.5) * width, math.max(0, (width - frameWidth) / 2))
-        y = clamp(clamp(position.y, 0.5) * height, math.max(0, (height - frameHeight) / 2))
+    local saved = not isSecret(position) and type(position) == "table" and position
+    if geometry and saved and finite(saved.x) and finite(saved.y) then
+        x = clamp(clamp(saved.x, 0.5) * width, math.max(0, (width - frameWidth) / 2))
+        y = clamp(saved.y, 0.5) * height
+    end
+    if state.topOffset then
+        -- Interpret legacy center offsets using the initial roster height.
+        y = y + state.topOffset
+        if geometry then
+            if saved and finite(saved.top) then y = clamp(saved.top, 0.5) * height end
+            y = math.min(height / 2, math.max(frameHeight - height / 2, y))
+        end
+    elseif geometry then
+        y = clamp(y, math.max(0, (height - frameHeight) / 2))
     end
     frame:ClearAllPoints()
     if state.reflow ~= request then return false end
-    frame:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    frame:SetPoint(state.topOffset and "TOP" or "CENTER", UIParent, "CENTER", x, y)
     if state.reflow ~= request then return false end
     frame:SetUserPlaced(true)
     return true
 end
 
-local function readPosition(frame)
+local function readPosition(frame, state)
     local x, y = frame:GetCenter()
     local screenX, screenY = UIParent:GetCenter()
     local width, height, ratio = screenSizeInFrameUnits(frame)
     if width and finite(x) and finite(y) and finite(screenX) and finite(screenY) then
-        -- Save the center as a fraction of the UI viewport, independently of frame scale.
-        return {
+        local centerY = y - screenY * ratio
+        local position = {
             x = clamp((x - screenX * ratio) / width, 0.5),
-            y = clamp((y - screenY * ratio) / height, 0.5),
+            y = clamp(centerY / height, 0.5),
         }
+        if state.topOffset then
+            local frameHeight = frame:GetHeight()
+            if not finite(frameHeight) or frameHeight <= 0 then return end
+            position.top = clamp((centerY + frameHeight / 2) / height, 0.5)
+        end
+        return position
     end
 end
 
 local function save(frame, state)
     local request = state.reflow
-    local position = state.dropPosition or readPosition(frame)
+    local position = state.dropPosition or readPosition(frame, state)
     if state.reflow ~= request then return false end
     if position then
         state.settings[state.key] = position
@@ -192,7 +208,7 @@ local function stopAndSave(frame, state)
     if state.dragging ~= drag then return end
     if protected then
         if not state.deferredStop then
-            local position = readPosition(frame)
+            local position = readPosition(frame, state)
             if state.dragging ~= drag then return end
             if not state.deferredStop then state.dropPosition = position end
         end
@@ -239,12 +255,17 @@ function layout.Reflow(frame, beforeRestore)
     return true
 end
 
-function layout.Attach(frame, handle, settings, key, defaultPosition)
+function layout.Attach(frame, handle, settings, key, defaultPosition, anchorTop)
     local state = attached[frame]
     if state then return state.handle == handle and state.settings == settings and state.key == key end
     if locked(frame) then return false end
 
     state = { handle = handle, settings = settings, key = key, defaultPosition = defaultPosition }
+    if anchorTop then
+        local height = frame:GetHeight()
+        if not finite(height) or height <= 0 then return false end
+        state.topOffset = height / 2
+    end
     attached[frame] = state
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)

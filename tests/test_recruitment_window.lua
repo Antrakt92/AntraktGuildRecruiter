@@ -480,4 +480,33 @@ do
     near(prefs.nested.y, 0, "an abandoned drop cannot replace the next vertical position")
 end
 
+do
+    local window, handle = makePanel(), makeRegion()
+    local prefs = { roster = { x = 0.1, y = 0.15 } }
+    function window:SetPoint(point, relativeTo, relativePoint, x, y)
+        equal(self.anchor, nil, "clear previous point before positioning")
+        equal(point, "TOP", "roster uses its top as the stable anchor")
+        equal(relativeTo, UIParent, "stable parent")
+        equal(relativePoint, "CENTER", "parent anchor")
+        self.anchor = { x = x, y = y }
+    end
+    assert(layout.Attach(window, handle, prefs, "roster", nil, true))
+    local screenHeight = UIParent:GetHeight() * UIParent.scale / window.scale
+    local fullHeight = window.height
+    near(window.anchor.y, screenHeight * 0.15 + window.height / 2, "legacy center preserves full-height placement")
+    window.height = 160
+    window:Fire("OnShow")
+    near(window.anchor.y, screenHeight * 0.15 + fullHeight / 2, "reopen preserves the top of the resized roster")
+
+    handle:Fire("OnDragStart", "LeftButton")
+    window.x, window.y = UIParent.width * UIParent.scale / window.scale / 2, screenHeight * 0.65
+    handle:Fire("OnDragStop")
+    near(prefs.roster.y, 0.15, "saved center remains available")
+    near(prefs.roster.top, 0.15 + window.height / 2 / screenHeight, "persist the dragged top")
+    local draggedTop = window.anchor.y
+    window.height = fullHeight
+    window:Fire("OnShow")
+    near(window.anchor.y, draggedTop, "the saved drag survives a roster height change")
+end
+
 print("RecruitmentWindow: all placement assertions passed")

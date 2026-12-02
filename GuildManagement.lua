@@ -1844,7 +1844,7 @@ local function build()
         for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
     end)
     fitRoster(frame)
-    Window.Attach(frame, header, GuildWelcomeForeverDB, "guildManagementPosition")
+    Window.Attach(frame, header, GuildWelcomeForeverDB, "guildManagementPosition", nil, true)
     UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
     return frame
 end
