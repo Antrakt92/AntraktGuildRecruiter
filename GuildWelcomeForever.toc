@@ -19,6 +19,7 @@ RecruitmentModel.lua
 RecruitmentScan.lua
 RecruitmentSession.lua
 RecruitmentWindow.lua
+GuildStatistics.lua
 GuildManagement.lua
 WhoSearch.lua
 GuildWelcomeForever.lua

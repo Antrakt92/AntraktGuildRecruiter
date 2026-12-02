@@ -56,8 +56,10 @@ function methods:SetScale(value)
 end
 function methods:GetEffectiveScale() return self.scale or 1 end
 function methods:SetText(text) self.text = text end
-function methods:SetTexture(texture) self.texture = texture end
+function methods:SetTexture(texture) self.texture, self.atlas = texture, nil end
+function methods:SetAtlas(atlas) self.atlas, self.texture = atlas, nil end
 function methods:SetTexCoord(...) self.coords = { ... } end
+function methods:SetWidth(value) self.width = value end
 function methods:SetOwner(owner) self.owner = owner end
 function methods:AddLine(text, _, _, _, wrap) self.tooltipLine, self.tooltipWrap = text, wrap end
 function methods:NumLines() return 2 end
@@ -143,6 +145,7 @@ assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/GuildIdentity.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/RecruitmentWindow.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/RecruitmentModel.lua"))("GuildWelcomeForever", addon)
+assert(loadfile(root .. "/GuildStatistics.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(root .. "/GuildManagement.lua"))("GuildWelcomeForever", addon)
 
 local function advance(seconds)
@@ -1271,7 +1274,9 @@ end
 do
     clubId, locked, combat, offline, members = 1401, false, false, true, { self, member, unreadable, newcomer }
     self.classID, member.classID, unreadable.classID, newcomer.classID = 3, 3, secret, 8
+    self.level, member.level, unreadable.level, newcomer.level = 60, 58, secret, 28
     self.presence, newcomer.presence = Enum.ClubMemberPresence.Online, Enum.ClubMemberPresence.Away
+    unreadable.presence = Enum.ClubMemberPresence.OnlineMobile
     C_CreatureInfo = {
         GetClassInfo = function(id)
             return ({
@@ -1281,16 +1286,40 @@ do
         end,
     }
     CLASS_ICON_TCOORDS = { HUNTER = { 0, 0.25, 0.25, 0.5 }, MAGE = { 0.25, 0.5, 0, 0.25 } }
+    C_Texture = { GetAtlasInfo = function(atlas) if atlas == "classicon-mage" then return {} end end }
     addon.OpenGuildManagement()
+    assert(panel.classes.text == "Статистика гильдии")
     click(panel.classes)
     local stats = assert(GuildRecruiterForeverClasses)
     assert(stats:IsShown())
-    assert(stats.summary.text:find("4 в гильдии  ·  2 онлайн", 1, true))
+    assert(stats.guildName.text == GetGuildInfo("player") and stats.summary.text == "")
+    assert(stats.metrics[1].value.text == "4" and stats.metrics[2].value.text == "2")
+    assert(stats.metrics[3].value.text == "60" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 1")
     local hunter, mage, unknown = unpack(stats.entries)
     assert(hunter.className.text == "Охотник" and hunter.total.text == "2" and hunter.online.text == "1")
     assert(hunter.percent.text == "50.0%" and hunter.icon.shown and hunter.icon.coords[2] == 0.25)
-    assert(mage.className.text == "Маг" and mage.percent.text == "25.0%" and mage.online.text == "1")
+    assert(mage.className.text == "Маг" and mage.percent.text == "25.0%" and mage.online.text == "1"
+        and mage.icon.atlas == "classicon-mage")
     assert(unknown.className.text == "Неизвестно" and unknown.total.text == "1" and not unknown.icon.shown)
+    local cap, experienced = unpack(stats.levelEntries)
+    local levelUnknown = stats.levelEntries[7]
+    assert(cap.className.text == "Уровень 60" and cap.total.text == "1" and cap.online.text == "1"
+        and cap.percent.text == "25.0%" and cap.bar.width == cap.barWidth)
+    assert(experienced.className.text == "50–59" and experienced.total.text == "1" and experienced.online.text == "0")
+    assert(levelUnknown.className.text == "Уровень неизвестен" and levelUnknown.total.text == "1" and levelUnknown.online.text == "0")
+    assert(addon.Localization.Set("enUS"))
+    assert(hunter.className.text == "Hunter" and mage.className.text == "Mage",
+        "class labels follow the addon language instead of the native API returned names")
+    assert(addon.Localization.Set("ruRU"))
+
+    local getWidth, getHeight = UIParent.GetWidth, UIParent.GetHeight
+    UIParent.GetWidth, UIParent.GetHeight = function() return 480 end, function() return 800 end
+    emit("UI_SCALE_CHANGED")
+    assert(stats.scale == (480 - 24) / stats.width)
+    UIParent.GetWidth = function() return 1280 end
+    emit("DISPLAY_SIZE_CHANGED")
+    assert(stats.scale == 1)
+    UIParent.GetWidth, UIParent.GetHeight = getWidth, getHeight
 
     click(hunter)
     assert(not stats:IsShown() and panel.classFilter:IsShown())
@@ -1303,25 +1332,59 @@ do
     C_Club.GetClubInfo = function() return { memberCount = 5 } end
     click(panel.classes)
     assert(stats.summary.text == "Загружено: 4 / 5 · онлайн: 2")
-    assert(hunter.percent.text == "40.0%", "partial counts still use the full guild denominator")
+    assert(stats.metrics[1].value.text == "5" and stats.metrics[2].value.text == "≥ 2")
+    assert(hunter.percent.text == "—" and cap.percent.text == "—",
+        "no unproven composition shares are displayed for partial rosters")
+    assert(hunter.bar.shown and hunter.bar.width == hunter.barWidth and cap.bar.shown,
+        "partial rosters retain the observed bar shape")
     offline = false
     dispatch("CLUB_MEMBER_PRESENCE_UPDATED", clubId, 2)
     advance(0.25)
     assert(hunter.online.text == "2" and stats.summary.text == "Загружено: 4 / 5 · онлайн: 3")
+    assert(stats.metrics[2].value.text == "≥ 3" and stats.levelEntries[1] == cap)
+    member.level = 60
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    assert(cap.total.text == "2" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 2")
     C_Club.GetClubInfo = function() return { memberCount = 3 } end
     click(panel.classes)
     assert(panel.subtitle.text:find("4 в гильдии", 1, true) and panel.count.text:find("В гильдии 4", 1, true),
         "a stale native count cannot be displayed below the number of loaded members")
-    assert(hunter.percent.text == "—" and not hunter.bar.shown,
+    assert(hunter.percent.text == "—" and hunter.bar.shown and stats.metrics[1].value.text == "4",
         "a stale count cannot produce an exact composition percentage")
     assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
     C_Club.GetClubInfo = function() return { memberCount = secret } end
     click(panel.classes)
-    assert(hunter.percent.text == "—" and not hunter.bar.shown)
+    assert(hunter.percent.text == "—" and hunter.bar.shown)
     locked = true
     click(panel.classes)
-    assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown)
+    assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown and not stats.levelChart.shown)
+    assert(stats.empty.shown and stats.metrics[1].value.text == "—" and stats.metrics[3].value.text == "—")
     C_Club.GetClubInfo = getClubInfo
+    C_Texture = nil
+end
+
+do
+    clubId, locked, combat, offline = 1450, false, false, true
+    self.classID, self.level, member.classID, member.level = 3, 40, 3, 50
+    local duplicate = { guid = member.guid, name = "Псевдоним со спорными данными", classID = 6, level = secret,
+        presence = Enum.ClubMemberPresence.Offline, isSelf = false }
+    members = { self, member, duplicate }
+    addon.OpenGuildManagement()
+    click(panel.classes)
+    local stats = GuildRecruiterForeverClasses
+    assert(stats.entries[1].classID == 3 and stats.entries[1].total.text == "2",
+        "an unsupported alias cannot erase readable class evidence")
+    assert(stats.metrics[3].value.text == "50" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 0")
+    duplicate.classID, duplicate.level, duplicate.presence = 8, 60, Enum.ClubMemberPresence.Online
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    local unknown = stats.entries[2]
+    assert(stats.entries[1].total.text == "1" and unknown.classID == 0 and unknown.total.text == "1")
+    assert(stats.levelEntries[7].total.text == "1" and stats.metrics[3].value.text == "40")
+    assert(stats.metrics[1].value.text == "3" and stats.metrics[2].value.text == "≥ 1")
+    click(unknown)
+    assert(rowFor(panel, member.name) and not rowFor(panel, self.name),
+        "clicking the unknown group uses aggregate identity without duplicates")
+    assert(not rowFor(panel, member.name).remove.enabled, "the incomplete roster remains unactionable")
 end
 
 do
@@ -1346,4 +1409,4 @@ do
     assert(reads == 1, "an unhydrated class is read only once per breakdown render")
 end
 
-io.write("GuildManagement: roster, tenure, journal, leaderboard, class breakdown, rank rules, protection, scrolling and direct actions passed\n")
+io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")

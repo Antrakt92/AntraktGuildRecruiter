@@ -68,6 +68,10 @@ CreateFont = function() return font(true) end
 assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
 Locale = addon.Localization
 assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
+assert(Locale.Set("zhTW"))
+equal(Locale.Text("Маг"), "法師")
+assert(Locale.Set("enUS"))
+equal(Locale.Text("Маг"), "Mage")
 local shortHint = "Проверь адресата и нажми Enter."
 local fallbackHint = shortHint .. " Чтобы отклик попал в очередь, отправь подготовленный текст."
 for _, key in ipairs(Locale.Options) do
@@ -77,7 +81,11 @@ for _, key in ipairs(Locale.Options) do
         assert(#fallback > #short and fallback:sub(1, #short) == short, key .. " must explain the legacy fallback")
         if key ~= "enUS" and key ~= "ruRU" then
             assert(short ~= "Check the recipient and press Enter." and short ~= shortHint, key .. " must localize the short hint")
+            local stats = Locale.Text("Статистика гильдии")
+            assert(stats ~= "Guild statistics" and stats ~= "Статистика гильдии", key .. " must localize guild statistics")
         end
+        assert(Locale.Text("На уровне 60: %d"):format(42):find("42", 1, true))
+        assert(Locale.Text("Загружено участников: %d"):format(73):find("73", 1, true))
     end
 end
 

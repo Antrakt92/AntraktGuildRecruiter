@@ -3,6 +3,7 @@ local Locale = addon.Localization
 local L = Locale.Text
 local Model = addon.RecruitmentModel
 local Window = addon.RecruitmentWindow
+local Statistics = addon.GuildStatistics
 local isSecret = issecretvalue or function() return false end
 local day, pageSize = 86400, 8
 local journalReplyLifetime = 20
@@ -158,29 +159,50 @@ local function inactiveHours(info)
     if hour > 0 then return hour, hour + 1 end
 end
 
-local function online(member)
+local function presenceOnline(value)
     local presence = Enum and Enum.ClubMemberPresence
-    return presence and (member.presence == presence.Online or member.presence == presence.Away
-        or member.presence == presence.Busy)
+    if not presence or value == nil then return end
+    if value == presence.Online or value == presence.Away or value == presence.Busy then return true end
+    if value == presence.Offline or value == presence.OnlineMobile then return false end
+end
+
+local function online(member)
+    return member.isOnline == true
 end
 
 local classDetails = {}
+local classLabels = { [1] = "Воин", [2] = "Паладин", [3] = "Охотник", [4] = "Разбойник", [5] = "Жрец",
+    [7] = "Шаман", [8] = "Маг", [9] = "Чернокнижник", [11] = "Друид" }
 local function classInfo(id)
     if id == 0 then return end
     local details = classDetails[id]
     if details then return details end
     local info = readable(call(C_CreatureInfo and C_CreatureInfo.GetClassInfo, id), "table")
-    local name = info and readable(info.className, "string")
     local token = info and readable(info.classFile, "string")
-    if name and name ~= "" and token and token:match("^[A-Z]+$") then
-        details = { name = name, token = token }
+    if token and token:match("^[A-Z]+$") then
+        details = { token = token }
         classDetails[id] = details
         return details
     end
 end
 
-local function className(id, details)
-    return details and details.name or (id == 0 and L("Неизвестно") or L("Класс %d"):format(id))
+local function className(id)
+    return L(classLabels[id] or "Неизвестно")
+end
+
+local function rosterStatistics(current)
+    if not current then return Statistics.Build() end
+    if not current.statistics then
+        local evidence = current
+        if current.duplicateStatistics then
+            local rows = {}
+            for _, member in ipairs(current.rows) do rows[#rows + 1] = member end
+            for _, duplicate in ipairs(current.duplicateStatistics) do rows[#rows + 1] = duplicate end
+            evidence = { rows = rows, expected = current.expected, complete = current.complete }
+        end
+        current.statistics = Statistics.Build(evidence)
+    end
+    return current.statistics
 end
 
 local function rankRule(rank)
@@ -253,6 +275,7 @@ local function snapshot()
     local ids = readable(call(C_Club.GetClubMembers, id), "table")
     if not ids then return end
     local members, byGuid, byName, nextIds, ranksByOrder = {}, {}, {}, {}, {}
+    local duplicateStatistics
     local ownerRank, selfFound, validCount, removedCount = nil, false, 0, 0
     local countedRemovals = {}
     for _, memberId in ipairs(ids) do
@@ -267,6 +290,9 @@ local function snapshot()
             local rank = rankOrder(info, guid)
             local isSelf = readable(info.isSelf, "boolean")
             if isSelf then selfFound, ownerRank = true, rank or ownRankOrder() end
+            local presence = guid and readable(info.presence, "number")
+            local classID = guid and Statistics.ClassID(info.classID)
+            local level = guid and integer(info.level, 1, 60)
             if guid and not byGuid[guid] then
                 local nameKey = memberName and not memberName:find("[%c|]") and Model.NameKey(memberName)
                 local offline, offlineUpper = inactiveHours(info)
@@ -275,8 +301,8 @@ local function snapshot()
                     name = nameKey and memberName, nameKey = nameKey,
                     note = nameKey and readableNote(info.memberNote),
                     rank = readable(info.guildRank, "string"), order = rank, isSelf = isSelf,
-                    offline = offline, offlineUpper = offlineUpper, presence = readable(info.presence, "number"),
-                    classID = integer(info.classID, 1, 255) or 0,
+                    offline = offline, offlineUpper = offlineUpper, presence = presence, isOnline = presenceOnline(presence),
+                    classID = classID, level = level,
                 }
                 byGuid[guid], nextIds[memberId] = member, guid
                 if nameKey then byName[nameKey] = byName[nameKey] == nil and member or false end
@@ -286,6 +312,11 @@ local function snapshot()
                 end
                 members[#members + 1] = member
                 validCount = validCount + 1
+            elseif guid then
+                if not duplicateStatistics then duplicateStatistics = {} end
+                duplicateStatistics[#duplicateStatistics + 1] = {
+                    guid = guid, classID = classID, level = level, isOnline = presenceOnline(presence),
+                }
             end
         end
     end
@@ -339,7 +370,8 @@ local function snapshot()
         if rankFilter and not listed[rankFilter] then rankFilter, offset = nil, 0 end
     end
     roster = { name = name, ownerRank = ownerRank, rows = members, byGuid = byGuid, byName = byName, expected = expected,
-        complete = complete, actionsComplete = actionsComplete, ranks = ranks, ranksByOrder = ranksByOrder }
+        complete = complete, actionsComplete = actionsComplete, ranks = ranks, ranksByOrder = ranksByOrder,
+        duplicateStatistics = duplicateStatistics }
     if pendingAction then
         local action, target = pendingAction.action, pendingAction.target
         local current = byGuid[target.guid]
@@ -607,6 +639,7 @@ local function filterRows(permissions)
     local ownedProfile, now = profile, timestamp()
     if roster ~= checkedRoster or profile ~= ownedProfile then return end
     local days = ownedProfile.newcomerDays
+    local chartClasses = classFilter and rosterStatistics(checkedRoster).classByGuid
     for _, member in ipairs(checkedRoster.rows) do
         local saved = ownedProfile.members[member.guid]
         if now and saved then updateTenure(member, saved, now) end
@@ -618,7 +651,8 @@ local function filterRows(permissions)
         if online(member) then active = active + 1 end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
-        if (not rankFilter or member.rank == rankFilter) and (not classFilter or member.classID == classFilter)
+        if (not rankFilter or member.rank == rankFilter)
+            and (not classFilter or (chartClasses[member.guid:lower()] or member.classID) == classFilter)
             and (query == "" or (queryKey and key and key:find(queryKey, 1, true)))
             and (filter == "all" or filter == "age"
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
@@ -770,7 +804,7 @@ local function render()
     panel.classFilter:SetShown(classFilter ~= nil)
     if classFilter then
         local id = classFilter
-        local name = className(id, classInfo(id))
+        local name = className(id)
         if roster ~= checkedRoster or classFilter ~= id then return end
         panel.classFilter:SetText(L("Класс: %s ×"):format(name))
     end
@@ -1099,117 +1133,223 @@ local function openActivity()
     requestJournal(true)
 end
 
-local classWidth, classTop, classRowHeight = 520, 108, 27
+local statisticsWidth, chartsTop, chartRowHeight = 844, 165, 24
+local classChartWidth, levelChartWidth = 444, 348
+local chartTop, chartBottom = 54, 10
+local levelColors = {
+    { 0.88, 0.67, 0.27 }, { 0.27, 0.74, 0.62 }, { 0.24, 0.66, 0.64 }, { 0.28, 0.60, 0.70 },
+    { 0.39, 0.56, 0.71 }, { 0.49, 0.54, 0.68 }, { 0.40, 0.47, 0.54 },
+}
 
 local function fitClasses(frame)
-    Window.Fit(frame, classWidth, frame:GetHeight())
+    Window.Fit(frame, statisticsWidth, frame:GetHeight())
 end
 
-local function createClassRow(frame, index)
-    local row = CreateFrame("Button", nil, frame)
-    row:SetPoint("TOPLEFT", 16, -classTop - (index - 1) * classRowHeight)
-    row:SetSize(classWidth - 32, classRowHeight - 1)
+local function rightLabel(parent, x, y, width, text, font)
+    local item = label(parent, x, y, width, text, font)
+    item:SetJustifyH("RIGHT")
+    return item
+end
+
+local function chartSurface(parent, x, y, width, height)
+    local frame = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    frame:SetPoint("TOPLEFT", x, y)
+    frame:SetSize(width, height)
+    frame:SetBackdrop(surface)
+    frame:SetBackdropColor(0.062, 0.090, 0.115, 1)
+    frame:SetBackdropBorderColor(0.20, 0.30, 0.35, 1)
+    return frame
+end
+
+local function metric(parent, x, title, highlight)
+    local card = chartSurface(parent, x, -78, 260, 68)
+    label(card, 13, -7, 222, title, "GameFontNormal")
+    card.value = label(card, 13, -29, 100, "", "GameFontNormalLarge")
+    card.value:SetHeight(32)
+    Locale.Font(card.value, 25)
+    card.value:SetTextColor(unpack(highlight))
+    card.note = rightLabel(card, 122, -28, 123, "")
+    card.note:SetHeight(32)
+    card.note:SetMaxLines(2)
+    Locale.Font(card.note, 12)
+    card.note:SetTextColor(0.65, 0.75, 0.80)
+    return card
+end
+
+local function classAppearance(token)
+    if not token then return end
+    local atlas = "classicon-" .. token:lower()
+    if not readable(call(C_Texture and C_Texture.GetAtlasInfo, atlas), "table") then atlas = nil end
+    local grid = readable(CLASS_ICON_TCOORDS, "table")
+    local coords = grid and readable(grid[token], "table")
+    if coords then
+        for index = 1, 4 do
+            local value = readable(coords[index], "number")
+            if not value or not (value >= 0 and value <= 1) then coords = nil break end
+        end
+    end
+    local colors = readable(RAID_CLASS_COLORS, "table")
+    local color = colors and readable(colors[token], "table")
+    if color then
+        for _, key in ipairs({ "r", "g", "b" }) do
+            local value = readable(color[key], "number")
+            if not value or not (value >= 0 and value <= 1) then color = nil break end
+        end
+    end
+    return atlas, coords, color
+end
+
+local function createChartRow(parent, index, classChart)
+    local row = CreateFrame(classChart and "Button" or "Frame", nil, parent)
+    local width = classChart and classChartWidth or levelChartWidth
+    row:SetPoint("TOPLEFT", 10, -chartTop - (index - 1) * chartRowHeight)
+    row:SetSize(width - 20, chartRowHeight - 2)
     local background = row:CreateTexture(nil, "BACKGROUND")
     background:SetAllPoints()
     Window.RowTint(background, index)
-    local hover = row:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(0.44, 0.75, 0.66, 0.14)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetPoint("LEFT", 8, 0)
-    row.icon:SetSize(19, 19)
-    row.className = label(row, 34, -4, 146)
-    row.total = label(row, 183, -4, 62)
-    row.online = label(row, 252, -4, 68)
-    row.online:SetTextColor(0.62, 0.90, 0.77)
-    row.percent = label(row, 431, -4, 48)
-    row.percent:SetJustifyH("RIGHT")
+    if classChart then
+        local hover = row:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(0.42, 0.78, 0.63, 0.18)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetPoint("LEFT", 6, 0)
+        row.icon:SetSize(17, 17)
+    end
+    row.className = label(row, classChart and 29 or 8, -2, classChart and 125 or 130)
+    row.total = rightLabel(row, width - 153, -2, 36)
+    row.online = rightLabel(row, width - 112, -2, 38)
+    row.online:SetTextColor(0.58, 0.88, 0.79)
+    row.percent = rightLabel(row, width - 69, -2, 41)
     local track = row:CreateTexture(nil, "ARTWORK")
-    track:SetPoint("LEFT", 331, 0)
-    track:SetSize(90, 4)
-    track:SetColorTexture(0.19, 0.24, 0.28, 1)
+    track:SetPoint("LEFT", classChart and 158 or 139, 0)
+    row.barWidth = classChart and 119 or 48
+    track:SetSize(row.barWidth, 6)
+    track:SetColorTexture(0.18, 0.25, 0.29, 1)
     row.bar = row:CreateTexture(nil, "ARTWORK", nil, 1)
     row.bar:SetPoint("LEFT", track, "LEFT")
-    row.bar:SetHeight(4)
-    row:SetScript("OnClick", function(self)
-        if inCombat() or not roster or self.classID == nil or frame.roster ~= roster then return end
-        local owner, current, id = guild, roster, self.classID
-        if guildContext() ~= owner or roster ~= current then return end
-        panel.days:ClearFocus()
-        if roster ~= current or not frame:IsShown() or self.classID ~= id then return end
-        filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
-        panel.search:SetText("")
-        frame:Hide()
-        render()
-    end)
+    row.bar:SetHeight(6)
     return row
+end
+
+local function paintChartRow(row, name, group, total, maximum, r, g, b)
+    row.className:SetText(name)
+    row.total:SetText(tostring(group.total))
+    row.online:SetText(tostring(group.online))
+    local share = total and group.total / total
+    local barShare = maximum > 0 and group.total / maximum or 0
+    row.percent:SetText(share and ("%.1f%%"):format(share * 100) or "—")
+    row.bar:SetShown(barShare > 0)
+    if barShare > 0 then row.bar:SetWidth(math.max(1, barShare * row.barWidth)) end
+    row.bar:SetColorTexture(r, g, b, 1)
+    row:Show()
+end
+
+local function renderClassRow(row, group, total, maximum)
+    row.classID = group.id
+    row.icon:SetShown(group.atlas ~= nil or group.coords ~= nil)
+    if group.atlas then
+        row.icon:SetAtlas(group.atlas)
+    elseif group.coords then
+        row.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+        row.icon:SetTexCoord(unpack(group.coords, 1, 4))
+    end
+    local color = group.color
+    paintChartRow(row, group.name, group, total, maximum,
+        color and color.r or 0.37, color and color.g or 0.67, color and color.b or 0.68)
+end
+
+local function openClassRoster(frame, row)
+    if inCombat() or not roster or row.classID == nil or frame.roster ~= roster then return end
+    local owner, current, id = guild, roster, row.classID
+    if guildContext() ~= owner or roster ~= current then return end
+    panel.days:ClearFocus()
+    if roster ~= current or not frame:IsShown() or row.classID ~= id then return end
+    filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
+    panel.search:SetText("")
+    frame:Hide()
+    render()
 end
 
 renderClasses = function()
     local frame, current = classWindow, roster
     if not frame or not frame:IsShown() then return end
-    local groups, byClass, active = {}, {}, 0
-    for _, member in ipairs(current and current.rows or {}) do
-        local id = member.classID
-        local group = byClass[id]
-        if not group then
-            local details = classInfo(id)
-            group = { id = id, name = className(id, details), token = details and details.token, total = 0, online = 0 }
-            byClass[id], groups[#groups + 1] = group, group
+    local revision = frame.revision + 1
+    frame.revision, frame.roster = revision, nil
+    local function ownsRender()
+        return frame.revision == revision and roster == current and frame:IsShown()
+    end
+    local statistics = rosterStatistics(current)
+    local classMaximum, levelMaximum = 0, 0
+    for _, group in ipairs(statistics.classes) do
+        classMaximum = math.max(classMaximum, group.total)
+        local details = classInfo(group.id)
+        group.name = className(group.id)
+        group.atlas, group.coords, group.color = classAppearance(details and details.token)
+        if not ownsRender() then return end
+    end
+    for _, band in ipairs(statistics.levels) do levelMaximum = math.max(levelMaximum, band.total) end
+
+    local hasMembers = statistics.loaded > 0
+    local total = statistics.total
+    local denominator = statistics.complete and total or nil
+    frame.guildName:SetText(current and current.name or "")
+    local status = ""
+    if not hasMembers then
+        status = L("Ждём состав гильдии…")
+    elseif not total then
+        status = L("Загружено участников: %d"):format(statistics.loaded)
+    elseif not statistics.complete then
+        status = L("Загружено: %d / %d · онлайн: %d"):format(statistics.loaded, total, statistics.online)
+    end
+    frame.summary:SetText(status)
+    frame.metrics[1].value:SetText(hasMembers and tostring(total or statistics.loaded) or "—")
+    local partialPresence = not statistics.complete or statistics.unknownPresence > 0
+    local inGame = hasMembers and statistics.unknownPresence < statistics.loaded
+    frame.metrics[2].value:SetText(inGame and ((partialPresence and "≥ " or "") .. statistics.online) or "—")
+    frame.metrics[3].value:SetText(statistics.maxLevel and tostring(statistics.maxLevel) or "—")
+    local levelNote = statistics.maxLevel and L("На уровне 60: %d"):format(statistics.atCap) or ""
+    if statistics.maxLevel and (not statistics.complete or statistics.unknownLevel > 0) then
+        levelNote = L("По доступным данным") .. "\n" .. levelNote
+    end
+    frame.metrics[3].note:SetText(levelNote)
+    frame.empty:SetShown(not hasMembers)
+    frame.classChart:SetShown(hasMembers)
+    frame.levelChart:SetShown(hasMembers)
+    frame.hint:SetShown(hasMembers)
+    if not ownsRender() then return end
+
+    for index, group in ipairs(statistics.classes) do
+        local row = frame.entries[index]
+        if not row then
+            row = createChartRow(frame.classChart, index, true)
+            row:SetScript("OnClick", function(self) openClassRoster(frame, self) end)
+            frame.entries[index] = row
         end
-        group.total = group.total + 1
-        if online(member) then group.online, active = group.online + 1, active + 1 end
+        renderClassRow(row, group, denominator, classMaximum)
+        if not ownsRender() then return end
     end
-    if roster ~= current or not frame:IsShown() then return end
-    table.sort(groups, function(a, b)
-        if (a.id == 0) ~= (b.id == 0) then return b.id == 0 end
-        if a.total ~= b.total then return a.total > b.total end
-        if a.name ~= b.name then return a.name < b.name end
-        return a.id < b.id
-    end)
-    local loaded = current and #current.rows or 0
-    local expected = current and current.expected
-    local total = expected and expected >= loaded and expected or nil
-    if current and current.complete then
-        frame.summary:SetText(L("%s  ·  %d в гильдии  ·  %d онлайн"):format(current.name, loaded, active))
-    elseif current and total then
-        frame.summary:SetText(L("Загружено: %d / %d · онлайн: %d"):format(loaded, total, active))
-    else
-        frame.summary:SetText(L("Ждём состав гильдии…"))
-    end
-    for index, group in ipairs(groups) do
-        local row = frame.entries[index] or createClassRow(frame, index)
-        frame.entries[index], row.classID = row, group.id
-        row.className:SetText(group.name)
-        row.total:SetText(tostring(group.total))
-        row.online:SetText(tostring(group.online))
-        local share = total and group.total / total
-        row.percent:SetText(share and ("%.1f%%"):format(share * 100) or "—")
-        row.bar:SetShown(share ~= nil)
-        if share then row.bar:SetWidth(math.max(1, share * 90)) end
-        local token = group.token
-        local coords = readable(CLASS_ICON_TCOORDS, "table")
-        coords = token and coords and readable(coords[token], "table")
-        row.icon:SetShown(coords ~= nil)
-        if coords then
-            row.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-            row.icon:SetTexCoord(unpack(coords, 1, 4))
-        end
-        local colors = readable(RAID_CLASS_COLORS, "table")
-        local color = token and colors and readable(colors[token], "table")
-        local red, green, blue
-        if color then red, green, blue = readable(color.r, "number"), readable(color.g, "number"), readable(color.b, "number") end
-        row.bar:SetColorTexture(red or 0.36, green or 0.75, blue or 0.65, 1)
-        row:Show()
-    end
-    for index = #groups + 1, #frame.entries do
+    for index = #statistics.classes + 1, #frame.entries do
         frame.entries[index].classID = nil
         frame.entries[index]:Hide()
     end
-    frame.roster = current
-    frame.hint:SetShown(#groups > 0)
-    local height = classTop + math.max(1, #groups) * classRowHeight + 34
+    for index, band in ipairs(statistics.levels) do
+        local row = frame.levelEntries[index]
+        if not row then
+            row = createChartRow(frame.levelChart, index, false)
+            frame.levelEntries[index] = row
+        end
+        local name = band.min == nil and L("Уровень неизвестен")
+            or (band.min == band.max and L("Уровень %d"):format(band.min) or ("%d–%d"):format(band.min, band.max))
+        local color = levelColors[index]
+        paintChartRow(row, name, band, denominator, levelMaximum, color[1], color[2], color[3])
+        if not ownsRender() then return end
+    end
+    local chartHeight = chartTop + math.max(#statistics.classes, #statistics.levels) * chartRowHeight + chartBottom
+    frame.classChart:SetHeight(chartHeight)
+    frame.levelChart:SetHeight(chartHeight)
+    local height = hasMembers and (chartsTop + chartHeight + 34) or (chartsTop + 51)
     if frame:GetHeight() ~= height then frame:SetHeight(height) fitClasses(frame) end
+    if ownsRender() then frame.roster = current end
 end
 
 local function openClasses()
@@ -1217,24 +1357,39 @@ local function openClasses()
     if not classWindow then
         local frame = CreateFrame("Frame", "GuildRecruiterForeverClasses", UIParent, "BackdropTemplate")
         frame:Hide()
-        frame:SetSize(classWidth, classTop + classRowHeight + 34)
+        frame:SetSize(statisticsWidth, chartsTop + 51)
         frame:SetPoint("CENTER")
         frame:SetFrameStrata("DIALOG")
         frame:SetFrameLevel(panel:GetFrameLevel() + 5)
         frame:SetClampedToScreen(true)
         frame:EnableMouse(true)
         Window.Style(frame, 65)
-        label(frame, 20, -13, 420, "Состав по классам", "GameFontNormalLarge")
-        frame.summary = label(frame, 20, -42, 480)
-        button(frame, classWidth - 44, -10, 28, "×", function() frame:Hide() end)
-        label(frame, 49, -82, 145, "Класс", "GameFontNormal")
-        label(frame, 199, -82, 62, "Всего", "GameFontNormal")
-        label(frame, 268, -82, 68, "Онлайн", "GameFontNormal")
-        label(frame, 347, -82, 149, "Доля состава", "GameFontNormal")
-        frame.hint = label(frame, 20, 0, 480, "Нажми на класс, чтобы открыть список.", "GameFontDisableSmall")
+        label(frame, 20, -13, 744, "Статистика гильдии", "GameFontNormalLarge")
+        frame.guildName = label(frame, 20, -40, 340)
+        frame.summary = rightLabel(frame, 372, -40, 398)
+        frame.summary:SetTextColor(0.73, 0.81, 0.84)
+        button(frame, statisticsWidth - 44, -10, 28, "×", function() frame:Hide() end)
+        frame.metrics = {
+            metric(frame, 18, "Всего", { 0.91, 0.96, 0.99 }),
+            metric(frame, 292, "Онлайн", { 0.59, 0.92, 0.79 }),
+            metric(frame, 566, "Макс. уровень", { 0.98, 0.80, 0.45 }),
+        }
+        frame.classChart = chartSurface(frame, 18, -chartsTop, classChartWidth, 100)
+        frame.levelChart = chartSurface(frame, 478, -chartsTop, levelChartWidth, 100)
+        label(frame.classChart, 12, -9, 419, "Состав по классам", "GameFontNormalLarge")
+        label(frame.levelChart, 12, -9, 300, "Уровни персонажей", "GameFontNormalLarge")
+        for _, chart in ipairs({ frame.classChart, frame.levelChart }) do
+            local width = chart == frame.classChart and classChartWidth or levelChartWidth
+            rightLabel(chart, width - 144, -33, 37, "Всего", "GameFontNormal")
+            rightLabel(chart, width - 106, -33, 45, "Онлайн", "GameFontNormal")
+            rightLabel(chart, width - 59, -33, 40, "%", "GameFontNormal")
+        end
+        frame.empty = label(frame, 20, -chartsTop - 8, 780, "Статистика доступна после загрузки состава.")
+        frame.empty:SetTextColor(0.68, 0.78, 0.81)
+        frame.hint = label(frame, 20, 0, 780, "Нажми на класс, чтобы открыть список.", "GameFontDisableSmall")
         frame.hint:ClearAllPoints()
         frame.hint:SetPoint("BOTTOMLEFT", 20, 8)
-        frame.entries = {}
+        frame.entries, frame.levelEntries, frame.revision = {}, {}, 0
         UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
         classWindow = frame
     end
@@ -1243,7 +1398,6 @@ local function openClasses()
     refresh()
     if not inCombat() then requestRoster() end
 end
-
 local function build()
     local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate")
     frame:Hide()
@@ -1256,11 +1410,11 @@ local function build()
     header:SetPoint("TOPLEFT")
     header:SetSize(700 + notesWidth, 38)
     label(header, 16, -10, 410, "Управление гильдией", "GameFontNormalLarge")
-    frame.subtitle = label(frame, 16, -39, 490)
+    frame.subtitle = label(frame, 16, -39, 426)
     button(frame, 704 + notesWidth, -9, 28, "×", function() if not inCombat() then frame:Hide() end end)
     button(frame, 632 + notesWidth, -37, 100, "Обновить", function() requestRoster() refresh() requestJournal(true) end)
     frame.activity = button(frame, 504 + notesWidth, -37, 122, "Журнал гильдии", openActivity)
-    frame.classes = button(frame, 382 + notesWidth, -37, 116, "По классам", openClasses)
+    frame.classes = button(frame, 310 + notesWidth, -37, 188, "Статистика гильдии", openClasses)
     frame.filters = {}
     local x = 16
     for index, choice in ipairs({ { "all", "Все", 52 }, { "age", "Стаж", 59 }, { "offline", "Неактивные", 119 },

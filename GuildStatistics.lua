@@ -1,0 +1,109 @@
+local _, addon = ...
+local Statistics = {}
+addon.GuildStatistics = Statistics
+
+local isSecret = issecretvalue or function() return false end
+local maxLevel = 60
+local classIDs = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true,
+    [7] = true, [8] = true, [9] = true, [11] = true }
+local levelRanges = { { 60, 60 }, { 50, 59 }, { 40, 49 }, { 30, 39 }, { 20, 29 }, { 1, 19 }, {} }
+local conflicting = {}
+
+local function clean(value, kind)
+    if not isSecret(value) and type(value) == kind then return value end
+end
+
+local function integer(value, minimum, maximum)
+    value = clean(value, "number")
+    if value and value >= minimum and value <= maximum and value % 1 == 0 then return value end
+end
+
+local function merge(previous, observed)
+    if previous == nil then return observed end
+    if observed == nil or observed == previous then return previous end
+    return conflicting
+end
+
+function Statistics.ClassID(value)
+    local id = integer(value, 1, 11)
+    return classIDs[id] and id or 0
+end
+
+local function levelGroup(groups, level)
+    if level then
+        for index = 1, #groups - 1 do
+            local group = groups[index]
+            if level >= group.min and level <= group.max then return group end
+        end
+    end
+    return groups[#groups]
+end
+
+local function newResult()
+    local result = { loaded = 0, complete = false, online = 0, unknownPresence = 0,
+        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {} }
+    for index, range in ipairs(levelRanges) do
+        result.levels[index] = { min = range[1], max = range[2], total = 0, online = 0 }
+    end
+    return result
+end
+
+function Statistics.Build(roster)
+    local result = newResult()
+    roster = clean(roster, "table")
+    local rows = roster and clean(roster.rows, "table")
+    if not rows then return result end
+
+    local members = {}
+    for _, row in ipairs(rows) do
+        row = clean(row, "table")
+        local guid = row and clean(row.guid, "string")
+        if guid and guid:match("^Player%-%d+%-%x+$") then
+            local key = guid:lower()
+            local member = members[key]
+            if not member then member = {} members[key] = member end
+            local classID = Statistics.ClassID(row.classID)
+            member.classID = merge(member.classID, classID ~= 0 and classID or nil)
+            member.level = merge(member.level, integer(row.level, 1, maxLevel))
+            member.isOnline = merge(member.isOnline, clean(row.isOnline, "boolean"))
+        end
+    end
+
+    local classes = {}
+    for key, member in pairs(members) do
+        local classID = member.classID ~= conflicting and member.classID or nil
+        classID = classID or 0
+        result.classByGuid[key] = classID
+        local group = classes[classID]
+        if not group then
+            group = { id = classID, total = 0, online = 0 }
+            classes[classID] = group
+            result.classes[#result.classes + 1] = group
+        end
+        local level = member.level ~= conflicting and member.level or nil
+        local bucket = levelGroup(result.levels, level)
+        group.total, bucket.total, result.loaded = group.total + 1, bucket.total + 1, result.loaded + 1
+        if member.isOnline == true then
+            group.online, bucket.online, result.online = group.online + 1, bucket.online + 1, result.online + 1
+        elseif member.isOnline ~= false then
+            result.unknownPresence = result.unknownPresence + 1
+        end
+        if level then
+            result.maxLevel = math.max(result.maxLevel or 0, level)
+            if level == maxLevel then result.atCap = result.atCap + 1 end
+        else
+            result.unknownLevel = result.unknownLevel + 1
+        end
+    end
+    table.sort(result.classes, function(a, b)
+        if (a.id == 0) ~= (b.id == 0) then return b.id == 0 end
+        if a.total ~= b.total then return a.total > b.total end
+        return a.id < b.id
+    end)
+    local expected = integer(roster.expected, 1, 10000)
+    if expected and expected >= result.loaded then
+        result.total = expected
+        result.complete = clean(roster.complete, "boolean") == true and expected == result.loaded
+    end
+    return result
+end
