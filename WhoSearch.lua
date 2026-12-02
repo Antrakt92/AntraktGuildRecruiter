@@ -387,6 +387,7 @@ local function snapshots(request)
                     name = name, level = hasLevel and level or nil,
                     guild = (hasGuild or not request.zone or hasArea) and readableGuild and guild or nil,
                     class = readable(class, "string") and class or "",
+                    classFile = readable(info.filename, "string") and info.filename or nil,
                 }
             end
         end

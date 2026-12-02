@@ -23,7 +23,7 @@ local rosterColumns = {
     { "suggested", rankSuggestionX, 81, "Новый ранг" }, { "note", noteXWithSuggestion, noteDefaultWidth, "Заметка" },
 }
 local memberTooltip, hoveredMember
-local memberDetails, classAppearance, paintClassIcon
+local memberDetails, classAppearance
 local tooltipFields = { "guid", "name", "note", "officerNote", "zone", "race", "profession", "professionRank",
     "secondProfession", "secondRank", "achievementPoints", "protected" }
 local tooltipColumns = { "class", "level", "rank", "age", "activity" }
@@ -943,7 +943,7 @@ local function render()
             end
             if roster ~= checkedRoster or panel.page ~= "roster" then return end
             local appearance = classID and appearanceByClass[classID]
-            paintClassIcon(row.icon, appearance and appearance[1], appearance and appearance[2])
+            Window.PaintClassIcon(row.icon, appearance and appearance[1], appearance and appearance[2])
             row.rank:SetText(member.rank or "—")
             row.age:SetText(tenureText(member))
             local nextRank = member.order and roster.ranksByOrder[member.order - 1]
@@ -1430,16 +1430,7 @@ end
 
 classAppearance = function(token)
     if not token then return end
-    local atlas = "classicon-" .. token:lower()
-    if not readable(call(C_Texture and C_Texture.GetAtlasInfo, atlas), "table") then atlas = nil end
-    local grid = readable(CLASS_ICON_TCOORDS, "table")
-    local coords = grid and readable(grid[token], "table")
-    if coords then
-        for index = 1, 4 do
-            local value = readable(coords[index], "number")
-            if not value or not (value >= 0 and value <= 1) then coords = nil break end
-        end
-    end
+    local atlas, coords = Window.ClassIconAppearance(token)
     local colors = readable(RAID_CLASS_COLORS, "table")
     local color = colors and readable(colors[token], "table")
     if color then
@@ -1449,16 +1440,6 @@ classAppearance = function(token)
         end
     end
     return atlas, coords, color
-end
-
-paintClassIcon = function(icon, atlas, coords)
-    icon:SetShown(atlas ~= nil or coords ~= nil)
-    if atlas then
-        icon:SetAtlas(atlas)
-    elseif coords then
-        icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-        icon:SetTexCoord(unpack(coords, 1, 4))
-    end
 end
 
 local function createClassRow(parent, index)
@@ -1539,7 +1520,7 @@ end
 
 local function renderClassRow(row, group, total, maximum)
     row.classID = group.id
-    paintClassIcon(row.icon, group.atlas, group.coords)
+    Window.PaintClassIcon(row.icon, group.atlas, group.coords)
     local color = group.color
     paintChartRow(row, group.name, group, total, maximum,
         color and color.r or 0.37, color and color.g or 0.67, color and color.b or 0.68)

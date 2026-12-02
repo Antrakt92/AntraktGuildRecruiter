@@ -374,6 +374,29 @@ local scoped = imported:GetCandidates(now)
 equal(#scoped, 1, "level filtering preserves evidence of conflicts")
 equal(scoped[1].name, "Stable Candidate", "unrelated identity remains eligible")
 
+do
+    local config = {}
+    local contacted = Model.New(config)
+    contacted:SetCandidates({
+        { name = "Reply From Who", level = 27, class = "Hunter", classFile = "HUNTER", guild = "" },
+        { name = "Manual Reply", level = 55, class = "Priest", classFile = "PRIEST", guild = "" },
+    })
+    local manual = assert(contacted:CandidateCharacter("Manual Reply"))
+    assert(contacted:RecordWhisper("Reply From Who", now))
+    contacted:SetCandidates({})
+    assert(contacted:RecordWhisper("Manual Reply", now, nil, manual))
+    local _, _, pending = contacted:RecordReply("Reply From Who", "go", now + 1)
+    assert(pending)
+    contacted:UpdateReplyCharacter(pending, { level = 28, class = "|invalid", classFile = "wrong-token" })
+    assert(contacted:RecordReply("Manual Reply", "go", now + 2))
+    local replies = Model.New(config):GetReplies(now + 3)
+    equal(replies[1].character.level, 28, "new level and previously observed class survive reload")
+    equal(replies[1].character.classFile, "HUNTER", "preserve the class icon token")
+    equal(replies[1].character.class, "Hunter", "preserve localized class")
+    equal(replies[2].character.level, 55, "staged manual whisper retains its character data")
+    equal(replies[2].character.classFile, "PRIEST", "preserve manually staged class data")
+end
+
 local goReply = Model.New({})
 local pendingGo = assert(goReply:BeginWhisper("Go Reply", now))
 equal(goReply:RecordReply("Go Reply", "го", now + 1), nil, "unconfirmed private outreach cannot authorize go")

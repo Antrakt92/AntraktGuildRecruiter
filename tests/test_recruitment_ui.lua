@@ -39,6 +39,11 @@ function methods:SetFont(path, size)
 end
 function methods:GetFont() return self.fontPath, self.fontSize end
 function methods:SetTexture(path) self.texture = path end
+function methods:SetAtlas(atlas) self.atlas = atlas end
+function methods:SetOwner(owner) self.owner = owner end
+function methods:IsOwned(owner) return self.owner == owner end
+function methods:AddLine(text) self.tooltipLine = text end
+function methods:NumLines() return 2 end
 function methods:SetEnabled(enabled) self.enabled = enabled end
 function methods:IsEnabled() return self.enabled ~= false end
 function methods:GetName() return self.name end
@@ -716,7 +721,7 @@ if fullRuntime then
     equal(whoQueries, 1)
 
     whoRows = {
-        { fullName = "Альма Длинная", fullGuildName = "", level = 13, classStr = "Друид" },
+        { fullName = "Альма Длинная", fullGuildName = "", level = 13, classStr = "Друид", filename = "DRUID" },
         { fullName = "Из Гильдии", fullGuildName = "Other Guild", level = 14, classStr = "Воин" },
     }
     emit("WHO_LIST_UPDATE")
@@ -760,7 +765,36 @@ if fullRuntime then
     equal(replySounds, 0)
     emit("CHAT_MSG_WHISPER_INFORM", message, "Альма Длинная")
     if combatStart then serverOffset = -600 end
-    emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
+    if foreverInvite then
+        local contact = persistedProfile.history[addon.RecruitmentModel.NameKey("Альма Длинная")]
+        equal(contact.character.level, 13)
+        equal(contact.character.classFile, "DRUID")
+        C_Texture = { GetAtlasInfo = function(atlas) return atlas == "classicon-druid" and {} or nil end }
+        GetPlayerInfoByGUID = function(guid)
+            equal(guid, "Player-1-00000001")
+            return "Друид", "DRUID", nil, nil, nil, nil, nil, 14
+        end
+        emit("CHAT_MSG_WHISPER", consent, "Альма Длинная",
+            nil, nil, nil, nil, nil, nil, nil, nil, nil, "Player-1-00000001")
+        GetPlayerInfoByGUID = nil
+        click(panel.navigation.replies)
+        local replyRow = panel.rows[1]
+        equal(replyRow.replyLevel.text, "14")
+        equal(replyRow.replyClass.text, "Друид")
+        equal(replyRow.classIcon.shown, true)
+        equal(replyRow.classIcon.atlas, "classicon-druid")
+        equal(replyRow.label.text, "Альма Длинная")
+        equal(replyRow.detail.text, consent)
+        replyRow.scripts.OnEnter(replyRow)
+        local hint = assert(GuildRecruiterForeverTooltip)
+        equal(hint.text, "Альма Длинная")
+        equal(hint.tooltipLine, "14 · Друид\n" .. consent)
+        click(panel.navigation.candidates)
+        equal(replyRow.classIcon.shown, false)
+        equal(hint.shown, false)
+    else
+        emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
+    end
     equal(#notices, 1)
     if combatStart then serverOffset = 0 end
     if foreverInvite then
