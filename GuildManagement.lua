@@ -738,10 +738,10 @@ local function render()
     local permissions = {}
     local rows, promotionCount, inactiveCount = filterRows(permissions)
     if not rows or roster ~= checkedRoster then return end
-    local total = roster and math.max(roster.expected or 0, #roster.rows)
+    local statistics = checkedRoster and rosterStatistics(checkedRoster)
+    local total = statistics and statistics.total
     local subtitle = guild and L("Ждём состав гильдии…") or L("Нет данных о текущей гильдии")
-    if checkedRoster then
-        local statistics = rosterStatistics(checkedRoster)
+    if statistics then
         if statistics.complete and statistics.unknownPresence == 0 then
             subtitle = L("%s  ·  %d в гильдии  ·  %d онлайн"):format(checkedRoster.name, total, statistics.online)
         else
@@ -813,7 +813,13 @@ local function render()
         end
     end
     local range = #rows > 0 and ("%d–%d / "):format(offset + 1, math.min(offset + pageSize, #rows)) or ""
-    panel.count:SetText(roster and (L("%s%d  ·  В гильдии %d")):format(range, #rows, total) or "")
+    local count = ""
+    if total then
+        count = L("%s%d  ·  В гильдии %d"):format(range, #rows, total)
+    elseif statistics then
+        count = range .. #rows .. "  ·  " .. L("Загружено участников: %d"):format(statistics.loaded)
+    end
+    panel.count:SetText(count)
     panel.previous:SetEnabled(offset > 0)
     panel.next:SetEnabled(offset < maxOffset)
     for _, button in ipairs(panel.filters) do button:SetEnabled(filter ~= button.mode) end

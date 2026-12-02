@@ -1348,8 +1348,9 @@ do
     assert(cap.total.text == "2" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 2")
     C_Club.GetClubInfo = function() return { memberCount = 3 } end
     click(panel.classes)
-    assert(panel.subtitle.text:find("Загружено участников: 4", 1, true) and panel.count.text:find("В гильдии 4", 1, true),
-        "a stale native count cannot be displayed below the number of loaded members")
+    assert(panel.subtitle.text:find("Загружено участников: 4", 1, true)
+        and panel.count.text:find("Загружено участников: 4", 1, true),
+        "a stale native count cannot turn the loaded member count into an exact guild total")
     assert(hunter.percent.text == "—" and hunter.bar.shown and stats.metrics[1].value.text == "4",
         "a stale count cannot produce an exact composition percentage")
     assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
