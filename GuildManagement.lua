@@ -118,9 +118,48 @@ local function journalClock()
     if type(elapsed) == "number" and elapsed >= 0 and elapsed < math.huge then return elapsed end
 end
 
-local function playerGuid(info)
-    local guid = info and readable(info.guid, "string")
+local function playerGuid(value)
+    local guid = readable(value, "string")
     if guid and guid:match("^Player%-%d+%-%x+$") then return guid end
+end
+
+local function savedMemberKeys(members)
+    local keys, aliases = {}, {}
+    for guid, saved in pairs(members) do
+        if playerGuid(guid) and type(saved) == "table" then
+            local key = guid:lower()
+            local previous = keys[key]
+            local protected = saved.protected == true
+            local previouslyProtected = previous and members[previous].protected == true
+            if previous then
+                local records = aliases[key] or { [previous] = members[previous] }
+                records[guid], aliases[key] = saved, records
+            end
+            if not previous or (protected and not previouslyProtected) or (protected == previouslyProtected and guid < previous) then
+                keys[key] = guid
+            end
+        end
+    end
+    return keys, aliases
+end
+
+local function mergeMemberTenure(saved, aliases)
+    local firstSeen, joined, journalJoined = math.huge, 0, 0
+    for _, record in pairs(aliases) do
+        local seen = integer(record.seen, 1, 9007199254740991)
+        firstSeen = math.min(firstSeen, seen or math.huge)
+        joined = math.max(joined, integer(record.joined, 1, 9007199254740991) or 0)
+        journalJoined = math.max(journalJoined, integer(record.journalJoined, 1, seen or 0) or 0)
+    end
+    -- Match journal rejoin detection: a later rounded date must exceed the exact join by an hour.
+    if joined > 0 then
+        if journalJoined > joined + 3600 then joined = 0 else journalJoined = 0 end
+    end
+    local boundary = math.max(joined, journalJoined)
+    if firstSeen < math.huge then saved.seen = math.max(firstSeen, boundary)
+    else saved.seen = boundary > 0 and boundary or nil end
+    saved.joined = joined > 0 and joined or nil
+    saved.journalJoined = journalJoined > 0 and journalJoined or nil
 end
 
 local function rankOrder(info, guid)
@@ -280,6 +319,7 @@ local function snapshot()
     if not key or not now then return end
     local ids = readable(call(C_Club.GetClubMembers, id), "table")
     if not ids then return end
+    local savedKeys, savedAliases = savedMemberKeys(ownedProfile.members)
     local members, byGuid, byName, nextIds, ranksByOrder = {}, {}, {}, {}, {}
     local observedGuids = {}
     local duplicateStatistics
@@ -293,20 +333,21 @@ local function snapshot()
         end
         local info = not isSecret(memberId) and not removed and readable(call(C_Club.GetMemberInfo, id, memberId), "table")
         if info then
-            local guid, memberName = playerGuid(info), readable(info.name, "string")
-            local rank = rankOrder(info, guid)
+            local nativeGuid, memberName = playerGuid(info.guid), readable(info.name, "string")
+            local rank = rankOrder(info, nativeGuid)
             local isSelf = readable(info.isSelf, "boolean")
             if isSelf then selfFound, ownerRank = true, rank or ownRankOrder() end
-            local presence = guid and readable(info.presence, "number")
-            local classID = guid and Statistics.ClassID(info.classID)
-            local level = guid and integer(info.level, 1, 60)
-            local guidKey = guid and guid:lower()
+            local presence = nativeGuid and readable(info.presence, "number")
+            local classID = nativeGuid and Statistics.ClassID(info.classID)
+            local level = nativeGuid and integer(info.level, 1, 60)
+            local guidKey = nativeGuid and nativeGuid:lower()
             if guidKey and not observedGuids[guidKey] then
                 observedGuids[guidKey] = true
+                local guid = savedKeys[guidKey] or nativeGuid
                 local nameKey = memberName and not memberName:find("[%c|]") and Model.NameKey(memberName)
                 local offline, offlineUpper = inactiveHours(info)
                 local member = {
-                    id = memberId, guid = guid,
+                    id = memberId, guid = guid, nativeGuid = nativeGuid,
                     name = nameKey and memberName, nameKey = nameKey,
                     note = nameKey and readableNote(info.memberNote),
                     rank = readable(info.guildRank, "string"), order = rank, isSelf = isSelf,
@@ -321,10 +362,10 @@ local function snapshot()
                 end
                 members[#members + 1] = member
                 validCount = validCount + 1
-            elseif guid then
+            elseif nativeGuid then
                 if not duplicateStatistics then duplicateStatistics = {} end
                 duplicateStatistics[#duplicateStatistics + 1] = {
-                    guid = guid, classID = classID, level = level, isOnline = presenceOnline(presence),
+                    guid = nativeGuid, classID = classID, level = level, isOnline = presenceOnline(presence),
                 }
             end
         end
@@ -357,6 +398,13 @@ local function snapshot()
         local guid = member.guid
         local saved = ownedProfile.members[guid]
         if type(saved) ~= "table" then saved = {} ownedProfile.members[guid] = saved end
+        local aliases = savedAliases[guid:lower()]
+        if aliases then
+            mergeMemberTenure(saved, aliases)
+            for alias in pairs(aliases) do
+                if alias ~= guid then ownedProfile.members[alias] = nil end
+            end
+        end
         local joined = observations[member.id]
         if joined and joined <= now then
             saved.seen, saved.joined = joined, joined
@@ -624,12 +672,16 @@ local function whyUnavailable(action, member, permissions)
     if denied then return denied end
     if action.rankStep then
         local target = member.order + action.rankStep
-        local count = call(GuildControlGetNumRanks)
-        if target <= checkedRoster.ownerRank or (type(count) == "number" and count > 0 and target > count) then
+        local count = integer(call(GuildControlGetNumRanks), 1, 100)
+        if target <= checkedRoster.ownerRank or (count and target > count) then
             return L("Такой переход между рангами недоступен.")
         end
         local check = C_GuildInfo and C_GuildInfo.IsGuildRankAssignmentAllowed
-        if check and call(check, member.guid, target) ~= true then return L("Клиент не разрешил назначить этот ранг.") end
+        if check then
+            if call(check, member.nativeGuid, target) ~= true then return L("Клиент не разрешил назначить этот ранг.") end
+        elseif not count and not checkedRoster.ranksByOrder[target] then
+            return L("Клиент не отдал ранг. Попробуй обновить состав.")
+        end
     end
 end
 
@@ -1518,11 +1570,12 @@ local function build()
     frame.search:SetScript("OnTextChanged", function() offset = 0 render() end)
     frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.protection = button(frame, 608 + notesWidth, -99, 124, "Защитить", function()
-        local key = guild
+        local key, ownedProfile, target = guild, profile, selection
         snapshot()
-        local member = roster and roster.byGuid[selection]
-        if key == guild and member and member.isSelf == false and not pendingAction then
-            profile.members[member.guid].protected = not member.protected or nil
+        local member = roster and roster.byGuid[target]
+        if key == guild and profile == ownedProfile and selection == target
+            and member and member.isSelf == false and not pendingAction then
+            ownedProfile.members[target].protected = not member.protected or nil
             member.protected = not member.protected
             actionStatus = nil
         end
