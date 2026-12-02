@@ -1275,4 +1275,38 @@ do
     C_ChatInfo, ChatFrameUtil.OpenChat = originalChatInfo, open
 end
 
+do
+    guild, guildClubID, memberName, activeChat = "Guild Chat Route Owner", 981, "Protected Recipient", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", guildClubID, 499)
+    panel:Show()
+    local originalChatInfo, open = C_ChatInfo, ChatFrameUtil.OpenChat
+    for _, phase in ipairs({ "lock", "readback" }) do
+        local displaced, userEdit = nil, { text = "Message in another edit" }
+        activeChat = nil
+        ChatFrameUtil.OpenChat = function(...)
+            displaced = open(...)
+            if phase == "lock" then
+                C_ChatInfo = { InChatMessagingLockdown = function()
+                    activeChat = userEdit
+                    return false
+                end }
+            else
+                local read, reads = displaced.GetText, 0
+                function displaced:GetText()
+                    reads = reads + 1
+                    if reads == 2 then activeChat = userEdit end
+                    return read(self)
+                end
+            end
+            return displaced
+        end
+        panel.prepare:OnClick()
+        C_ChatInfo, ChatFrameUtil.OpenChat = originalChatInfo, open
+        equal(displaced:GetChatType(), nil)
+        equal(displaced:GetText(), "")
+        equal(activeChat, userEdit)
+    end
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")
