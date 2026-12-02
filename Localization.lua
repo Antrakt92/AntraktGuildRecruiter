@@ -12,23 +12,14 @@ local english = {
     ["Чат не подтвердил объявление."] = "Chat did not confirm the announcement.",
     ["WoW заблокировал объявление."] = "WoW blocked the announcement.",
     ["Заметка"] = "Note",
-    ["Поиск доступен"] = "Search ready",
     ["Идёт поиск"] = "Searching",
     ["Клик в мире или клавиша · поиск"] = "World click or key · search",
     ["Клик в мире или клавиша · личка"] = "World click or key · whisper",
     ["Клик в мире или клавиша · приглашение"] = "World click or key · invite",
     ["Клик в мире или клавиша · объявление"] = "World click or key · announce",
-    ["Пауза поиска"] = "Search cooldown",
-    ["Личка в очереди"] = "Whisper queued",
-    ["Подтверждение"] = "Confirming",
-    ["Пауза отправки"] = "Send cooldown",
     ["Поиск после боя"] = "Search after combat",
     ["Пауза в PvP"] = "Paused in PvP",
-    ["Пауза при вводе"] = "Paused while typing",
     ["Чат ограничен"] = "Chat restricted",
-    ["Инвайт в очереди"] = "Invite queued",
-    ["Открыто окно Who"] = "Who window open",
-    ["Общий чат готов"] = "General post ready",
     ["Смена локации"] = "Changing zone",
     ["Кандидаты"] = "Candidates",
     ["Ответы (%d)"] = "Replies (%d)",
@@ -284,7 +275,6 @@ local english = {
     ["Кого"] = "Target",
     ["Когда"] = "When",
     ["Неизвестно"] = "Unknown",
-    ["По классам"] = "By class",
     ["Статистика гильдии"] = "Guild statistics",
     ["Уровни персонажей"] = "Character levels",
     ["Средний уровень"] = "Average level",
@@ -310,8 +300,6 @@ local english = {
     ["Класс"] = "Class",
     ["Всего"] = "Total",
     ["Онлайн"] = "Online",
-    ["Доля состава"] = "Roster share",
-    ["Класс %d"] = "Class %d",
     ["Класс: %s ×"] = "Class: %s ×",
     ["Загружено: %d / %d"] = "Loaded: %d / %d",
     ["~%d дн. назад"] = "~%d d ago",
@@ -467,12 +455,19 @@ local scriptFontPaths = {}
 local findScriptFont, fontProbe
 local isSecret = issecretvalue or function() return false end
 
+local function savedSettings()
+    local db = GuildWelcomeForeverDB
+    if not isSecret(db) and type(db) == "table" then return db end
+end
+
 function Localization.AddTranslations(locale, translations)
     catalogs[locale] = translations
 end
 
 function Localization.Get()
-    local saved = GuildWelcomeForeverDB and GuildWelcomeForeverDB.forceLocale
+    local db = savedSettings()
+    local saved = db and db.forceLocale
+    if isSecret(saved) then return "auto" end
     if saved == "enGB" then return "enUS" end
     return names[saved] and saved or "auto"
 end
@@ -483,8 +478,9 @@ function Localization.Resolve(value)
 end
 
 function Localization.GetMessageLanguage()
-    local saved = GuildWelcomeForeverDB and GuildWelcomeForeverDB.messageLocale
-    return names[saved] and saved or "auto"
+    local db = savedSettings()
+    local saved = db and db.messageLocale
+    return not isSecret(saved) and names[saved] and saved or "auto"
 end
 
 function Localization.MessageLocale()
@@ -591,18 +587,21 @@ function Localization.ObserveMessages(callback)
 end
 
 function Localization.SetMessageLanguage(value)
-    if not GuildWelcomeForeverDB or (value ~= "auto" and not names[value]) then return false end
+    local db = savedSettings()
+    if not db or isSecret(value) or (value ~= "auto" and not names[value]) then return false end
     if Localization.GetMessageLanguage() == value then return true end
-    GuildWelcomeForeverDB.messageLocale = value
+    db.messageLocale = value
     for _, observer in ipairs(messageObservers) do observer() end
     return true
 end
 
 function Localization.Set(value)
-    if not GuildWelcomeForeverDB or (value ~= "auto" and not names[value]) then return false end
-    if GuildWelcomeForeverDB.forceLocale == value then return true end
+    local db = savedSettings()
+    if not db or isSecret(value) or (value ~= "auto" and not names[value]) then return false end
+    local saved = db.forceLocale
+    if not isSecret(saved) and saved == value then return true end
     local oldMessageLocale = Localization.MessageLocale()
-    GuildWelcomeForeverDB.forceLocale = value
+    db.forceLocale = value
     for control, font in pairs(fonts) do applyFont(control, font.size, font.value) end
     for control, source in pairs(bindings) do control:SetText(Localization.Text(source)) end
     if Localization.MessageLocale() ~= oldMessageLocale then

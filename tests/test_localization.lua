@@ -28,6 +28,18 @@ assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
 local Locale = addon.Localization
 assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
 
+do
+    local saved = GuildWelcomeForeverDB
+    for _, malformed in ipairs({ true, 7, "malformed" }) do
+        GuildWelcomeForeverDB = malformed
+        equal(Locale.Get(), "auto")
+        equal(Locale.GetMessageLanguage(), "auto")
+        assert(not Locale.Set("ruRU") and not Locale.SetMessageLanguage("ruRU"))
+        equal(GuildWelcomeForeverDB, malformed)
+    end
+    GuildWelcomeForeverDB = saved
+end
+
 local control = font()
 assert(Locale.Font(control, 14))
 Locale.Bind(control, "Кандидаты")
