@@ -87,7 +87,8 @@ function methods:SetBackdropColor(...) self.backdropColor = { ... } end
 function methods:SetFrameStrata(strata) self.strata = strata end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
-function methods:GetEffectiveScale() return 1 end
+function methods:SetScale(scale) self.scale = scale end
+function methods:GetEffectiveScale() return rawget(self, "scale") or 1 end
 function methods:GetCenter() return 640, 400 end
 function methods:HookScript(event, action)
     local previous = self.scripts[event]
@@ -367,9 +368,24 @@ if fullRuntime then
 
         click(badge.expand)
         equal(panel.advancedView:IsShown(), false)
+        assert(not rawget(panel, "mainNotice"), "settings must have no trailing status footer")
+        UIParent:SetSize(550, 360)
+        emit("DISPLAY_SIZE_CHANGED")
+        equal(panel.point[1], "TOP")
+        local anchor, scale = panel.point[5], panel:GetEffectiveScale()
+        assert(scale < 1 and panel.fitHeight * scale <= UIParent:GetHeight())
+        for _, name in ipairs({ "candidates", "replies", "statistics", "settings" }) do
+            click(panel.navigation[name])
+            equal(panel.point[5], anchor)
+            equal(panel:GetEffectiveScale(), scale)
+        end
         local basicHeight = panel.height
         click(panel.advancedToggle)
         assert(panel.advancedView:IsShown() and panel.height > basicHeight)
+        equal(panel.point[5], anchor)
+        equal(panel:GetEffectiveScale(), scale)
+        UIParent:SetSize(1280, 800)
+        emit("DISPLAY_SIZE_CHANGED")
         local tooLong = string.rep("a", 245) .. "{first}"
         panel.template:SetText(tooLong)
         equal(panel.saveWhisper.enabled, false)
@@ -741,7 +757,7 @@ if fullRuntime then
         CanGuildInvite = function() return false end
         click(badge.quickReplies)
         equal(badge.command.shown, false)
-        assert(panel.mainNotice.text:find("права приглашать", 1, true))
+        assert(panel.status.text:find("права приглашать", 1, true))
         CanGuildInvite = checkInvite
         click(badge.quickReplies)
         equal(badge.command.focused, true)
@@ -978,6 +994,16 @@ equal(panel.navigation.statistics.text, "Мои итоги")
 local basicSettingsHeight = panel.height
 assert(basicSettingsHeight < 430 and not panel.advancedView:IsShown())
 assert(panel.minimum.parent == panel.settingsView and panel.repeatButtons.month.parent == panel.settingsView)
+do
+    local message
+    UIErrorsFrame = { AddMessage = function(_, text) message = text end }
+    local template = panel.template:GetText()
+    panel.template:SetText("/invalid")
+    click(panel.sessionToggle)
+    assert(message and message:find("команды", 1, true), "start validation stays visible without a settings footer")
+    panel.template:SetText(template)
+    UIErrorsFrame = nil
+end
 assert(panel.language.parent == panel.advancedView and panel.perRound.parent == panel.advancedView)
 click(panel.advancedToggle)
 assert(panel.advancedView:IsShown() and panel.height > basicSettingsHeight)
@@ -1226,7 +1252,7 @@ worldClick()
 equal(#contacts, 4)
 advance(1)
 equal(panel.sessionToggle.text, "Стоп")
-assert(panel.mainNotice.text:find("не подтвердил", 1, true))
+assert(panel.status.text:find("не подтвердил", 1, true))
 assert(GuildWelcomeForeverDB.recruitment[guild].history["тихий игрок"].awaitingEcho)
 emit("CHAT_MSG_WHISPER_INFORM", contacts[4].message, "Тихий Игрок")
 equal(GuildWelcomeForeverDB.recruitment[guild].history["тихий игрок"].awaitingEcho, nil)
@@ -1241,7 +1267,7 @@ advance(1)
 sendMode = "forbidden"
 worldClick()
 equal(panel.sessionToggle.text, "Стоп")
-assert(panel.mainNotice.text:find("WoW заблокировал", 1, true))
+assert(panel.status.text:find("WoW заблокировал", 1, true))
 equal(GuildWelcomeForeverDB.recruitment[guild].history["блокированный игрок"], nil)
 
 advance(1)
@@ -1260,7 +1286,7 @@ for index = 1, 3 do
     end
 end
 equal(panel.sessionToggle.text, "Стоп")
-assert(panel.mainNotice.text:find("через 36 сек.", 1, true))
+assert(panel.status.text:find("через 36 сек.", 1, true))
 advance(35)
 worldClick()
 equal(searchCallback, failure)
@@ -1489,7 +1515,7 @@ blockInvite = true
 worldClick()
 equal(#invites, beforeBlock)
 equal(panel.sessionToggle.text, "Стоп")
-assert(panel.mainNotice.text:find("заблокировал приглашение", 1, true))
+assert(panel.status.text:find("заблокировал приглашение", 1, true))
 advance(29)
 blockInvite = false
 worldClick()
@@ -2184,13 +2210,13 @@ searchCallback({ { name = oldSessionCandidate, guild = "", level = 21 } }, nil, 
 sendMode = "silent"
 advance(1)
 worldClick()
-assert(panel.mainNotice.text:find("подтверждение лички", 1, true))
+assert(panel.status.text:find("подтверждение лички", 1, true))
 click(panel.sessionToggle)
 advance(1)
 click(panel.sessionToggle)
-assert(panel.mainNotice.text:find("Рекрутинг запущен", 1, true))
+assert(panel.status.text:find("Рекрутинг запущен", 1, true))
 advance(9)
-assert(panel.mainNotice.text:find("Рекрутинг запущен", 1, true), panel.mainNotice.text)
+assert(panel.status.text:find("Рекрутинг запущен", 1, true), panel.status.text)
 local previousSessionSearch = searchCallback
 worldClick()
 assert(searchCallback ~= previousSessionSearch, "the new session resumes once old confirmation window ends")

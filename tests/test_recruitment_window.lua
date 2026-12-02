@@ -515,4 +515,21 @@ do
     near(window.anchor.y, screenHeight * 0.2, "the modern top record restores without its legacy y")
 end
 
+do
+    local window, handle = makePanel(), makeRegion()
+    local prefs = { recruiter = { x = 0, top = -0.5 } }
+    function window:SetPoint(point, _, _, x, y)
+        equal(point, "TOP", "recruiter clamps its top anchor")
+        self.anchor = { x = x, y = y }
+    end
+    local maxHeight = 600
+    local screenHeight = UIParent.height * UIParent.scale / window.scale
+    assert(layout.Attach(window, handle, prefs, "recruiter", nil, maxHeight))
+    local top = window.anchor.y
+    near(top, maxHeight - screenHeight / 2, "short views leave space for the tallest view")
+    window.height = maxHeight
+    assert(layout.Reflow(window))
+    near(window.anchor.y, top, "taller views restore the same top near the bottom of the screen")
+end
+
 print("RecruitmentWindow: all placement assertions passed")

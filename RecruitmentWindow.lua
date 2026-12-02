@@ -147,11 +147,12 @@ local function restore(frame, position, state, request)
         if not savedTop then y = clamp(saved.y, 0.5) * height end
     end
     if state.topOffset then
-        -- Interpret legacy center offsets using the initial roster height.
+        -- Interpret legacy center offsets using the initial window height.
         y = y + state.topOffset
         if geometry then
             if savedTop then y = clamp(savedTop, 0.5) * height end
-            y = math.min(height / 2, math.max(frameHeight - height / 2, y))
+            local reservedHeight = math.max(frameHeight, state.reservedHeight or 0)
+            y = math.min(height / 2, math.max(reservedHeight - height / 2, y))
         end
     elseif geometry then
         y = clamp(y, math.max(0, (height - frameHeight) / 2))
@@ -266,6 +267,8 @@ function layout.Attach(frame, handle, settings, key, defaultPosition, anchorTop)
         local height = frame:GetHeight()
         if not finite(height) or height <= 0 then return false end
         state.topOffset = height / 2
+        -- Leave room for taller views even when this window is dragged while short.
+        if finite(anchorTop) and anchorTop > 0 then state.reservedHeight = anchorTop end
     end
     attached[frame] = state
     frame:SetMovable(true)

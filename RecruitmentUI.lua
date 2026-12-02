@@ -337,12 +337,14 @@ local function hasFreshCandidates(name)
     return state.candidatesAt and timestamp >= state.candidatesAt and timestamp - state.candidatesAt < candidateLifetime
 end
 
-local function display(text)
+local function display(text, alert)
     state.status = text
     if panel then
         panel.status:SetText(text or "")
-        panel.mainNotice:SetText(text or "")
         panel.whisperNotice:SetText(text or "")
+    end
+    if alert and text and UIErrorsFrame then
+        UIErrorsFrame:AddMessage(text, 1, 0.82, 0.59)
     end
 end
 
@@ -493,7 +495,6 @@ local function refresh()
         panel.empty:SetText(L("Согласия от тех, кому ты написал, появятся здесь."))
     end
     panel.status:SetText(state.status or "")
-    panel.mainNotice:SetText(state.status or "")
     panel.whisperNotice:SetText(state.status or "")
 
     for index, row in ipairs(panel.rows) do
@@ -697,9 +698,9 @@ local function levelFilter(low, high, suffix)
     return ("%d-%d"):format(low, high) .. suffix
 end
 
-local function searchCriteria(automated)
+local function searchCriteria(automated, alert)
     local guild = syncGuild()
-    if not guild then display(L("Для рекрутинга нужно состоять в гильдии.")) refresh() return end
+    if not guild then display(L("Для рекрутинга нужно состоять в гильдии."), alert) refresh() return end
     local model, session, guildKey = state.model, state.session, state.guildKey
     local options = automated and session.options
     local low, high, localZone
@@ -709,11 +710,11 @@ local function searchCriteria(automated)
     if localZone then suffix, zone = zoneSuffix() end
     if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
     if not low then
-        display(L("Укажи диапазон уровней от 1 до 60."))
+        display(L("Укажи диапазон уровней от 1 до 60."), alert)
         return
     end
     if not suffix then
-        display(L("Текущая зона недоступна. Попробуй поиск по всему миру."))
+        display(L("Текущая зона недоступна. Попробуй поиск по всему миру."), alert)
         return
     end
     return levelFilter(low, high, suffix), guild, low, high, localZone, suffix, zone
@@ -1410,33 +1411,33 @@ end
 local function toggleSession()
     if state.session and state.session.running then stopSession(L("Отправка и поиск остановлены.")) return end
     local model, previous = state.model, state.session
-    if not syncGuild() then display(L("Рекрутинг доступен участникам гильдии.")) return end
-    if state.model ~= model then display(L("Гильдия изменилась. Проверь настройки и нажми «Старт» снова.")) return end
-    local filter, guild, low, high, localZone = searchCriteria()
+    if not syncGuild() then display(L("Рекрутинг доступен участникам гильдии."), true) return end
+    if state.model ~= model then display(L("Гильдия изменилась. Проверь настройки и нажми «Старт» снова."), true) return end
+    local filter, guild, low, high, localZone = searchCriteria(false, true)
     if not filter then return end
     local publicLocale = Locale.MessageLocale()
     local template = panel.template:GetText()
     local preview, err = state.model:Render(sampleName, guild, template)
-    if not preview then display(err) return end
+    if not preview then display(err, true) return end
     local publicTemplate = panel.announcementTemplate:GetText()
     local announcementEnabled = state.model:IsAnnouncementEnabled()
     if announcementEnabled then
         local message, publicError = state.model:RenderAnnouncement(guild, publicTemplate)
         if not message then
             announcementNotice(publicError)
-            display(L("Проверь текст объявления в настройках общего чата."))
+            display(L("Проверь текст объявления в настройках общего чата."), true)
             return
         end
     end
     local perRound, delay = tonumber(panel.perRound:GetText()), tonumber(panel.delay:GetText())
     local validRound, validDelay = Session.Pacing(perRound, delay)
     if perRound ~= validRound or delay ~= validDelay then
-        display(L("Укажи 1–5 личек за раунд и паузу 5–60 секунд."))
+        display(L("Укажи 1–5 личек за раунд и паузу 5–60 секунд."), true)
         return
     end
     local wantsInvites = panel.autoInvite:GetChecked() == true
     if not C_Timer or not C_Timer.After then
-        display(L("Клиент ещё загружает API рекрутинга."))
+        display(L("Клиент ещё загружает API рекрутинга."), true)
         return
     end
     local timestamp, elapsed = now(), runtimeClock()
@@ -1646,6 +1647,10 @@ local function divider(frame, y)
     Window.Rule(frame, 18, 18, y)
 end
 
+local function fitRecruiter(frame)
+    Window.Fit(frame, panelWidth, frame.fitHeight)
+end
+
 resizePanel = function(rowCount, candidateView)
     local listBottom, statusTop, buttonsTop
     local height = panelHeight
@@ -1665,7 +1670,6 @@ resizePanel = function(rowCount, candidateView)
     if panel.currentHeight == height then return end
     panel.currentHeight = height
     panel:SetSize(panelWidth, height)
-    Window.Fit(panel, panelWidth, height)
     if not listBottom then return end
     for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.command }) do
         item:ClearAllPoints()
@@ -1932,7 +1936,7 @@ local function activateCompact(request)
                 if model ~= state.model then return end
                 if allowed == false then
                     closeCompactCommand()
-                    display(L("У твоего ранга нет права приглашать в гильдию."))
+                    display(L("У твоего ранга нет права приглашать в гильдию."), true)
                     return
                 end
                 local reply = model:GetReplies(now(), runtimeClock())[1]
@@ -2235,7 +2239,10 @@ local function build()
         end
         menuEnd = 299
     end
-    panel.settingsHeight = menuEnd + 73
+    panel.settingsHeight = menuEnd + 46
+    local detailHeight = detailListTop + detailRowHeight + (pageSize - 1) * detailRowStep + 45 + 34 + 38
+    panel.fitHeight = math.max(panel.settingsHeight + panel.advancedHeight, detailHeight, statisticsHeight,
+        whisperHeight, announcementHeight) + navigationHeight
     advanced:SetPoint("TOPLEFT", settingsView, "TOPLEFT", 0, -menuEnd - 40)
     panel.advancedToggle = button(settingsView, "Дополнительно", 170, 18, -menuEnd - 8, function(control)
         local expanded = not advanced:IsShown()
@@ -2252,9 +2259,6 @@ local function build()
         resizePanel()
     end)
     panel.advancedToggle.indicator = label(panel.advancedToggle, "+", 14, "RIGHT", -8, 0)
-    panel.mainNotice = label(settingsView, "", 13, "BOTTOMLEFT", 18, 12)
-    panel.mainNotice:SetWidth(384)
-    panel.mainNotice:SetMaxLines(2)
     local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
         label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
         local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
@@ -2435,7 +2439,8 @@ local function build()
         end
     end)
     panel:SetScript("OnUpdate", updateVisibleStatus)
-    Window.Attach(panel, handle, GuildWelcomeForeverDB, "recruitmentWindowPosition")
+    fitRecruiter(panel)
+    Window.Attach(panel, handle, GuildWelcomeForeverDB, "recruitmentWindowPosition", nil, panel.fitHeight)
     tinsert(UISpecialFrames, panel:GetName())
     return panel
 end
@@ -2467,7 +2472,7 @@ local function showRecruitment(view, request)
         display(L("Список кандидатов устарел. Обнови поиск /who."))
     end
     if state.navigation ~= request or (view and not showView(view, request)) then return false end
-    Window.Fit(panel, panelWidth, panel.currentHeight or panelHeight + navigationHeight)
+    if not panel:IsShown() then fitRecruiter(panel) end
     if state.navigation ~= request then return false end
     panel:Show()
     if not panel:IsShown() or state.navigation ~= request then return false end
@@ -2542,7 +2547,7 @@ end
 
 local function reflowVisibleWindows()
     if panel and panel:IsShown() then
-        Window.Reflow(panel, function(frame) Window.Fit(frame, panelWidth, frame.currentHeight or panelHeight + navigationHeight) end)
+        Window.Reflow(panel, fitRecruiter)
     end
     if compact and compact:IsShown() then
         Window.Reflow(compact, function(frame) Window.Fit(frame, compactWidth, compactHeight) end)
