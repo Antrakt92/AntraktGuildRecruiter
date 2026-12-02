@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.6.0 — 2026-12-02
+
+- Open **Guild statistics** for class icons, online counts, the average level, and the level distribution. Drag the level range to update class counts. Click a class to open the roster with the same range.
+- Recruitment settings are grouped under **Advanced**, and **My stats** has its own tab. The compact panel gives a clearer view of the current recruitment status.
+- The roster shrinks from the bottom after a member is removed, keeping the row buttons in place. Guild management also preserves tracked tenure and protection when duplicate member records are reconciled.
+- Fresh `/who` results can withdraw stale recruitment drafts while preserving your edits. Replies retain their order across server clock adjustments, and old contact records keep their invitation status after migration.
+- General announcements check that the channel is still current, and welcome drafts stay in the correct chat field. Language selection handles unavailable fonts and invalid saved preferences.
+
 ## 1.5.0 — 2026-12-01
 
 - Open **By class** in Guild Management to see class icons, member counts, online counts, and each class’s share of the guild. Select a class to filter the roster. Percentages stay hidden when the game cannot provide a reliable total.
