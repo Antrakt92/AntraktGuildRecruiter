@@ -552,6 +552,53 @@ do
     end
 end
 
+do
+    local config = {}
+    local replies = Model.New(config)
+    local explicit = {
+        "g invite", "guild inv me", "inv me to guild", "send inv plz", "Hey there, send me an inv!",
+        "hello, drop me an invite", "yeah, throw me an invite, thx",
+        "could you invite me", "Hey! Can I join, please?", "can you send me an invite pls?",
+        "could I join your guild?", "yeah, guild invite?", "I'd like a guild invite",
+    }
+    for index, message in ipairs(explicit) do
+        local name = "English Explicit " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1900), message)
+        equal(response.message, message, "display the original English reply")
+    end
+
+    local short = { "im in", "i am in", "lets go", "i'm down", "im down", "go for it",
+        "yeah, sounds good", "sure, inv plz", "yes please i'm in", "hey, yeah inv" }
+    for index, message in ipairs(short) do
+        local name, late = "English Short " .. index, "English Expired " .. index
+        assert(replies:RecordWhisper(name, now))
+        assert(replies:RecordWhisper(late, now))
+        assert(replies:RecordReply(name, message, now + 1799), message)
+        equal(replies:RecordReply(late, message, now + 1800), nil, "casual assent still expires after 30 minutes")
+    end
+    replies = Model.New(config)
+    equal(replies:GetReplyCount(now + 1901), #explicit + #short, "new English replies survive reload")
+
+    local announcements = Model.New({})
+    assert(announcements:ReserveAnnouncement(now))
+    announcements:ConfirmAnnouncement(now, false)
+    assert(announcements:RecordReply("English Announcement", "hey there, can I join please?", now + 1, true))
+    announcements:ConfirmAnnouncement(now, true)
+    equal(announcements:RecordReply("Public Casual", "yeah sounds good", now + 1, true), nil, "casual assent needs private context")
+
+    local name = "English Qualified"
+    assert(replies:RecordWhisper(name, now))
+    for _, message in ipairs({"ty", "hey there", "inv?", "send me an inv later", "yeah sounds good maybe",
+        "can you invite my friend?", "can I join after raid?", "drop me an invite tomorrow", "don't invite me yet"}) do
+        equal(replies:RecordReply(name, message, now + 1), nil, message)
+    end
+    local _, withdrawn = replies:RecordReply("English Explicit 1", "Hey, don't invite me yet", now + 1901)
+    equal(withdrawn, "withdrawn", "a pending reply can be deferred")
+    local _, declined = replies:RecordReply("English Explicit 2", "no, thx!", now + 1901)
+    equal(declined, "withdrawn", "shorthand refusals withdraw consent")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
