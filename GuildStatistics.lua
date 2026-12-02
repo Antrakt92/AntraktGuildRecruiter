@@ -6,7 +6,7 @@ local isSecret = issecretvalue or function() return false end
 local maxLevel = 60
 local classIDs = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true,
     [7] = true, [8] = true, [9] = true, [11] = true }
-local levelRanges = { { 60, 60 }, { 50, 59 }, { 40, 49 }, { 30, 39 }, { 20, 29 }, { 1, 19 }, {} }
+local levelRanges = { { 60, 60 }, { 50, 59 }, { 40, 49 }, { 30, 39 }, { 20, 29 }, { 1, 19 } }
 local conflicting = {}
 
 local function clean(value, kind)
@@ -31,12 +31,10 @@ end
 
 local function levelGroup(groups, level)
     if level then
-        for index = 1, #groups - 1 do
-            local group = groups[index]
+        for _, group in ipairs(groups) do
             if level >= group.min and level <= group.max then return group end
         end
     end
-    return groups[#groups]
 end
 
 local function newResult()
@@ -82,15 +80,16 @@ function Statistics.Build(roster)
         end
         local level = member.level ~= conflicting and member.level or nil
         local bucket = levelGroup(result.levels, level)
-        group.total, bucket.total, result.loaded = group.total + 1, bucket.total + 1, result.loaded + 1
+        group.total, result.loaded = group.total + 1, result.loaded + 1
         if member.isOnline == true then
-            group.online, bucket.online, result.online = group.online + 1, bucket.online + 1, result.online + 1
+            group.online, result.online = group.online + 1, result.online + 1
+            if bucket then bucket.online = bucket.online + 1 end
         elseif member.isOnline ~= false then
             result.unknownPresence = result.unknownPresence + 1
         end
         if level then
+            bucket.total = bucket.total + 1
             levelSum = levelSum + level
-            result.maxLevel = math.max(result.maxLevel or 0, level)
             if level == maxLevel then result.atCap = result.atCap + 1 end
         else
             result.unknownLevel = result.unknownLevel + 1

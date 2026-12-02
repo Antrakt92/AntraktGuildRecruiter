@@ -1158,7 +1158,7 @@ end
 local statisticsWidth, chartsTop, chartRowHeight = 844, 144, 24
 local classChartWidth, levelChartWidth = 444, 348
 local chartTop, chartBottom = 54, 10
-local plotBase, plotHeight, levelColumn = 166, 113, 41
+local plotBase, plotHeight, levelColumn = 166, 113, 47
 
 local function fitClasses(frame)
     Window.Fit(frame, statisticsWidth, frame:GetHeight())
@@ -1177,18 +1177,20 @@ local function chartSection(parent, x, y, width, height)
     return frame
 end
 
-local function metric(parent, x, title, highlight)
+local function metric(parent, x, title, highlight, withNote)
     local metric = chartSection(parent, x, -67, 198, 58)
     label(metric, 0, 0, 196, title, "GameFontNormal")
     metric.value = label(metric, 0, -19, 63, "", "GameFontNormalLarge")
     metric.value:SetHeight(34)
     Locale.Font(metric.value, 28)
     metric.value:SetTextColor(unpack(highlight))
-    metric.note = label(metric, 67, -21, 130)
-    metric.note:SetHeight(30)
-    metric.note:SetMaxLines(2)
-    Locale.Font(metric.note, 12)
-    metric.note:SetTextColor(0.71, 0.66, 0.57)
+    if withNote then
+        metric.note = label(metric, 67, -21, 130)
+        metric.note:SetHeight(30)
+        metric.note:SetMaxLines(2)
+        Locale.Font(metric.note, 12)
+        metric.note:SetTextColor(0.71, 0.66, 0.57)
+    end
     return metric
 end
 
@@ -1271,10 +1273,11 @@ local function paintLevelColumn(column, band, total, maximum)
     column.total:ClearAllPoints()
     column.total:SetPoint("BOTTOM", column.bar, "TOP", 0, 2)
     column.total:SetText(tostring(band.total))
-    column.className:SetText(band.min == nil and "?" or band.min == band.max and tostring(band.min)
+    column.className:SetText(band.min == band.max and tostring(band.min)
         or ("%d–%d"):format(band.min, band.max))
     column.online:SetText(tostring(band.online))
     column.percent:SetText(total and ("%.1f%%"):format(100 * band.total / total) or "—")
+    column.percent:SetShown(total ~= nil)
 end
 
 local function paintChartRow(row, name, group, total, maximum, r, g, b)
@@ -1336,8 +1339,10 @@ renderClasses = function()
     for _, band in ipairs(statistics.levels) do levelMaximum = math.max(levelMaximum, band.total) end
 
     local hasMembers = statistics.loaded > 0
+    local hasLevels = statistics.averageLevel ~= nil
     local total = statistics.total
     local denominator = statistics.complete and total or nil
+    local levelDenominator = statistics.unknownLevel == 0 and denominator or nil
     frame.guildName:SetText(current and current.name or "")
     local status = ""
     if not hasMembers then
@@ -1345,23 +1350,23 @@ renderClasses = function()
     elseif not total then
         status = L("Загружено участников: %d"):format(statistics.loaded)
     elseif not statistics.complete then
-        status = L("Загружено: %d / %d · онлайн: %d"):format(statistics.loaded, total, statistics.online)
+        status = L("Загружено: %d / %d"):format(statistics.loaded, total)
     end
     frame.summary:SetText(status)
     frame.metrics[1].value:SetText(hasMembers and tostring(total or statistics.loaded) or "—")
     frame.metrics[2].value:SetText(onlineCount(statistics))
-    frame.metrics[3].value:SetText(statistics.maxLevel and tostring(statistics.maxLevel) or "—")
-    local levelNote = statistics.maxLevel and L("На уровне 60: %d"):format(statistics.atCap) or ""
-    local partialLevels = statistics.maxLevel and (not statistics.complete or statistics.unknownLevel > 0)
-    local levelCoverage = partialLevels and L("По доступным данным") or ""
-    if partialLevels then levelNote = levelCoverage .. "\n" .. levelNote end
-    frame.metrics[3].note:SetText(levelNote)
-    frame.metrics[4].value:SetText(statistics.averageLevel and ("%.1f"):format(statistics.averageLevel) or "—")
-    frame.metrics[4].note:SetText(levelCoverage)
-    frame.empty:SetShown(not hasMembers)
+    local levelCap = "—"
+    if levelDenominator then
+        levelCap = tostring(statistics.atCap)
+    elseif statistics.atCap > 0 then
+        levelCap = "≥ " .. statistics.atCap
+    end
+    frame.metrics[3].value:SetText(levelCap)
+    frame.metrics[4].value:SetText(hasLevels and ("%.1f"):format(statistics.averageLevel) or "—")
+    frame.metrics[4].note:SetText(hasLevels and not levelDenominator and L("По доступным данным") or "")
     frame.classChart:SetShown(hasMembers)
-    frame.levelChart:SetShown(hasMembers)
-    frame.hint:SetShown(hasMembers)
+    frame.levelChart:SetShown(hasLevels)
+    frame.levelPercent:SetShown(levelDenominator ~= nil)
     if not ownsRender() then return end
 
     for index, group in ipairs(statistics.classes) do
@@ -1378,19 +1383,19 @@ renderClasses = function()
         frame.entries[index].classID = nil
         frame.entries[index]:Hide()
     end
-    for index, band in ipairs(statistics.levels) do
+    for index, band in ipairs(hasLevels and statistics.levels or {}) do
         local column = frame.levelEntries[index]
         if not column then
             column = createLevelColumn(frame.levelChart, index)
             frame.levelEntries[index] = column
         end
-        paintLevelColumn(column, band, denominator, levelMaximum)
+        paintLevelColumn(column, band, levelDenominator, levelMaximum)
         if not ownsRender() then return end
     end
-    local chartHeight = math.max(270, chartTop + #statistics.classes * chartRowHeight + chartBottom)
+    local chartHeight = math.max(hasLevels and 245 or 0, chartTop + #statistics.classes * chartRowHeight + chartBottom)
     frame.classChart:SetHeight(chartHeight)
     frame.levelChart:SetHeight(chartHeight)
-    local height = hasMembers and (chartsTop + chartHeight + 34) or (chartsTop + 51)
+    local height = hasMembers and (chartsTop + chartHeight + 12) or chartsTop
     if frame:GetHeight() ~= height then frame:SetHeight(height) fitClasses(frame) end
     if ownsRender() then frame.roster = current end
 end
@@ -1400,7 +1405,7 @@ local function openClasses()
     if not classWindow then
         local frame = CreateFrame("Frame", "GuildRecruiterForeverClasses", UIParent, "BackdropTemplate")
         frame:Hide()
-        frame:SetSize(statisticsWidth, chartsTop + 51)
+        frame:SetSize(statisticsWidth, chartsTop)
         frame:SetPoint("CENTER")
         frame:SetFrameStrata("DIALOG")
         frame:SetFrameLevel(panel:GetFrameLevel() + 5)
@@ -1416,8 +1421,8 @@ local function openClasses()
         frame.metrics = {
             metric(frame, 20, "Всего", { 0.95, 0.91, 0.82 }),
             metric(frame, 222, "Онлайн", { 0.72, 0.83, 0.69 }),
-            metric(frame, 424, "Макс. уровень", { 0.92, 0.77, 0.52 }),
-            metric(frame, 626, "Средний уровень", { 0.95, 0.91, 0.82 }),
+            metric(frame, 424, "На 60-м уровне", { 0.92, 0.77, 0.52 }),
+            metric(frame, 626, "Средний уровень", { 0.95, 0.91, 0.82 }, true),
         }
         Window.Rule(frame, 20, 20, -129)
         frame.classChart = chartSection(frame, 20, -chartsTop, classChartWidth, 100)
@@ -1432,15 +1437,7 @@ local function openClasses()
         for _, y in ipairs({ -56, -111, -plotBase }) do Window.Rule(frame.levelChart, 57, 4, y) end
         Window.Rule(frame.levelChart, 0, 4, -188)
         label(frame.levelChart, 0, -195, 59, "Онлайн", "GameFontNormal")
-        label(frame.levelChart, 0, -218, 59, "%", "GameFontNormal")
-        label(frame.levelChart, 16, -246, 323, "Уровень неизвестен", "GameFontNormal")
-        label(frame.levelChart, 0, -246, 12, "?", "GameFontNormal")
-
-        frame.empty = label(frame, 20, -chartsTop - 8, 780, "Статистика доступна после загрузки состава.")
-        frame.empty:SetTextColor(0.68, 0.78, 0.81)
-        frame.hint = label(frame, 20, 0, 780, "Нажми на класс, чтобы открыть список.", "GameFontDisableSmall")
-        frame.hint:ClearAllPoints()
-        frame.hint:SetPoint("BOTTOMLEFT", 20, 8)
+        frame.levelPercent = label(frame.levelChart, 0, -218, 59, "%", "GameFontNormal")
         frame.entries, frame.levelEntries, frame.revision = {}, {}, 0
         UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
         classWindow = frame
