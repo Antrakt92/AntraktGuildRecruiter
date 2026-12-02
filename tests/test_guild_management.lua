@@ -378,8 +378,19 @@ assert(rowFor(panel, member.name), "the row remains until the roster confirms re
 remove.scripts.OnMouseDown(remove, "LeftButton")
 remove.scripts.PreClick(remove, "LeftButton", false)
 assert(not remove.attributes.macrotext, "a second click must not repeat a pending removal")
+local function removeButtonY(row)
+    local height = panel:GetHeight()
+    local frameTop = UIParent:GetHeight() / 2 + (panel.point[5] or 0) * panel:GetEffectiveScale()
+    if panel.point[1] == "CENTER" then frameTop = frameTop + height * panel:GetEffectiveScale() / 2 end
+    return frameTop + (row.actionGroup.point[3] + row.remove.point[3]) * panel:GetEffectiveScale()
+end
+
+local firstRow = panel.rows[1]
+local previousHeight, buttonY = panel:GetHeight(), removeButtonY(firstRow)
 emit("CLUB_MEMBER_REMOVED", 200, 2)
 assert(not rowFor(panel, member.name) and panel.actionStatus.text:find("подтверждено", 1, true))
+assert(panel:GetHeight() < previousHeight, "confirmed removal can shrink the window")
+assert(removeButtonY(firstRow) == buttonY, "shrinking the roster must preserve the screen position of the row controls")
 local nextRemoval = assert(rowFor(panel, newcomer.name)).remove
 assert(nextRemoval.enabled and not nextRemoval.attributes.macrotext, "another participant requires another click")
 emit("CLUB_MEMBER_ADDED", 200, 2)
