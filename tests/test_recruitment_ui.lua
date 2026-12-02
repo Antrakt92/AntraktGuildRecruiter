@@ -174,6 +174,11 @@ ERR_GUILD_PLAYER_NOT_FOUND_S = 'Игрок "%s" не найден.'
 ERR_ALREADY_IN_GUILD_S = "Игрок %s уже в гильдии."
 LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S = 1126
 LE_GAME_ERR_ALREADY_IN_GUILD_S = 1104
+ERR_GUILD_DECLINE_S = "%1$s отклоняет приглашение в гильдию."
+ERR_GUILD_DECLINE_AUTO_S = "%s отклоняет все приглашения в гильдию."
+ERR_ALREADY_INVITED_TO_GUILD_S = "%s уже приглашён в гильдию."
+LE_GAME_ERR_GUILD_INVITE_S = 1102
+LE_GAME_ERR_GUILD_DECLINE_AUTO_S = 1110
 IsInGuild = function() return guildMembership end
 GetServerTime = function() return clock + serverOffset end
 GetTime = function() return clock end
@@ -884,13 +889,44 @@ if fullRuntime then
         inviteReceipt(missing, 100)
         emit("UI_ERROR_MESSAGE", 999, missing)
         equal(panel.status.text, previousStatus, "an ambiguous not-found message is ignored")
-        emit("UI_ERROR_MESSAGE", LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S, missing)
-        equal(panel.status.text, missing, "the native guild error appears beside the pending reply")
-        equal(badge.quickReplies.text, "Ответы · 1", "failed invites keep the reply available")
-        local alreadyGuilded = ERR_ALREADY_IN_GUILD_S:format("Альма Длинная")
-        inviteReceipt(alreadyGuilded, 101)
-        equal(panel.status.text, alreadyGuilded)
-        equal(badge.quickReplies.text, "Ответы · 1")
+        local outcome = arg[3]
+        if outcome then
+            local player = "Альма Длинная"
+            local expected = "dismissed"
+            if outcome == "offline" then
+                emit("UI_ERROR_MESSAGE", LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S, missing)
+                equal(panel.status.text, missing, "the native guild error remains visible")
+            elseif outcome == "declined" then
+                inviteReceipt(ERR_GUILD_DECLINE_S:gsub("%%1%$s", player), 101)
+            elseif outcome == "auto-declined" then
+                emit("UI_INFO_MESSAGE", LE_GAME_ERR_GUILD_DECLINE_AUTO_S, ERR_GUILD_DECLINE_AUTO_S:format(player))
+            elseif outcome == "already-invited" then
+                inviteReceipt(ERR_ALREADY_INVITED_TO_GUILD_S:format(player), 101)
+            elseif outcome == "already-in-guild" then
+                inviteReceipt(ERR_ALREADY_IN_GUILD_S:format(player), 101)
+            elseif outcome == "without-line-id" then
+                inviteReceipt(ERR_GUILD_INVITE_S:format(player), 0)
+                expected = "invited"
+            elseif outcome == "typed-success" then
+                emit("UI_INFO_MESSAGE", LE_GAME_ERR_GUILD_INVITE_S, ERR_GUILD_INVITE_S:format(player))
+                expected = "invited"
+            elseif outcome == "dismissed" then
+                badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
+                click(panel.finish)
+                click(panel.collapse)
+            else
+                error("Unknown test outcome: " .. outcome)
+            end
+            equal(badge.quickReplies.text, "Ответы · 0", "the outcome closes the reply")
+            equal(badge.replyGlow.shown, false)
+            equal(badge.command.shown, false)
+            equal(persistedProfile.history[addon.RecruitmentModel.NameKey(player)].status, expected)
+            equal(persistedProfile.statistics.guildInvites, 0)
+            emit("CHAT_MSG_WHISPER", consent, player)
+            equal(badge.quickReplies.text, "Ответы · 0", "the resolved contact cannot reopen the same reply")
+            print("GuildWelcomeForever: reply closed after " .. outcome)
+            return
+        end
         inviteReceipt("Ты пригласил Альма Длинная в группу.", 101)
         inviteReceipt("Ты пригласил Второй Игрок вступить в гильдию.", 103)
         equal(badge.quickReplies.text, "Ответы · 1", "a different invite must not remove this reply")
