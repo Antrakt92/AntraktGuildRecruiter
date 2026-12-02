@@ -460,10 +460,12 @@ local affirmativeReplies = {
 }
 
 local shortAnnouncementReplies = {
-    ["+"] = true, ["++"] = true, ["плюс"] = true, ["кидай"] = true, ["погнали"] = true, ["го"] = true, ["go"] = true,
+    ["+"] = true, ["++"] = true, ["плюс"] = true, ["кидай"] = true, ["погнали"] = true,
+    ["го"] = true, ["гоу"] = true, ["go"] = true,
 }
 local explicitInviteReplies = {
     ["ginv"] = true, ["приглашай"] = true, ["приглашайте"] = true, ["пригласи"] = true,
+    ["инвайти"] = true, ["инвайти меня"] = true, ["инвайтни"] = true, ["инвайтни меня"] = true,
     ["пригласи меня"] = true, ["приглашай в гильдию"] = true, ["пригласи в гильдию"] = true,
     ["хочу вступить"] = true, ["хочу в гильдию"] = true, ["вступлю"] = true,
     ["кидай инвайт"] = true, ["кинь инвайт"] = true, ["кидай приглашение"] = true,
@@ -490,7 +492,8 @@ local withdrawnReplies = {
     ["нет"] = true, ["нет спасибо"] = true,
     ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
     ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
-    ["не го"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
+    ["не инвайти"] = true, ["не инвайти меня"] = true, ["не инвайтни"] = true,
+    ["не го"] = true, ["не гоу"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
     ["передумал"] = true, ["передумала"] = true,
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
@@ -534,14 +537,18 @@ local function normalizedReply(value)
         if explicitInviteReplies[rest] then return message, rest end
     end
 
-    -- A combination is affirmative only when every word is a known short reply.
-    local count, action = 0, nil
+    -- Match bounded combinations of known words and keep explicit consent when present.
+    local count, explicit, short = 0, nil, nil
     for word in reply:gmatch("%S+") do
         count = count + 1
-        if count > 4 or (not affirmativeReplies[word] and not shortAnnouncementReplies[word]) then return message end
-        if shortAnnouncementReplies[word] then action = word end
+        if count > 4 or not isAffirmativeReply(word) then return message end
+        if explicitInviteReplies[word] then
+            explicit = word
+        elseif shortAnnouncementReplies[word] then
+            short = word
+        end
     end
-    if count >= 2 then return message, action end
+    if count >= 2 then return message, explicit or short end
     return message
 end
 
