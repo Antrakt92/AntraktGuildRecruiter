@@ -1220,4 +1220,59 @@ do
     equal(panel.preview.fontPath, "Fonts\\ARIALN.TTF")
 end
 
+do
+    guild, guildClubID, memberName, activeChat = "Chat Lockdown Guild", 980, "Waiting Member", nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CLUB_MEMBER_ADDED", guildClubID, 499)
+    panel:Show()
+    local originalChatInfo, open = C_ChatInfo, ChatFrameUtil.OpenChat
+    local attempts = 0
+    ChatFrameUtil.OpenChat = function(...)
+        attempts = attempts + 1
+        return open(...)
+    end
+    for _, probe in ipairs({
+        function() error("chat lockdown unavailable") end,
+        function() return nil end,
+    }) do
+        C_ChatInfo = { InChatMessagingLockdown = probe }
+        panel.prepare:OnClick()
+        equal(attempts, 0)
+        assert(notices[#notices]:find("Чат сейчас ограничен", 1, true))
+    end
+    local locked = false
+    C_ChatInfo = { InChatMessagingLockdown = function() return locked end }
+    for _, lockAfterRead in ipairs({ false, true }) do
+        locked = false
+        ChatFrameUtil.OpenChat = function(...)
+            local edit = open(...)
+            if lockAfterRead then
+                local read = edit.GetText
+                edit.GetText = function(self)
+                    locked = true
+                    return read(self)
+                end
+            else
+                locked = true
+            end
+            return edit
+        end
+        panel.prepare:OnClick()
+        equal(activeChat:GetText(), "")
+        equal(activeChat:GetChatType(), nil)
+        equal(panel.prepare.enabled, true)
+        activeChat = nil
+    end
+    ChatFrameUtil.OpenChat = function(...)
+        attempts = attempts + 1
+        return open(...)
+    end
+    C_ChatInfo = { InChatMessagingLockdown = function() return false end }
+    panel.prepare:OnClick()
+    equal(attempts, 1)
+    assert(activeChat:GetText():find("Waiting Member", 1, true))
+    panel:Hide()
+    C_ChatInfo, ChatFrameUtil.OpenChat = originalChatInfo, open
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

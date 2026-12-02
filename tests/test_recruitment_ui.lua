@@ -3088,4 +3088,164 @@ do
     assert(panel.navigation.replies.selected and panel.detailsView:IsShown())
     equal(panel.finish:GetText(), addon.Localization.Text("Закрыть отклик"))
 end
+do
+    byClub["12072"] = { announcementEnabled = false }
+    guild, clubID, guildMembership, activeEdit = "Unknown Chat Lock Guild", 12072, true, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    assert(addon.OpenRecruitment("candidates"))
+    click(panel.search)
+    searchCallback({ { name = "Candidate With Unreadable Chat", guild = "", level = 15 } }, nil, 1)
+    local lock = C_ChatInfo.InChatMessagingLockdown
+    C_ChatInfo.InChatMessagingLockdown = function() error("chat lock unavailable") end
+    click(panel.primary)
+    equal(activeEdit, nil)
+    assert(panel.status.text == addon.Localization.Text("Чат сейчас ограничен. Подготовь личку, когда ограничение снимется."))
+    C_ChatInfo.InChatMessagingLockdown = function() return nil end
+    click(panel.primary)
+    equal(activeEdit, nil)
+    C_ChatInfo.InChatMessagingLockdown = lock
+    click(panel.primary)
+    assert(activeEdit and activeEdit.target == "Candidate With Unreadable Chat")
+end
+for _, failure in ipairs({ "fit", "before showing", "after showing" }) do
+    assert(addon.OpenRecruitment("settings"))
+    local badge = assert(GuildRecruiterForeverCompact)
+    assert(not badge:IsShown())
+    local fit, show = addon.RecruitmentWindow.Fit, badge.Show
+    if failure == "fit" then
+        addon.RecruitmentWindow.Fit = function(frame, ...)
+            if frame == badge then error("badge fit failed") end
+            return fit(frame, ...)
+        end
+    else
+        badge.Show = function(self)
+            if failure == "after showing" then show(self) end
+            error("badge show failed")
+        end
+    end
+    click(panel.collapse)
+    addon.RecruitmentWindow.Fit, badge.Show = fit, show
+    assert(panel:IsShown() and not badge:IsShown(), "a failed badge transition lost the source: " .. failure)
+end
+do
+    local badge = GuildRecruiterForeverCompact
+    local hide = panel.Hide
+    panel.Hide = function() end
+    click(panel.collapse)
+    panel.Hide = hide
+    assert(panel:IsShown() and not badge:IsShown(), "a refused hide must leave only the original window")
+    local clear = panel.minimum.ClearFocus
+    panel.minimum.ClearFocus = function() error("source focus handler failed during native hide") end
+    click(panel.collapse)
+    panel.minimum.ClearFocus = clear
+    assert(not panel:IsShown() and badge:IsShown(), "a source hidden before an OnHide error must leave the badge visible")
+end
+do
+    byClub["12074"] = { announcementEnabled = false }
+    guild, clubID, guildMembership, activeEdit, chatLocked = "Manual Setup Lock Race", 12074, true, nil, false
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    assert(addon.OpenRecruitment("candidates"))
+    click(panel.search)
+    searchCallback({ { name = "Candidate Waiting For Native Chat", guild = "", level = 15 } }, nil, 1)
+    local open = ChatFrameUtil.OpenChat
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        chatLocked = true
+        return edit
+    end
+    click(panel.primary)
+    ChatFrameUtil.OpenChat = open
+    assert(activeEdit and activeEdit.kind == "SAY" and not activeEdit.target and activeEdit.text == "",
+        "new lockdown after opening must not change the native draft or route")
+end
+do
+    local profile = { announcementEnabled = true, recruitmentActive = true }
+    byClub["12075"] = profile
+    guild, clubID = "Lock During General Lookup", 12075
+    publicChannel, chatLocked, combat, activeEdit = 7, false, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local posted, lookups = #announcements, 0
+    local read = C_ChatInfo.GetGeneralChannelLocalID
+    C_ChatInfo.GetGeneralChannelLocalID = function()
+        lookups = lookups + 1
+        if lookups == 2 then
+            C_ChatInfo.GetGeneralChannelLocalID = read
+            chatLocked = true
+        end
+        return read()
+    end
+    worldClick()
+    C_ChatInfo.GetGeneralChannelLocalID = read
+    equal(lookups, 2)
+    assert(#announcements == posted and not profile.lastAnnouncementAt,
+        "new lockdown during General lookup cannot send or reserve the interval")
+end
+do
+    local name = "Candidate In Zone During Lock"
+    local profile = { announcementEnabled = false, recruitmentActive = true, localZone = true }
+    byClub["12076"] = profile
+    guild, clubID, chatLocked, activeEdit = "Local Candidate Chat Lock", 12076, false, nil
+    zone = "Zone Before Lock Change"
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    worldClick()
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local key, sent = addon.RecruitmentModel.NameKey(name), #contacts
+    local read = GetRealZoneText
+    GetRealZoneText = function()
+        local entry = profile.history[key]
+        if entry and entry.awaitingEcho then chatLocked = true end
+        return read()
+    end
+    advance(2)
+    worldClick()
+    GetRealZoneText = read
+    assert(chatLocked, "late native zone lookup must exercise the lock boundary")
+    assert(#contacts == sent and not profile.history[key], "late lockdown must roll back an unsent local whisper")
+end
+do
+    local profile = { announcementEnabled = true }
+    byClub["12077"] = profile
+    guild, clubID, chatLocked, activeEdit = "Unusable General Getter", 12077, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    assert(addon.OpenRecruitment("settings"))
+    local readChannel, sent = C_ChatInfo.GetGeneralChannelLocalID, #announcements
+    C_ChatInfo.GetGeneralChannelLocalID = function() error("General channel temporarily unreadable") end
+    searchCallback = nil
+    click(panel.sessionToggle)
+    assert(searchCallback and profile.recruitmentActive, "search must start despite an unusable General lookup")
+    assert(#announcements == sent and not profile.lastAnnouncementAt)
+    C_ChatInfo.GetGeneralChannelLocalID = readChannel
+end
+do
+    local profile = { announcementEnabled = true, recruitmentActive = true }
+    byClub["12078"] = profile
+    guild, clubID = "Channel Changed During Chat Lock Check", 12078
+    publicChannel, chatLocked, combat, activeEdit = 7, false, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local posted, lookups = #announcements, 0
+    local readChannel, readLock = C_ChatInfo.GetGeneralChannelLocalID, C_ChatInfo.InChatMessagingLockdown
+    C_ChatInfo.GetGeneralChannelLocalID = function()
+        lookups = lookups + 1
+        return readChannel()
+    end
+    C_ChatInfo.InChatMessagingLockdown = function()
+        if lookups >= 2 then publicChannel = 9 end
+        return readLock()
+    end
+    worldClick()
+    C_ChatInfo.GetGeneralChannelLocalID, C_ChatInfo.InChatMessagingLockdown = readChannel, readLock
+    assert(publicChannel == 9, "the chat lock query must exercise a late General ID change")
+    assert(#announcements == posted and not profile.lastAnnouncementAt,
+        "a changed General ID must not send to the old channel or reserve the interval")
+    advance(2)
+    worldClick()
+    equal(#announcements, posted + 1, "a stable General channel is eligible on the next input")
+    equal(announcements[#announcements].target, "9")
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
