@@ -507,6 +507,12 @@ do
     window.height = fullHeight
     window:Fire("OnShow")
     near(window.anchor.y, draggedTop, "the saved drag survives a roster height change")
+
+    prefs.roster = { x = 0.1, y = restricted, top = 0.2 }
+    assert(layout.Reflow(window))
+    local screenWidth = UIParent:GetWidth() * UIParent.scale / window.scale
+    near(window.anchor.x, screenWidth * 0.1, "the modern top record keeps x with an unreadable legacy y")
+    near(window.anchor.y, screenHeight * 0.2, "the modern top record restores without its legacy y")
 end
 
 print("RecruitmentWindow: all placement assertions passed")
