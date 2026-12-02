@@ -397,4 +397,87 @@ UIParent = screen
 equal(fitCalls, 3, "unavailable dimensions and protected combat never change scale")
 UIParent.width, UIParent.height = viewportWidth, viewportHeight
 
+do
+    local window, handle, prefs = makePanel(), makeRegion(), {}
+    assert(layout.Attach(window, handle, prefs, "hideWhileMoving"))
+    local start = window.StartMoving
+    function window:StartMoving()
+        start(self)
+        self:Fire("OnHide")
+    end
+    handle:Fire("OnDragStart", "LeftButton")
+    equal(window.stopCount, 1, "hide during StartMoving releases native drag")
+    handle:Fire("OnDragStop")
+    equal(window.stopCount, 1, "the already released drag is not stopped again")
+end
+
+do
+    local window, handle, prefs = makePanel(), makeRegion(), { nested = { x = 0.2, y = 0.1 } }
+    assert(layout.Attach(window, handle, prefs, "nested"))
+    local getScale = window.GetEffectiveScale
+    function window:GetEffectiveScale()
+        self.GetEffectiveScale = getScale
+        assert(layout.Reset(self, prefs, "nested"))
+        return getScale(self)
+    end
+    assert(not layout.Reflow(window), "superseded viewport reflow must stop")
+    near(window.anchor.x, 0, "superseded viewport reflow cannot undo nested reset")
+    equal(prefs.nested, nil, "the newer reset keeps its saved setting")
+end
+
+do
+    local window, handle, prefs = makePanel(), makeRegion(), { nested = { x = 0.2, y = 0.1 } }
+    assert(layout.Attach(window, handle, prefs, "nested"))
+    local stop = window.StopMovingOrSizing
+    function window:StopMovingOrSizing()
+        self.StopMovingOrSizing = stop
+        stop(self)
+        assert(layout.Reset(self, prefs, "nested"))
+    end
+    handle:Fire("OnDragStart", "LeftButton")
+    handle:Fire("OnDragStop")
+    equal(prefs.nested, nil, "the release cannot persist the position after a newer reset")
+end
+
+do
+    local window, handle, prefs = makePanel(), makeRegion(), { nested = { x = 0.2, y = 0.1 } }
+    function window:IsProtected() return true end
+    assert(layout.Attach(window, handle, prefs, "nested"))
+    handle:Fire("OnDragStart", "LeftButton")
+    local readCombat = InCombatLockdown
+    InCombatLockdown = function()
+        InCombatLockdown = readCombat
+        assert(layout.Reset(window, prefs, "nested"))
+        return false
+    end
+    handle:Fire("OnDragStop")
+    equal(prefs.nested, nil, "the combat check cannot supersede a newer reset")
+    equal(window.stopCount, 1, "the reset stops the drag only once")
+end
+
+do
+    local window, handle, prefs = makePanel(), makeRegion(), { nested = { x = 0.2, y = 0.1 } }
+    function window:IsProtected() return true end
+    assert(layout.Attach(window, handle, prefs, "nested"))
+    handle:Fire("OnDragStart", "LeftButton")
+    window.x, window.y = 680, 480
+    local getCenter = window.GetCenter
+    function window:GetCenter()
+        local x, y = getCenter(self)
+        self.GetCenter = getCenter
+        combat = false
+        assert(layout.Reset(self, prefs, "nested"))
+        return x, y
+    end
+    combat = true
+    handle:Fire("OnDragStop")
+    equal(window.stopCount, 1, "the reset stops the locked drag only once")
+    handle:Fire("OnDragStart", "LeftButton")
+    window.x, window.y = UIParent.width * UIParent.scale / window.scale / 2,
+        UIParent.height * UIParent.scale / window.scale / 2
+    handle:Fire("OnDragStop")
+    near(prefs.nested.x, 0, "an abandoned drop cannot replace the next horizontal position")
+    near(prefs.nested.y, 0, "an abandoned drop cannot replace the next vertical position")
+end
+
 print("RecruitmentWindow: all placement assertions passed")
