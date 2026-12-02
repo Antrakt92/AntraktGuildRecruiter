@@ -1,5 +1,11 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.7.0 — 2026-12-02
+
+- Play a sound when a new recruitment reply arrives. Toggle it under **Advanced → Notify on reply**. A repeated reply keeps its existing queue entry and stays quiet.
+- Recognize more Russian and English replies, including greetings, shorthand, and polite questions. For example, `привет, приглашай`, `+, гоу, приглашай, инвайти`, `sure, inv plz`, and `hey there, can I join please?` now work.
+- Explicit refusals such as `не инвайти` and `don't invite me yet` withdraw a pending reply. Phrases that ask to join later stay out of the queue.
+
 ## 1.6.0 — 2026-12-02
 
 - Open **Guild statistics** for class icons, online counts, the average level, and the level distribution. Drag the level range to update class counts. Click a class to open the roster with the same range.
