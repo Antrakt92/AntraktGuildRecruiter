@@ -702,15 +702,27 @@ if fullRuntime then
     keyDown("W")
     equal(#contacts, 1)
     keyUp("W")
-    local consent = foreverInvite and "Погнали, go!" or "да"
+    local replySounds, soundKit = 0, 880
+    if foreverInvite then
+        SOUNDKIT = { IG_PLAYER_INVITE = soundKit }
+        PlaySound = function(id)
+            equal(id, soundKit)
+            replySounds = replySounds + 1
+        end
+    end
+    local consent = foreverInvite and "Привет, приглашай!" or "да"
     emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
     equal(#notices, 0)
+    equal(replySounds, 0)
     emit("CHAT_MSG_WHISPER_INFORM", message, "Альма Длинная")
     if combatStart then serverOffset = -600 end
     emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
     equal(#notices, 1)
     if combatStart then serverOffset = 0 end
     if foreverInvite then
+        equal(replySounds, 1)
+        emit("CHAT_MSG_WHISPER", "Hi, invite me!", "Альма Длинная")
+        equal(replySounds, 1, "a repeated reply has no second sound")
         local initialContacts = #contacts
         advance(1)
         worldClick()
@@ -851,12 +863,15 @@ if fullRuntime then
         GuildRecruiterForeverManagement:Hide()
         local testedGuild = "Гильдия перед проверкой прав"
         guild = testedGuild
-        local testedName = "Старый Отклик"
-        GuildWelcomeForeverDB.recruitment[guild] = { history = {
+        local testedName, mutedName = "Старый Отклик", "Тихий Отклик"
+        local mutedKey = addon.RecruitmentModel.NameKey(mutedName)
+        local mutedProfile = { inviteOnReply = false, inviteOnReplyConfigured = true, history = {
+            [mutedKey] = { name = mutedName, contactedAt = clock },
             [addon.RecruitmentModel.NameKey(testedName)] = {
                 name = testedName, contactedAt = clock, status = "pending", message = "+", time = clock,
             },
         } }
+        GuildWelcomeForeverDB.recruitment[guild] = mutedProfile
         emit("PLAYER_GUILD_UPDATE")
         equal(badge.quickReplies.text, "Ответы · 1")
         CanGuildInvite = function()
@@ -907,6 +922,9 @@ if fullRuntime then
         equal(badge.command.text, "/ginvite " .. testedName)
         equal(badge.command.shown, true)
         equal(badge.summary.shown, false)
+        emit("CHAT_MSG_WHISPER", "Hello, invite me please!", mutedName)
+        equal(mutedProfile.history[mutedKey].status, "pending")
+        equal(replySounds, 1, "disabling reply notifications mutes new replies")
         io.write("GuildWelcomeForever: Forever reply queue and manual invite command passed\n")
         return
     end
