@@ -174,6 +174,8 @@ local function refresh()
     end
     if panel.previewRevision ~= revision then return end
     panel.preview:SetText(preview)
+    Locale.PaintTemplateSet(panel.welcomeSet)
+    if panel.previewRevision ~= revision then return end
     panel.status:SetText(queue[1] and (L("В очереди: %d. Следующий: %s")):format(#queue, queue[1].name)
         or L("Очередь пока пуста"))
     panel.length:SetText((L("%d / %d байт")):format(#message, limit))
@@ -425,11 +427,14 @@ local function buildPanel()
     hint:SetMaxLines(1)
     Locale.Bind(hint, "Шаблон: {name} — имя новичка, {guild} — гильдия")
 
+    panel.welcomeSet = makeLabel(panel, 13)
+    panel.welcomeSet:SetPoint("TOPLEFT", 16, -61)
+    panel.welcomeSet:SetTextColor(0.73, 0.69, 0.61)
     local editor = CreateFrame("EditBox", nil, panel)
     addon.RecruitmentWindow.StyleInput(editor)
     panel.editor = editor
-    editor:SetPoint("TOPLEFT", 20, -64)
-    editor:SetPoint("TOPRIGHT", -20, -64)
+    editor:SetPoint("TOPLEFT", 20, -79)
+    editor:SetPoint("TOPRIGHT", -20, -79)
     editor:SetHeight(28)
     editor:SetAutoFocus(false)
     editor:SetMaxLetters(255)
@@ -440,8 +445,8 @@ local function buildPanel()
 
     panel.preview = makeLabel(panel, 15)
     panel.previewLocale, panel.previewRevision = false, 0
-    panel.preview:SetPoint("TOPLEFT", 16, -105)
-    panel.preview:SetPoint("TOPRIGHT", -16, -105)
+    panel.preview:SetPoint("TOPLEFT", 16, -115)
+    panel.preview:SetPoint("TOPRIGHT", -16, -115)
     panel.preview:SetMaxLines(3)
     panel.status = makeLabel(panel, 14)
     panel.status:SetPoint("BOTTOMLEFT", 16, 56)

@@ -6,11 +6,11 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 [Report a problem](https://github.com/Antrakt92/AntraktGuildRecruiter/issues) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
-**Message language** selects the defaults for recruitment whispers, General announcements, and welcome messages. **Auto** follows the interface language. Save custom text in each language or use **Reset to default** in its editor.
+**Template set** selects the saved texts for recruitment whispers, General announcements, and welcomes. Each editor shows the active set and falls back to its built-in template when there is no saved text. **Auto** follows **Interface language**. The addon sends your own wording with placeholders filled in.
 
 Open **Guild statistics** in Guild Management to see the roster size, online count, average level, and the distribution by class and level. Drag either handle under **Levels** to update the class counts. Click a class to open the roster with the same level range.
 
-The recruiter’s **My stats** tab shows your recruitment totals. In **Advanced**, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, with or without commas.
+**My stats** in the recruiter and `/grecruit stats` show your personal totals, including confirmed invites. Open **Guild Log** from there to see the guild activity and invite leaderboard. In **Advanced**, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, with or without commas.
 
 In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
 
@@ -24,7 +24,7 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 [История версий](CHANGELOG.md)
 
-В настройках **Язык** выбирает язык интерфейса. **Язык сообщений** управляет стандартным текстом лички, объявления и приветствия. В режиме **Авто** язык сообщений следует за интерфейсом, а интерфейс по умолчанию использует язык клиента. Для неподдерживаемых языков клиента применяется английский. Свой текст можно написать на любом языке, сохранить отдельно для выбранного языка или вернуть кнопкой **По умолчанию**.
+**Язык интерфейса** меняет меню. **Набор шаблонов** выбирает сохранённые тексты лички, объявления и приветствия. Активный набор виден в каждом редакторе. Если своего текста в нём ещё нет, подставляется стандартный шаблон. В режиме **Авто** набор следует за языком интерфейса. Выбери набор вручную, если хочешь менять язык меню и продолжать отправлять тот же текст.
 
 При входе появится маленькая плашка со статусом, числом доступных кандидатов в очереди, отправленными личками и ответами. Перетащи её за заголовок. Кнопка **»** открывает настройки, **«** сворачивает их обратно. Строка состояния показывает следующий шаг или причину ожидания. При отклике кнопка **Ответы** подсвечивается, а маленький индикатор мигает. Левый клик выделяет команду приглашения прямо на плашке, правый открывает список откликов. После **Ctrl+C** поле закрывается. Нажми **Enter**, вставь команду через **Ctrl+V** и отправь её через **Enter**.
 
@@ -38,7 +38,7 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 Активные записи хранят отклики за последние 30 дней. Даты прежних контактов сохраняются для режима «Никогда».
 
-В **Общем чате** можно выключить публикации или выбрать интервал **15, 30, 60 или 120 минут**. Текст можно изменить и сохранить прямо во время рекрутинга. Сохранённый текст уйдёт при следующей публикации. Стандартный текст следует настройке **Язык сообщений**. `{guild}` подставляет название гильдии, а кнопка **По умолчанию** восстанавливает стандартный текст текущего языка.
+В **Общем чате** можно выключить публикации или выбрать интервал **15, 30, 60 или 120 минут**. Текст можно изменить и сохранить прямо во время рекрутинга. Сохранённый текст уйдёт при следующей публикации. Редактор показывает активный **Набор шаблонов**. `{guild}` подставляет название гильдии, а кнопка **По умолчанию** восстанавливает стандартный текст текущего языка.
 
 Первое объявление отправляется по «Старту», если канал «Общий» доступен. Следующее становится доступно через выбранный интервал после попытки отправки и уходит при игровом нажатии или клике. Перезапуск сохраняет интервал и время последней попытки.
 

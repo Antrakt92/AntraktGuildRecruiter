@@ -1340,6 +1340,8 @@ do
     local hunter, mage, unknown = unpack(stats.entries)
     assert(hunter.className.text == "Охотник" and hunter.total.text == "2" and hunter.online.text == "1")
     assert(hunter.percent.text == "50.0%" and hunter.icon.shown and hunter.icon.coords[2] == 0.25)
+    assert(hunter.icon.texture == "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes",
+        "fallback class icons use a valid texture path")
     assert(mage.className.text == "Маг" and mage.percent.text == "25.0%" and mage.online.text == "1"
         and mage.icon.atlas == "classicon-mage")
     assert(unknown.className.text == "Неизвестно" and unknown.total.text == "1" and not unknown.icon.shown)

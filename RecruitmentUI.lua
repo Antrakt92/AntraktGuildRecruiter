@@ -14,7 +14,7 @@ local panelWidth, panelHeight = 420, 396
 local navigationHeight = 34
 local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
 local whisperHeight, announcementHeight = 316, 378
-local statisticsHeight = 367
+local statisticsHeight = 380
 local compactWidth, compactHeight = 264, 106
 local locationSettleSeconds = 2
 local chatConfirmationSeconds = 10
@@ -525,6 +525,9 @@ local function refresh()
     local preview, err = state.model:Render(sample, state.guild or L(sampleGuild), template)
     local changed = template ~= state.model:GetTemplate()
     local sampleMessage, sampleError = state.model:Render(L(sampleName), state.guild or L(sampleGuild), template)
+    Locale.PaintTemplateSet(panel.whisperSet)
+    if state.refreshRevision ~= revision then return end
+    Locale.PaintTemplateSet(panel.announcementSet)
     if not paintPreview(panel.example, sampleMessage, sampleError, revision) then return end
     panel.length:SetText(sampleMessage and (L("%d / 255 байт")):format(#sampleMessage) or "")
     panel.saveWhisper:SetEnabled(not state.session.running and changed and sampleMessage ~= nil)
@@ -1306,7 +1309,7 @@ paintSession = function(compactOnly)
         local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
         local values = {
             ("%d / %d"):format(session.sent, whisperTotal),
-            inviteTotal, stats.searches, ("%d / %d"):format(stats.uniqueScanned, stats.scanned),
+            ("%d / %s"):format(session.invited, inviteTotal), stats.searches, ("%d / %d"):format(stats.uniqueScanned, stats.scanned),
             journal, confirmed, held, uncertain,
         }
         for index, value in ipairs(values) do panel.statValues[index]:SetText(tostring(value)) end
@@ -1832,6 +1835,9 @@ local function showView(tab, request)
         resizePanel()
         if state.navigation == request and (tab == "general" or tab == "statistics") then paintSession() end
     end
+    if tab == "statistics" and state.navigation == request and addon.RequestPersonalGuildInvites then
+        addon.RequestPersonalGuildInvites()
+    end
     return state.navigation == request
 end
 
@@ -2075,15 +2081,20 @@ local function build()
     panel.statisticsView = statistics
     local statisticsTitle = label(statistics, "Статистика рекрутинга", 15, "TOPLEFT", 20, -105)
     statisticsTitle:SetTextColor(0.94, 0.91, 0.85)
-    statisticsTitle:SetWidth(380)
+    statisticsTitle:SetWidth(233)
+    if addon.OpenGuildManagement then
+        panel.openJournal = button(statistics, "Журнал гильдии", 144, 258, -109, function()
+            addon.OpenGuildManagement(panel, "journal")
+        end)
+    end
     statisticsTitle:SetMaxLines(1)
     panel.statValues = {}
     for index, title in ipairs({
-        "Лички · за сессию / всего", "Подтверждённые инвайты в гильдию", "Ответы на поиск /who",
+        "Лички · за сессию / всего", "Инвайты · за сессию / всего", "Ответы на поиск /who",
         "Игроки в /who · уникальные / все строки", "Игроков в журнале контактов", "Из них с подтверждённой личкой",
         "На паузе по сроку повтора", "Из записей без подтверждения лички",
     }) do
-        local y = -128 - (index - 1) * 23
+        local y = -141 - (index - 1) * 23
         local background = statistics:CreateTexture(nil, "BACKGROUND")
         background:SetPoint("TOPLEFT", 12, y + 5)
         background:SetPoint("TOPRIGHT", -12, y + 5)
@@ -2099,9 +2110,9 @@ local function build()
         value:SetTextColor(0.95, 0.81, 0.57)
         panel.statValues[index] = value
     end
-    divider(statistics, -314)
-    panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -325)
-    panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -350)
+    divider(statistics, -327)
+    panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -338)
+    panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -363)
     panel.statRecovery:SetTextColor(0.68, 0.76, 0.80)
     local whisper = view()
     whisper:Hide()
@@ -2131,7 +2142,7 @@ local function build()
         heading:SetTextColor(0.78, 0.73, 0.63)
     end
     local advanced = CreateFrame("Frame", nil, settingsView)
-    panel.advancedView, panel.advancedHeight = advanced, 132
+    panel.advancedView, panel.advancedHeight = advanced, 166
     advanced:SetSize(panelWidth, panel.advancedHeight)
     advanced:Hide()
 
@@ -2179,7 +2190,9 @@ local function build()
         refresh()
     end
     panel.template:SetScript("OnEnterPressed", saveWhisper)
-    panel.example = label(whisper, "", 14, "TOPLEFT", 18, -175)
+    panel.whisperSet = label(whisper, "", 13, "TOPLEFT", 18, -165)
+    panel.whisperSet:SetTextColor(0.73, 0.69, 0.61)
+    panel.example = label(whisper, "", 14, "TOPLEFT", 18, -186)
     panel.example:SetWidth(384)
     panel.example:SetMaxLines(3)
     panel.saveWhisper = button(whisper, "Сохранить", 96, 306, -240, saveWhisper, true)
@@ -2307,9 +2320,13 @@ local function build()
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
         return selector, menu
     end
-    panel.language, panel.languageMenu = languagePicker("Язык", -62, Locale.Get, Locale.Set)
+    panel.language, panel.languageMenu = languagePicker("Язык интерфейса", -62, Locale.Get, Locale.Set)
     panel.messageLanguage, panel.messageLanguageMenu = languagePicker(
-        "Язык сообщений", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
+        "Набор шаблонов", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
+    local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -124)
+    templateHint:SetWidth(384)
+    templateHint:SetMaxLines(2)
+    templateHint:SetTextColor(0.73, 0.69, 0.61)
 
     panel.announcementEnabled = checkOption(general, "Публиковать в «Общем»", 18, -104, 384)
     panel.announcementEnabled:SetScript("OnClick", function(self)
@@ -2337,7 +2354,9 @@ local function build()
     panel.announcementCountdown = label(general, "", 15, "TOPLEFT", 18, -178)
     panel.announcementCountdown:SetTextColor(0.98, 0.84, 0.56)
     divider(general, -203)
-    label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -218)
+    label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -215)
+    panel.announcementSet = label(general, "", 13, "TOPLEFT", 18, -232)
+    panel.announcementSet:SetTextColor(0.73, 0.69, 0.61)
     panel.announcementTemplate = input(general, 379, 22, -249, 255)
     panel.announcementTemplate:EnableMouse(true)
     panel.announcementTemplate:SetScript("OnTextChanged", refresh)
@@ -2481,6 +2500,10 @@ local function showRecruitment(view, request, fromFrame)
     if not panel:IsShown() or state.navigation ~= request then return false end
     refresh()
     if not panel:IsShown() or state.navigation ~= request then return false end
+    if not view and panel.statisticsView:IsShown() and addon.RequestPersonalGuildInvites then
+        addon.RequestPersonalGuildInvites()
+        if state.navigation ~= request then return false end
+    end
     if addon.HideGuildManagement and addon.HideGuildManagement() == false then return false end
     if state.navigation ~= request then return false end
     if addon.HideWelcome then addon.HideWelcome() end

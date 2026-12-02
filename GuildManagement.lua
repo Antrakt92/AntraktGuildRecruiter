@@ -1244,6 +1244,11 @@ local function buildActivity()
         frame.invitesTab = button(frame, 132, -26, 155, "Топ приглашений", function() choose("invite") end)
         frame.removalsTab = button(frame, 293, -26, 155, "Топ исключений", function() choose("remove") end)
         for _, tab in ipairs({ frame.eventsTab, frame.invitesTab, frame.removalsTab }) do tab:SetTab() end
+        if addon.OpenRecruitment then
+            frame.personalStats = button(frame, windowWidth - 165, -26, 149, "Мои итоги", function()
+                if not inCombat() then addon.OpenRecruitment("statistics", panel) end
+            end)
+        end
         frame.headings, frame.entries, frame.page = {}, {}, 1
         local left = { 16, 301, 464, 762 }
         local widths = { 279, 157, 292, 165 }
@@ -1450,9 +1455,8 @@ paintClassIcon = function(icon, atlas, coords)
     icon:SetShown(atlas ~= nil or coords ~= nil)
     if atlas then
         icon:SetAtlas(atlas)
-        icon:SetTexCoord(0, 1, 0, 1)
     elseif coords then
-        icon:SetTexture("Interface\Glues\CharacterCreate\UI-CharacterCreate-Classes")
+        icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
         icon:SetTexCoord(unpack(coords, 1, 4))
     end
 end
@@ -1963,7 +1967,7 @@ local function build()
     return frame
 end
 
-function addon.OpenGuildManagement(fromFrame)
+function addon.OpenGuildManagement(fromFrame, page)
     if not GuildWelcomeForeverDB or inCombat() then return false end
     if not panel then
         panel = build()
@@ -1972,13 +1976,13 @@ function addon.OpenGuildManagement(fromFrame)
     end
     Window.MatchPosition(panel, fromFrame)
     panel:Show()
-    showPage("roster")
+    showPage(page == "journal" and "journal" or "roster")
     refresh()
     if not panel:IsShown() then return false end
     if addon.HideWelcome then addon.HideWelcome() end
     if addon.HideRecruitment then addon.HideRecruitment() end
     requestRoster()
-    requestJournal()
+    requestJournal(page == "journal")
     return true
 end
 
