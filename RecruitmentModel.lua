@@ -833,9 +833,9 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
     return { name = entry.name, message = entry.message, time = entry.time }
 end
 
-local function replyBefore(a, b)
-    if a.time == b.time then return a.name < b.name end
-    return a.time < b.time
+local function replyBefore(a, age, b, otherAge)
+    if age == otherAge then return a.name < b.name end
+    return age > otherAge
 end
 
 function Model:GetReplyCount(now, elapsed)
@@ -849,12 +849,12 @@ end
 function Model:NextInviteName(now, lifetime, elapsed)
     if not timestamp(now) then return end
     self:Prune(now, elapsed)
-    local oldest
+    local oldest, oldestAge
     for _, entry in pairs(self.replies) do
         local age = receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry])
         if not entry.inviteAttempted and age >= 0 and age < lifetime
-            and (not oldest or replyBefore(entry, oldest)) then
-            oldest = entry
+            and (not oldest or replyBefore(entry, age, oldest, oldestAge)) then
+            oldest, oldestAge = entry, age
         end
     end
     return oldest and oldest.name
@@ -864,14 +864,18 @@ function Model:GetReplies(now, elapsed)
     local replies = {}
     if not timestamp(now) then return replies end
     self:Prune(now, elapsed)
-    for _, entry in pairs(self.replies) do
-        replies[#replies + 1] = {
+    for _, entry in pairs(self.replies) do replies[#replies + 1] = entry end
+    table.sort(replies, function(a, b)
+        return replyBefore(a, receiptAge(now, a.time, elapsed, replyReceiptClocks[a]),
+            b, receiptAge(now, b.time, elapsed, replyReceiptClocks[b]))
+    end)
+    for index, entry in ipairs(replies) do
+        replies[index] = {
             name = entry.name, message = entry.message, time = entry.time, source = entry.source,
             inviteAttempted = entry.inviteAttempted == true,
             inviteAttemptUncertain = entry.inviteAttempted == true and entry.inviteAttemptUncertain == true,
         }
     end
-    table.sort(replies, replyBefore)
     return replies
 end
 

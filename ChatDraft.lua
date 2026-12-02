@@ -13,6 +13,14 @@ function Draft.GetActiveReader()
     return (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
 end
 
+function Draft.IsChatLocked()
+    local check = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    if check == nil then return false end
+    if type(check) ~= "function" then return true end
+    local ok, restricted = pcall(check)
+    return not ok or isSecret(restricted) or restricted ~= false
+end
+
 local function isActive(record, getActive)
     if record.detached then return false end
     local active = getActive()
@@ -61,7 +69,7 @@ function Draft.CanStage(record, getActive, matchesTarget)
     local before = revision and revision.value
     if not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
         or not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
-        or record.detached then return false end
+        or Draft.IsChatLocked() or record.detached then return false end
     return not revision or revision.value == before
 end
 

@@ -847,6 +847,7 @@ local function prepare()
             return
         end
         local text = "/ginvite " .. name
+        if Draft.IsChatLocked() then return end
         if not stillSelected() then return end
         local ok, edit = pcall(open, nil, DEFAULT_CHAT_FRAME)
         local verified, kind = pcall(function()
@@ -872,8 +873,7 @@ local function prepare()
         refresh()
         return
     end
-    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
-    if isSecret(locked) or locked == true then
+    if Draft.IsChatLocked() then
         display(L("Чат сейчас ограничен. Подготовь личку, когда ограничение снимется."))
         return
     end
@@ -904,8 +904,10 @@ local function prepare()
     local ok, edit = pcall(open, nil, DEFAULT_CHAT_FRAME)
     local configured, recipientReady = pcall(function()
         if not ok or isSecret(edit) or not edit or not stillSelected() or active() ~= edit
-            or not expectedKey or cleanString(edit:GetText()) ~= "" then return false end
+            or not expectedKey or cleanString(edit:GetText()) ~= ""
+            or Draft.IsChatLocked() or not selectionIsCurrent() then return false end
         edit:SetTellTarget(name)
+        if Draft.IsChatLocked() or not selectionIsCurrent() then return false end
         edit:SetChatType("WHISPER")
         return true
     end)
@@ -951,19 +953,15 @@ local function chatIsActive()
     return active and active() ~= nil
 end
 
-local function chatIsLocked()
-    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
-    return isSecret(locked) or locked == true
-end
-
 local function whisperAPI()
     return (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 end
 
 local function generalChannel()
     local read = C_ChatInfo and C_ChatInfo.GetGeneralChannelLocalID
-    local id = read and read()
-    if not isSecret(id) and type(id) == "number" and id >= 1 and id < math.huge and id % 1 == 0 then
+    if type(read) ~= "function" then return end
+    local ok, id = pcall(read)
+    if ok and not isSecret(id) and type(id) == "number" and id >= 1 and id < math.huge and id % 1 == 0 then
         return id
     end
 end
@@ -991,27 +989,29 @@ local function invokeChat(send, request, message, kind, target)
 end
 
 local function sendAnnouncement(channel)
-    local session, guildKey = state.session, state.guildKey
+    local session, guildKey, model = state.session, state.guildKey, state.model
     local timestamp, elapsed = now(), runtimeClock()
-    if chatIsLocked() or readyAnnouncementChannel(timestamp, elapsed) ~= channel then return end
+    if Draft.IsChatLocked() or readyAnnouncementChannel(timestamp, elapsed) ~= channel then return end
     if not ownsRunningSession(session, guildKey) then return end
     local send = whisperAPI()
     if type(send) ~= "function" then return end
-    local message, err = state.model:RenderAnnouncement(state.guild)
+    local message, err = model:RenderAnnouncement(state.guild)
     if not message then
         state.announcementInvalid = true
         announcementNotice(err)
         return
     end
-    -- The channel lookup can finish just as the player enters a different zone.
-    if state.locationReadyAt and elapsed < state.locationReadyAt then return end
-    if not state.model:ReserveAnnouncement(timestamp, elapsed) then return end
+    -- Require the same General channel after the lock check before reserving a send.
+    if Draft.IsChatLocked() or generalChannel() ~= channel or Draft.IsChatLocked()
+        or state.session ~= session or not session.running or state.model ~= model
+        or (state.locationReadyAt and elapsed < state.locationReadyAt) then return end
+    if not model:ReserveAnnouncement(timestamp, elapsed) then return end
 
     local receipt = {
-        message = message, channel = channel, model = state.model, guildKey = state.guildKey,
+        message = message, channel = channel, model = model, guildKey = guildKey,
         attemptedAt = timestamp,
         expires = elapsed + chatEchoLifetime,
-        acceptsShortReplies = Model.AnnouncementRequestsPlus(state.model:GetAnnouncementTemplate()),
+        acceptsShortReplies = Model.AnnouncementRequestsPlus(model:GetAnnouncementTemplate()),
     }
     state.publicSend, state.lastUnconfirmedPost = receipt, receipt
     local ok = invokeChat(send, receipt, message, "CHANNEL", tostring(channel))
@@ -1049,7 +1049,7 @@ local function sendWhisper(name)
     local session, guildKey = state.session, state.guildKey
     local model, guild, scope = state.model, state.guild, state.candidateScope
     local timestamp, elapsed = now(), runtimeClock()
-    if chatIsLocked() or not hasFreshCandidates(name) or not ownsRunningSession(session, guildKey)
+    if Draft.IsChatLocked() or not hasFreshCandidates(name) or not ownsRunningSession(session, guildKey)
         or state.candidateScope ~= scope then return end
     local send = whisperAPI()
     if type(send) ~= "function" then pauseWhispers(session, L("Отправка личек временно недоступна.")) return end
@@ -1061,6 +1061,7 @@ local function sendWhisper(name)
     end
     local attempt, reason = model:BeginWhisper(name, timestamp, elapsed)
     if (scope.zone and currentZone() ~= scope.zone) or not ownsRunningSession(session, guildKey)
+        or Draft.IsChatLocked() or state.session ~= session or not session.running or state.model ~= model
         or state.candidateScope ~= scope then
         if attempt then model:ResolveWhisper(attempt, false) end
         return
@@ -1219,7 +1220,7 @@ local function sessionView(firstSearch)
         pacingNow = elapsed,
         contactBackoff = session.whisperRetryAt and math.ceil(session.whisperRetryAt - elapsed),
         chatActive = chatIsActive() or focusedInput(),
-        chatLocked = chatIsLocked(),
+        chatLocked = Draft.IsChatLocked(),
         locationChanging = state.locationReadyAt and elapsed < state.locationReadyAt,
         inCombat = combatLocked(),
         inPvP = instanceKind == "pvp" or instanceKind == "arena",
@@ -1258,7 +1259,7 @@ local function paintSessionToggle(control, running, available)
     if changed then tintButton(control, false) end
 end
 
-paintSession = function()
+paintSession = function(compactOnly)
     if not panel or not state.session then return end
     local action, data, available = sessionView()
     local session = state.session
@@ -1278,7 +1279,7 @@ paintSession = function()
     panel.sessionMetrics[3]:SetText(L(sessionMetricFormats[3]):format(session.searched))
     paintSessionToggle(panel.sessionToggle, session.running, state.guild ~= nil)
     panel.navigation.replies:SetText((L("Ответы (%d)")):format(replyCount))
-    if stats and panel:IsShown() and panel.statisticsView:IsShown() then
+    if not compactOnly and stats and panel:IsShown() and panel.statisticsView:IsShown() then
         local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
         local values = {
             ("%d / %d"):format(session.sent, whisperTotal),
@@ -1776,7 +1777,7 @@ local function hidePanelWithoutBadge()
     panel.suppressBadgeOnHide = true
     local ok, reason = pcall(panel.Hide, panel)
     panel.suppressBadgeOnHide = previous
-    if not ok then error(reason, 0) end
+    return ok, reason
 end
 
 local function showView(tab, request)
@@ -1808,8 +1809,7 @@ local function showView(tab, request)
     return state.navigation == request
 end
 
-local function showCompact()
-    local request = beginNavigation()
+local function activateCompact(request)
     if not ensurePanel(request) then return end
     if not compact then
         local bar = CreateFrame("Frame", "GuildRecruiterForeverCompact", UIParent, "BackdropTemplate")
@@ -1965,13 +1965,42 @@ local function showCompact()
         compact = bar
     end
     if state.navigation ~= request then return end
-    if panel:IsShown() then hidePanelWithoutBadge() end
-    if state.navigation ~= request then return end
     Window.Fit(compact, compactWidth, compactHeight)
     if state.navigation ~= request then return end
     compact:Show()
+    if not compact:IsShown() or state.navigation ~= request then return end
     if addon.RequestPersonalGuildInvites then addon.RequestPersonalGuildInvites() end
-    paintSession()
+    if state.navigation ~= request then return end
+    paintSession(true)
+    if not compact:IsShown() or state.navigation ~= request then return end
+    if panel:IsShown() then
+        local ok, reason = hidePanelWithoutBadge()
+        if state.navigation ~= request then return end
+        if panel:IsShown() then
+            if not ok then error(reason, 0) end
+            return
+        end
+    end
+    if state.navigation ~= request then return end
+    return true
+end
+
+local function showCompact()
+    local request = beginNavigation()
+    local wasShown = compact and compact:IsShown()
+    local ok, result = pcall(activateCompact, request)
+    if state.navigation ~= request then return false end
+    if (not ok or not result) and not wasShown and compact and compact:IsShown() then
+        pcall(compact.Hide, compact)
+    end
+    if state.navigation ~= request then return false end
+    if not ok then
+        lastError = tostring(result)
+        print(L("Рекрутинг: окно не открылось. Подробности — /grecruit status"))
+        return false
+    end
+    if result then lastError = nil end
+    return result == true
 end
 
 local function build()

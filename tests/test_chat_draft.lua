@@ -1,6 +1,23 @@
 local addon = {}
+local secret = {}
+function issecretvalue(value) return value == secret end
 assert(loadfile(assert(arg[1], "pass the path to ChatDraft.lua")))("GuildWelcomeForever", addon)
 local Draft = addon.ChatDraft
+
+assert(not Draft.IsChatLocked())
+C_ChatInfo = {}
+assert(not Draft.IsChatLocked())
+C_ChatInfo.InChatMessagingLockdown = function() return false end
+assert(not Draft.IsChatLocked())
+for _, result in ipairs({ true, secret, "unknown", 0 }) do
+    C_ChatInfo.InChatMessagingLockdown = function() return result end
+    assert(Draft.IsChatLocked())
+end
+C_ChatInfo.InChatMessagingLockdown = function() end
+assert(Draft.IsChatLocked())
+C_ChatInfo.InChatMessagingLockdown = function() error("chat lock temporarily unavailable") end
+assert(Draft.IsChatLocked())
+C_ChatInfo.InChatMessagingLockdown = nil
 
 local function newEdit(observable)
     local edit = { text = "", hooks = {} }

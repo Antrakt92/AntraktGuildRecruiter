@@ -1458,4 +1458,130 @@ do
     panel.Show, addon.HideWelcome = show, nil
 end
 
+do
+    locked, combat, clubId, members = false, false, 19821, { self, member, newcomer }
+    assert(addon.OpenGuildManagement())
+    click(panel.filters[1])
+    panel.search:SetText("")
+    panel.search.scripts.OnTextChanged()
+    local original, replacement = rowFor(panel, member.name), rowFor(panel, newcomer.name)
+    assert(original and replacement)
+    click(original)
+    local read = C_Club.GetGuildClubId
+    C_Club.GetGuildClubId = function()
+        C_Club.GetGuildClubId = read
+        click(replacement)
+        return read()
+    end
+    click(panel.protection)
+    local stored = GuildWelcomeForeverDB.guildManagement["19821"].members
+    assert(not stored[member.guid].protected and not stored[newcomer.guid].protected,
+        "selection changes during a protection click must not affect either member")
+    click(panel.protection)
+    assert(stored[newcomer.guid].protected and not stored[member.guid].protected,
+        "a new protection click still affects the current selection")
+end
+
+do
+    clubId = 19823
+    newcomer.guildRankOrder = 4
+    local getCount, check = GuildControlGetNumRanks, C_GuildInfo.IsGuildRankAssignmentAllowed
+    GuildControlGetNumRanks = function() return nil end
+    C_GuildInfo.IsGuildRankAssignmentAllowed = nil
+    assert(addon.OpenGuildManagement())
+    local missing = assert(rowFor(panel, newcomer.name)).demote
+    missing.scripts.OnMouseDown(missing, "LeftButton")
+    missing.scripts.PreClick(missing, "LeftButton", false)
+    assert(not missing.attributes.macrotext, "an unknown adjacent rank cannot arm a secure action")
+    local observed = assert(rowFor(panel, member.name)).demote
+    observed.scripts.OnMouseDown(observed, "LeftButton")
+    observed.scripts.PreClick(observed, "LeftButton", false)
+    assert(observed.attributes.macrotext, "an adjacent rank observed in the roster still supports the existing action")
+    GuildControlGetNumRanks, C_GuildInfo.IsGuildRankAssignmentAllowed = getCount, check
+end
+
+do
+    clubId = 19824
+    local originalGuid = member.guid
+    member.guid = "Player-1-000000ab"
+    members = { self, member }
+    assert(addon.OpenGuildManagement())
+    click(assert(rowFor(panel, member.name)))
+    click(panel.protection)
+    local stored = GuildWelcomeForeverDB.guildManagement["19824"].members
+    local saved = assert(stored[member.guid])
+    assert(saved.protected)
+    local firstSeen = saved.seen
+    now = now + 86400
+    member.guid = "Player-1-000000AB"
+    emit("GUILD_ROSTER_UPDATE")
+    local current = assert(rowFor(panel, member.name))
+    assert(stored["Player-1-000000ab"] == saved and saved.seen == firstSeen and not current.remove.enabled,
+        "letter-case changes must preserve protection and tenure under the original stored GUID")
+    stored[member.guid] = { seen = now }
+    emit("GUILD_ROSTER_UPDATE")
+    assert(stored[member.guid] == nil and saved.protected and not current.remove.enabled,
+        "a legacy unprotected alias cannot override an existing protected record")
+    click(current)
+    click(panel.protection)
+    local check = C_GuildInfo.IsGuildRankAssignmentAllowed
+    local checkedGuid
+    C_GuildInfo.IsGuildRankAssignmentAllowed = function(guid)
+        checkedGuid = guid
+        return true
+    end
+    local promote = current.promote
+    promote.scripts.OnMouseDown(promote, "LeftButton")
+    promote.scripts.PreClick(promote, "LeftButton", false)
+    assert(promote.attributes.macrotext and checkedGuid == member.guid, "rank checks must use the current native spelling")
+    C_GuildInfo.IsGuildRankAssignmentAllowed = check
+    member.guid = originalGuid
+end
+
+do
+    local originalGuid = member.guid
+    local day = 86400
+    now = now + 35 * day
+    member.guid = "Player-1-000000ab"
+    members = { self, member }
+    for index, explicitRejoin in ipairs({ false, true }) do
+        clubId = 19845 + index
+        local oldSeen, recentSeen = now - 30 * day, now - 2 * day
+        local protected = { seen = recentSeen, protected = true, joined = explicitRejoin and recentSeen or nil }
+        local saved = { ["Player-1-000000AB"] = { seen = oldSeen }, [member.guid] = protected }
+        GuildWelcomeForeverDB.guildManagement[tostring(clubId)] = { members = saved }
+        assert(addon.OpenGuildManagement())
+        assert(saved[member.guid] == protected and protected.protected and not saved["Player-1-000000AB"])
+        assert(protected.seen == (explicitRejoin and recentSeen or oldSeen),
+            "preserve compatible observed tenure without crossing a confirmed rejoin")
+        assert(protected.joined == (explicitRejoin and recentSeen or nil))
+    end
+    member.guid = originalGuid
+end
+
+do
+    clubId = 19848
+    local originalGuid = member.guid
+    member.guid = "Player-1-000000ab"
+    local unobserved = "Player-1-000000cc"
+    local saved = {
+        ["Player-1-000000AB"] = { seen = now - 86400, protected = true },
+        [member.guid] = { seen = now, protected = true },
+        [unobserved] = { seen = now - 86400, protected = true },
+    }
+    GuildWelcomeForeverDB.guildManagement["19848"] = { members = saved }
+    local clubInfo = C_Club.GetClubInfo
+    C_Club.GetClubInfo = function() return { memberCount = 3 } end
+    assert(addon.OpenGuildManagement())
+    local current = assert(rowFor(panel, member.name))
+    assert(current.member.protected and not current.remove.enabled)
+    click(current)
+    click(panel.protection)
+    emit("GUILD_ROSTER_UPDATE")
+    current = assert(rowFor(panel, member.name))
+    assert(not current.member.protected, "a merged alias must not restore protection in a partial roster")
+    assert(saved[unobserved] and saved[unobserved].protected, "the partial snapshot must keep unobserved saved records")
+    C_Club.GetClubInfo, member.guid = clubInfo, originalGuid
+end
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")

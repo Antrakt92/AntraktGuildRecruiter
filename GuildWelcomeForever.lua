@@ -156,17 +156,12 @@ local function previewMessage(template)
     return render(template or readTemplate(), queue[1] and queue[1].name or L("Арсений"), guild or L("Название гильдии"))
 end
 
-local function plainMessage(text)
-    if model and model.IsPlainMessage then return model.IsPlainMessage(text) end
-    return #text > 0 and #text <= limit and text:sub(1, 1) ~= "/" and not text:find("[%c|]")
-end
-
 local function refresh()
     if not panel then return end
     local revision = panel.previewRevision + 1
     panel.previewRevision = revision
     local message = previewMessage()
-    local valid = plainMessage(message)
+    local valid = model.IsPlainMessage(message)
     local preview = valid and message or ""
     if not valid and message ~= "" then
         preview = #message > limit and L("Готовое сообщение длиннее 255 байт.")
@@ -291,10 +286,9 @@ local function prepare()
     if not currentGuild() or not queue[1] then refresh() return end
     local record = { guild = guild, club = guildClub, entry = queue[1], kind = "GUILD" }
     local message = render(readTemplate(), record.entry.name, record.guild)
-    if not plainMessage(message) or not ownsGreeting(record) then return end
+    if not model.IsPlainMessage(message) or not ownsGreeting(record) then return end
     record.message = message
-    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
-    if isSecret(locked) or locked == true then
+    if Draft.IsChatLocked() then
         notice(L("Чат сейчас ограничен. Попробуй позже."))
         return
     end
@@ -322,13 +316,18 @@ local function prepare()
         notice(L("Не удалось открыть поле чата гильдии."))
         return
     end
-    local changed, channel = pcall(function()
+    local changed, channel, blocked = pcall(function()
         local opened = getActive()
         if isSecret(opened) or opened ~= edit then return end
         if cleanString(edit:GetText()) ~= "" then return end
+        if Draft.IsChatLocked() then return nil, true end
         edit:SetChatType("GUILD")
         return cleanString(edit:GetChatType())
     end)
+    if blocked then
+        notice(L("Чат сейчас ограничен. Попробуй позже."))
+        return
+    end
     if not changed or channel ~= "GUILD" then
         notice(L("Клиент не переключил чат на канал гильдии."))
         return
@@ -451,7 +450,7 @@ local function buildPanel()
         local template = reset == true and model.GetDefaultWelcome() or readTemplate()
         if Locale.MessageLocale() ~= locale then return end
         local message = previewMessage(template)
-        if not plainMessage(template) or not plainMessage(message) then
+        if not model.IsPlainMessage(template) or not model.IsPlainMessage(message) then
             notice((#template > limit or #message > limit) and L("Готовое сообщение длиннее 255 байт.")
                 or L("Введи обычный текст приветствия без команд и разметки."))
             return

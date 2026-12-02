@@ -134,19 +134,21 @@ local function screenSizeInFrameUnits(frame)
     end
 end
 
-local function restore(frame, position, placed)
+local function restore(frame, position, state, request)
     local x, y = 0, 0
     local width, height = screenSizeInFrameUnits(frame)
     local frameWidth, frameHeight = frame:GetWidth(), frame:GetHeight()
     local geometry = width ~= nil and finite(frameWidth) and finite(frameHeight) and frameWidth > 0 and frameHeight > 0
-    if not geometry and placed then return false end
+    if state.reflow ~= request or (not geometry and state.placed) then return false end
     if geometry and not isSecret(position) and type(position) == "table"
         and finite(position.x) and finite(position.y) then
         x = clamp(clamp(position.x, 0.5) * width, math.max(0, (width - frameWidth) / 2))
         y = clamp(clamp(position.y, 0.5) * height, math.max(0, (height - frameHeight) / 2))
     end
     frame:ClearAllPoints()
+    if state.reflow ~= request then return false end
     frame:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    if state.reflow ~= request then return false end
     frame:SetUserPlaced(true)
     return true
 end
@@ -165,7 +167,9 @@ local function readPosition(frame)
 end
 
 local function save(frame, state)
+    local request = state.reflow
     local position = state.dropPosition or readPosition(frame)
+    if state.reflow ~= request then return false end
     if position then
         state.settings[state.key] = position
         state.dropPosition = nil
@@ -182,20 +186,32 @@ local function stop(frame, state)
 end
 
 local function stopAndSave(frame, state)
-    if not state.dragging then return end
-    if locked(frame) then
-        if not state.deferredStop then state.dropPosition = readPosition(frame) end
+    local drag = state.dragging
+    if not drag then return end
+    local protected = locked(frame)
+    if state.dragging ~= drag then return end
+    if protected then
+        if not state.deferredStop then
+            local position = readPosition(frame)
+            if state.dragging ~= drag then return end
+            if not state.deferredStop then state.dropPosition = position end
+        end
         state.deferredStop = true
         return
     end
+    local request = state.reflow
     stop(frame, state)
-    save(frame, state)
+    if state.reflow == request and not state.dragging then save(frame, state) end
 end
 
 function layout.Reflow(frame, beforeRestore)
     local state = attached[frame]
     if not state then return false end
-    if state.dragging or locked(frame) or (state.pendingSave and not save(frame, state)) then
+    local request = {}
+    state.reflow = request
+    local defer = state.dragging or locked(frame) or (state.pendingSave and not save(frame, state))
+    if state.reflow ~= request then return false end
+    if defer then
         state.deferredReflow = true
         if beforeRestore then state.deferredFit = beforeRestore end
         return false
@@ -203,13 +219,18 @@ function layout.Reflow(frame, beforeRestore)
     beforeRestore = beforeRestore or state.deferredFit
     state.deferredFit, state.deferredReflow = nil, nil
     if beforeRestore then beforeRestore(frame) end
+    if state.reflow ~= request then return false end
     local position = state.settings[state.key]
     if not isSecret(position) and not position then position = state.defaultPosition end
-    if state.dragging or locked(frame) then
+    defer = state.dragging or locked(frame)
+    if state.reflow ~= request then return false end
+    if defer then
         state.deferredReflow = true
         return false
     end
-    if not restore(frame, position, state.placed) then
+    local placed = restore(frame, position, state, request)
+    if state.reflow ~= request then return false end
+    if not placed then
         state.deferredReflow = true
         state.deferredFit = state.deferredFit or beforeRestore
         return false
@@ -234,8 +255,13 @@ function layout.Attach(frame, handle, settings, key, defaultPosition)
     handle:RegisterForDrag("LeftButton")
     handle:HookScript("OnDragStart", function(_, button)
         if state.dragging or (button and button ~= "LeftButton") or locked(frame) then return end
-        frame:StartMoving()
-        state.dragging = true
+        local drag = {}
+        state.dragging = drag
+        local ok, reason = pcall(frame.StartMoving, frame)
+        if not ok then
+            if state.dragging == drag then state.dragging = false end
+            error(reason, 0)
+        end
     end)
     handle:HookScript("OnDragStop", function()
         if not state.dragging then return end
