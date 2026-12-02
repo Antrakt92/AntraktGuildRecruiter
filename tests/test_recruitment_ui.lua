@@ -36,6 +36,7 @@ function methods:SetFont(path, size)
     self.fontPath, self.fontSize = path, size
     return true
 end
+function methods:GetFont() return self.fontPath, self.fontSize end
 function methods:SetTexture(path) self.texture = path end
 function methods:SetEnabled(enabled) self.enabled = enabled end
 function methods:IsEnabled() return self.enabled ~= false end

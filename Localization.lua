@@ -517,12 +517,9 @@ local function setScriptFont(control, path, size)
     local ok, result = pcall(control.SetFont, control, path, size, "")
     if not ok or isSecret(result) or result == false then return false end
     local read, effective, actualSize = pcall(control.GetFont, control)
-    if read and isSecret(effective) then return false end
-    if read and not isSecret(effective) and type(effective) == "string" then
-        return effective:lower():gsub("/", "\\") == path:lower():gsub("/", "\\")
-            and not isSecret(actualSize) and type(actualSize) == "number" and math.abs(actualSize - size) < 0.01
-    end
-    return result == true
+    if not read or isSecret(effective) or type(effective) ~= "string" then return false end
+    return effective:lower():gsub("/", "\\") == path:lower():gsub("/", "\\")
+        and not isSecret(actualSize) and type(actualSize) == "number" and math.abs(actualSize - size) < 0.01
 end
 
 findScriptFont = function(locale)
