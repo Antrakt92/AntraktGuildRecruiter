@@ -7,7 +7,8 @@ local hiddenLogin = arg[2] == "hidden-login" or lateGuild
 local generalStart = arg[2] == "general-start-runtime"
 local generalRelog = arg[2] == "general-relog-runtime"
 local resumeAfterRelog = arg[2] == "resume-runtime" or lateGuild
-local badgeHistory = arg[2] == "badge-history-runtime"
+local statsHistory = arg[2] == "stats-history-runtime"
+local badgeHistory = arg[2] == "badge-history-runtime" or statsHistory
 local languageRuntime = arg[2] == "language-runtime"
 local fullRuntime = arg[2] == "runtime" or combatStart or keyboardFallback or foreverInvite or hiddenLogin or generalStart
     or generalRelog or resumeAfterRelog or badgeHistory or languageRuntime
@@ -49,6 +50,10 @@ function methods:GetText() return self.text or "" end
 function methods:SetChecked(checked) self.checked = checked end
 function methods:GetChecked() return self.checked end
 function methods:IsShown() return self.shown end
+function methods:IsVisible()
+    local parent = rawget(self, "parent")
+    return self:IsShown() and (not parent or parent:IsVisible())
+end
 function methods:SetShown(shown) self.shown = shown end
 function methods:Show()
     if self.shown ~= true then
@@ -101,7 +106,7 @@ end
 function CreateFrame(_, name, parent)
     local frame = setmetatable({ name = name, parent = parent, scripts = {}, events = {} }, {
         __index = function(_, key)
-            if key == "entry" then return nil end
+            if key == "entry" or key == "rankBy" then return nil end
             return methods[key] or noop
         end,
     })
@@ -418,6 +423,8 @@ if fullRuntime then
         end
         equal(panel.messageLanguageMenu:IsShown(), false)
         equal(GuildWelcomeForeverDB.messageLocale, "ruRU")
+        equal(panel.whisperSet.text, "Set · Русский")
+        equal(panel.announcementSet.text, "Set · Русский")
         equal(panel.template:GetText(), tooLong)
         equal(panel.sessionToggle.text, "Start")
         assert(addon.Localization.SetMessageLanguage("auto"))
@@ -460,6 +467,7 @@ if fullRuntime then
         SlashCmdList.GUILDWELCOMEFOREVER()
         equal(GuildWelcomeForeverPanel.prepare.text, "Draft in chat")
         equal(GuildWelcomeForeverPanel.status.text, "The queue is empty")
+        equal(GuildWelcomeForeverPanel.welcomeSet.text, "Set · English")
         SlashCmdList.GUILDRECRUITERFOREVER_MANAGE()
         equal(GuildRecruiterForeverManagement.activity.text, "Guild Log")
         badge:Hide()
@@ -542,7 +550,27 @@ if fullRuntime then
         GuildWelcomeForeverDB.recruitmentByClub = {
             ["81"] = { statistics = { startedAt = clock, guildInvites = 1, recoveredWhispers = 1200 } },
         }
+        if statsHistory then GuildWelcomeForeverDB.showRecruitmentBadge = false end
         emit("PLAYER_ENTERING_WORLD", true, false)
+        if statsHistory then
+            equal(GuildRecruiterForeverCompact, nil)
+            equal(historyRequests, 0)
+            SlashCmdList.GUILDRECRUITERFOREVER("stats")
+            local panel = assert(GuildRecruiterForeverPanel)
+            equal(historyRequests, 1)
+            equal(panel.statValues[2].text, "0 / 1")
+            emit("GUILD_EVENT_LOG_UPDATE")
+            panel.scripts.OnUpdate(panel, 0.5)
+            equal(panel.statValues[2].text, "0 / 2")
+            click(panel.openJournal)
+            local management = assert(GuildRecruiterForeverManagement)
+            local journal = assert(GuildRecruiterForeverActivity)
+            assert(management:IsShown() and journal:IsVisible() and not panel:IsShown())
+            click(journal.personalStats)
+            assert(panel:IsShown() and panel.statisticsView:IsShown() and not management:IsShown())
+            io.write("GuildWelcomeForever: personal stats load the guild journal without a login badge\n")
+            return
+        end
         local badge = assert(GuildRecruiterForeverCompact)
         equal(GuildRecruiterForeverManagement, nil)
         equal(historyRequests, 1)
@@ -568,7 +596,7 @@ if fullRuntime then
         SlashCmdList.GUILDRECRUITERFOREVER("stats")
         local panel = assert(GuildRecruiterForeverPanel)
         equal(panel.statValues[1].text, "0 / 1200")
-        equal(panel.statValues[2].text, "3")
+        equal(panel.statValues[2].text, "0 / 3")
         io.write("GuildWelcomeForever: compact invite floor from WoW journal passed\n")
         return
     end
@@ -836,12 +864,12 @@ if fullRuntime then
         assert(badge.summary.text:find("ЛС 1/1", 1, true))
         click(badge.summaryButton)
         equal(panel.statisticsView.shown, true)
-        equal(panel.statValues[2].text, "2")
+        equal(panel.statValues[2].text, "2 / 2")
         equal(panel.statValues[4].text, "2 / 2")
         click(panel.collapse)
         click(badge.invites.parent)
         assert(panel.statisticsView:IsShown() and panel:IsShown())
-        equal(panel.statValues[2].text, "2")
+        equal(panel.statValues[2].text, "2 / 2")
         local readJournal, journalReads = addon.RecruitmentModel.GetJournalCounts, 0
         addon.RecruitmentModel.GetJournalCounts = function(self, timestamp)
             journalReads = journalReads + 1

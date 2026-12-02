@@ -160,7 +160,7 @@ local english = {
     ["Ответы (0)"] = "Replies (0)",
     ["Свернуть до плашки"] = "Collapse to the badge",
     ["Лички · за сессию / всего"] = "Whispers · this session / total",
-    ["Подтверждённые инвайты в гильдию"] = "Confirmed guild invitations",
+    ["Инвайты · за сессию / всего"] = "Invites · session / total",
     ["Ответы на поиск /who"] = "/who searches with results",
     ["Игроки в /who · уникальные / все строки"] = "Players seen in /who · unique / total",
     ["Игроков в журнале контактов"] = "Players in contact history",
@@ -434,7 +434,10 @@ local english = {
     ["Недавно уже писали."] = "Already contacted recently.",
     ["Ответ уже отсутствует."] = "The reply is no longer available.",
     ["Язык"] = "Language",
-    ["Язык сообщений"] = "Message language",
+    ["Язык интерфейса"] = "Interface language",
+    ["Набор шаблонов"] = "Template set",
+    ["Набор · %s"] = "Set · %s",
+    ["Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный."] = "Each set uses its saved text or the built-in default.",
     ["Авто (%s)"] = "Auto (%s)",
 }
 
@@ -574,6 +577,18 @@ end
 function Localization.Font(control, size, value)
     fonts[control] = { size = size, value = value }
     return applyFont(control, size, value)
+end
+
+function Localization.PaintTemplateSet(control)
+    local locale, interface = Localization.MessageLocale(), Localization.Resolve()
+    if control.templateLocale == locale and control.templateInterface == interface then return end
+    local paint = {}
+    control.templatePaint = paint
+    local hasFont = Localization.Font(control, 13)
+    if control.templatePaint ~= paint or Localization.MessageLocale() ~= locale or Localization.Resolve() ~= interface then return end
+    control.templateLocale, control.templateInterface = locale, interface
+    local nativeName = hasFont and (locale == interface or not scriptFonts[locale])
+    control:SetText(Localization.Text("Набор · %s"):format(Localization.Name(locale, nativeName)))
 end
 
 function Localization.Bind(control, source)

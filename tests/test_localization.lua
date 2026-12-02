@@ -117,6 +117,25 @@ do
 end
 
 do
+    local caption = font()
+    assert(Locale.Set("koKR") and Locale.SetMessageLanguage("enUS"))
+    Locale.PaintTemplateSet(caption)
+    equal(caption.path, "Fonts/2002.TTF")
+    equal(caption.text, "세트 · English")
+    assert(Locale.Set("enUS") and Locale.SetMessageLanguage("frFR"))
+    local setFont = caption.SetFont
+    function caption:SetFont(path, size)
+        self.SetFont = setFont
+        assert(Locale.SetMessageLanguage("deDE"))
+        Locale.PaintTemplateSet(self)
+        return setFont(self, path, size)
+    end
+    Locale.PaintTemplateSet(caption)
+    Locale.PaintTemplateSet(caption)
+    equal(caption.text, "Set · Deutsch")
+end
+
+do
     GetLocale = function() return "enUS" end
     CreateFont = function()
         local probe = font()
