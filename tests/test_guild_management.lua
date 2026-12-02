@@ -60,8 +60,10 @@ function methods:SetTexture(texture) self.texture, self.atlas = texture, nil end
 function methods:SetAtlas(atlas) self.atlas, self.texture = atlas, nil end
 function methods:SetTexCoord(...) self.coords = { ... } end
 function methods:SetWidth(value) self.width = value end
-function methods:SetOwner(owner) self.owner = owner end
-function methods:AddLine(text, _, _, _, wrap) self.tooltipLine, self.tooltipWrap = text, wrap end
+function methods:SetOwner(owner) self.owner, self.tooltipLines = owner, {} end
+function methods:AddLine(text, _, _, _, wrap)
+    self.tooltipLines[#self.tooltipLines + 1], self.tooltipWrap = text, wrap
+end
 function methods:NumLines() return 2 end
 function methods:GetText() return self.text or "" end
 function methods:SetFocus() self.focus = true end
@@ -192,9 +194,9 @@ assert(rowFor(panel, member.name).remove:IsVisible())
 local compactHeight = panel.height
 assert(not panel.rules.shown and compactHeight < 300)
 click(panel.rulesToggle)
-assert(panel.rules.shown and panel.height > compactHeight)
-click(panel.rulesToggle)
-assert(not panel.rules.shown and panel.height == compactHeight)
+assert(panel.rules.shown and panel.height < compactHeight and not panel.rosterView.shown)
+click(panel.tabs.roster)
+assert(not panel.rules.shown and panel.height == compactHeight and panel.rosterView.shown)
 assert(not panel.command and not panel.startReview and not panel.executeReview)
 assert(rowFor(panel, member.name).age.text == "В учёте менее часа")
 assert(rowFor(panel, member.name).note.text == "В отпуске до 18 декабря.")
@@ -206,7 +208,9 @@ assert(noteRow.note.text == "В отпуске до 18 декабря.")
 noteRow.scripts.OnEnter(noteRow)
 local tooltip = assert(GuildRecruiterForeverNoteTooltip)
 assert(tooltip.shown and tooltip.owner == noteRow and tooltip.text == member.name)
-assert(tooltip.tooltipWrap and tooltip.tooltipLine == "В отпуске до 18 декабря.")
+assert(tooltip.tooltipWrap and table.concat(tooltip.tooltipLines, "\n"):find("В отпуске до 18 декабря.", 1, true))
+emit("CLUB_MEMBER_UPDATED", clubId, 2)
+assert(tooltip.shown, "an unchanged roster refresh must leave the hovered member details visible")
 member.memberNote = "  До понедельника\n|cffff0000в отпуске|r  "
 emit("CLUB_MEMBER_UPDATED", clubId, 2)
 assert(not tooltip.shown, "a stale note must disappear when a roster row is updated")
@@ -220,7 +224,8 @@ emit("GUILD_ROSTER_UPDATE")
 noteRow = assert(rowFor(panel, member.name))
 assert(noteRow.note.text == "—")
 noteRow.scripts.OnEnter(noteRow)
-assert(not tooltip.shown)
+assert(tooltip.shown and not table.concat(tooltip.tooltipLines, "\n"):find("Заметка", 1, true))
+noteRow.scripts.OnLeave(noteRow)
 assert(not rowFor(panel, "Имя недоступно") and not rowFor(panel, self.name))
 click(rowFor(panel, member.name))
 assert(rowFor(panel, member.name).promote.enabled and rowFor(panel, member.name).demote.enabled)
@@ -410,6 +415,7 @@ end
 
 click(panel.filters[1])
 click(assert(rowFor(panel, member.name)))
+click(panel.rulesToggle)
 assert(panel.ruleRank.text == "Участник")
 setRule(1, 7)
 setRule(2, 3)
@@ -419,6 +425,7 @@ setRule(3, "")
 assert(panel.ruleFields[3]:GetText() == "")
 assert(GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].offline == nil)
 setRule(3, 0)
+click(panel.tabs.roster)
 click(panel.filters[3])
 assert(not rowFor(panel, member.name) and rowFor(panel, newcomer.name), "rank-specific offline threshold of zero disables only that rank")
 click(panel.filters[5])
@@ -444,13 +451,13 @@ member.guildRankOrder, member.guildRank = 2, "Офицер"
 emit("CLUB_MEMBER_ROLE_UPDATED", 200, 2)
 assert(not rowFor(panel, member.name) and panel.actionStatus.text:find("Ранг обновлён", 1, true))
 assert(#GuildWelcomeForeverDB.guildManagement["200"].history == 2)
-assert(not panel.history.shown)
+assert(not panel.historyView.shown)
 click(panel.historyToggle)
-assert(panel.history.shown)
+assert(panel.historyView.shown and not panel.rosterView.shown)
 click(panel.historyNext)
 assert(panel.history.text:find("Исключение", 1, true))
-click(panel.historyToggle)
-assert(not panel.history.shown)
+click(panel.tabs.roster)
+assert(not panel.historyView.shown and panel.rosterView.shown)
 
 click(panel.filters[1])
 click(assert(rowFor(panel, member.name)))
@@ -781,6 +788,7 @@ methods.SetEnabled = setEnabled
 panel.search:SetText(self.name)
 panel.search.scripts.OnTextChanged()
 click(assert(rowFor(panel, self.name)))
+click(panel.rulesToggle)
 assert(panel.ruleRank.text == "Глава")
 local tenureField = panel.ruleFields[1]
 tenureField.scripts.OnEditFocusGained(tenureField)
@@ -795,6 +803,7 @@ end
 tenureField.scripts.OnEditFocusLost(tenureField)
 assert(not GuildWelcomeForeverDB.guildManagement["9943"].rules["Глава"],
     "a focused rank rule edit cannot escape its owning guild")
+click(panel.tabs.roster)
 
 clubId = 9981
 panel.search:SetText(newcomer.name)
@@ -864,12 +873,12 @@ do
     assert(activity.entries[1].columns[2].text == "2")
     assert(activity.entries[1].columns[3].text == "0")
     assert(activity.entries[2].columns[2].text == "1")
-    assert(activity:GetHeight() == 219, "two leaderboard rows should fit without empty space")
+    assert(activity:GetHeight() == 163, "two leaderboard rows should fit without empty space")
     click(activity.removalsTab)
     assert(activity.entries[1].columns[1].text == member.name)
     assert(activity.entries[1].columns[3].text == "1")
     assert(not activity.entries[2].shown)
-    assert(activity:GetHeight() == 194, "the journal should shrink for a one-row leaderboard")
+    assert(activity:GetHeight() == 138, "the journal should shrink for a one-row leaderboard")
     assert(activity.previous.point[1] == "BOTTOMLEFT" and activity.personal.point[1] == "BOTTOMLEFT",
         "pagination and personal totals must follow the bottom of the journal")
     for index = 6, 13 do
@@ -882,10 +891,10 @@ do
     assert(addon.GetPersonalGuildInviteTargets("club:701") == firstTargets, "unchanged counts keep the cached map")
     click(activity.eventsTab)
     assert(activity.paging.text == "1 / 2")
-    assert(activity:GetHeight() == 369, "eight rows fit on a full journal page")
+    assert(activity:GetHeight() == 313, "eight rows fit on a full journal page")
     activity.scripts.OnMouseWheel(activity, -1)
     assert(activity.paging.text == "2 / 2")
-    assert(activity:GetHeight() == 294, "the last journal page fits its five rows")
+    assert(activity:GetHeight() == 238, "the last journal page fits its five rows")
     assert(activity.entries[1].columns[2].text == "Исключил")
     log = {
         { "invite", self.name, member.name, nil, 0, 0, 1, 0 },
@@ -1045,6 +1054,7 @@ end
 activeJournal.scripts.OnMouseWheel(activeJournal, -1)
 assert(activeJournal.entries[1]:IsShown(), "an older journal render cannot erase the new guild's visible result")
 assert(activeJournal.entries[1].columns[3].text == "Новый Адресат Журнала")
+click(panel.tabs.roster)
 
 clubId = 9971
 panel.search:SetText(member.name)
@@ -1198,8 +1208,12 @@ C_GuildInfo.CanGuildRemove = nil
 
 UIParent.GetWidth = function() return 1000 end
 UIParent.GetHeight = function() return 440 end
+emit("DISPLAY_SIZE_CHANGED")
+local fixedAnchor, fixedScale = panel.point, panel.scale
 click(panel.activity)
-assert(GuildRecruiterForeverActivity.scale == 1, "the journal fits at full scale independently of the taller roster")
+assert(GuildRecruiterForeverActivity.parent == panel and panel.point == fixedAnchor and panel.scale == fixedScale,
+    "the journal uses the same window and stable scale as the roster")
+assert(not panel.rosterView.shown and not largeRosterRemove:IsVisible())
 
 do
     advance(30)
@@ -1222,13 +1236,9 @@ do
         assert(activity.entries[index].columns[3].text == "0")
     end
     assert(activity.summary.text:find("записей получено: 50", 1, true))
-    local refreshLog
-    for _, control in ipairs(frames) do
-        if control.parent == activity and control.text == "Обновить" then refreshLog = control break end
-    end
     local requests = logRequests
-    click(assert(refreshLog))
-    click(refreshLog)
+    click(panel.refresh)
+    click(panel.refresh)
     assert(logRequests == requests, "refresh must respect the journal cooldown")
     advance(3)
     assert(logRequests == requests + 1, "refresh during cooldown must request one new snapshot")
@@ -1238,7 +1248,7 @@ do
     assert(activity.entries[1].columns[3].text == "1")
 
     requests = logRequests
-    click(refreshLog)
+    click(panel.refresh)
     combat = true
     advance(3)
     assert(logRequests == requests, "a deferred journal refresh must not query in combat")
@@ -1248,7 +1258,7 @@ do
     emit("GUILD_EVENT_LOG_UPDATE")
 
     advance(3)
-    click(refreshLog)
+    click(panel.refresh)
     log = {
         { "invite", self.name, secret, nil, 0, 0, 0, 1 },
         { "join", newcomer.name, nil, nil, 0, 0, 0, secret },
@@ -1261,9 +1271,9 @@ do
 
     advance(3)
     requests = logRequests
-    click(refreshLog)
+    click(panel.refresh)
     combat = true
-    click(refreshLog)
+    click(panel.refresh)
     combat = false
     emit("PLAYER_REGEN_ENABLED")
     assert(logRequests == requests + 1, "the in-flight request owns the untagged response window")
@@ -1274,8 +1284,8 @@ do
     advance(25)
     assert(logRequests == requests + 2, "a single repeat request must not become periodic polling")
 
-    click(refreshLog)
-    click(refreshLog)
+    click(panel.refresh)
+    click(panel.refresh)
     assert(logRequests == requests + 3)
     emit("GUILD_EVENT_LOG_UPDATE")
     advance(25)
@@ -1299,11 +1309,31 @@ do
     CLASS_ICON_TCOORDS = { HUNTER = { 0, 0.25, 0.25, 0.5 }, MAGE = { 0.25, 0.5, 0, 0.25 } }
     C_Texture = { GetAtlasInfo = function(atlas) if atlas == "classicon-mage" then return {} end end }
     addon.OpenGuildManagement()
+    click(panel.filters[1])
+    member.zone, member.race = "Стальгорн", 1
+    member.profession1Name, member.profession1Rank, member.officerNote = "Инженерное дело", 230, "До вторника"
+    member.profession2Name, member.achievementPoints = secret, 400
+    C_CreatureInfo.GetRaceInfo = function() return { raceName = "Человек" } end
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    local recruit = assert(rowFor(panel, member.name))
+    local top, height = panel.point, panel.height
+    assert(recruit.level.text == "58" and recruit.class.text == "Охотник" and recruit.icon.shown)
+    local restricted = assert(rowFor(panel, "Имя недоступно"))
+    assert(restricted.level.text == "—" and restricted.class.text == "—" and not restricted.icon.shown)
+    recruit.scripts.OnEnter(recruit)
+    local details = table.concat(tooltip.tooltipLines, "\n")
+    for _, line in ipairs({ "Ур. 58 · Охотник · Человек", "Стальгорн", "Инженерное дело (230)", "До вторника", "400" }) do
+        assert(details:find(line, 1, true), line)
+    end
+    click(recruit)
+    assert(panel.height == height and panel.point == top, "selection should not add space below the roster")
     assert(panel.classes.text == "Статистика гильдии")
     click(panel.classes)
     local stats = assert(GuildRecruiterForeverClasses)
-    assert(stats:IsShown())
-    assert(stats.guildName.text == GetGuildInfo("player") and stats.summary.text == "")
+    assert(stats:IsShown() and not tooltip.shown and panel.point == top and not recruit.remove:IsVisible())
+    member.zone, member.race, member.profession1Name, member.profession1Rank = nil, nil, nil, nil
+    member.officerNote, member.profession2Name, member.achievementPoints = nil, nil, nil
+    assert(stats.parent == panel and panel.subtitle.text:find(GetGuildInfo("player"), 1, true) and stats.summary.text == "")
     assert(stats.metrics[1].value.text == "4" and stats.metrics[2].value.text == "2")
     assert(stats.metrics[3].value.text == "≥ 1")
     assert(stats.metrics[4].value.text == "48.7" and stats.metrics[4].note.text == "По доступным данным")
@@ -1332,10 +1362,10 @@ do
     local getWidth, getHeight = UIParent.GetWidth, UIParent.GetHeight
     UIParent.GetWidth, UIParent.GetHeight = function() return 480 end, function() return 800 end
     emit("UI_SCALE_CHANGED")
-    assert(stats.scale == (480 - 24) / stats.width)
+    assert(panel.scale == (480 - 24) / panel.width)
     UIParent.GetWidth = function() return 1280 end
     emit("DISPLAY_SIZE_CHANGED")
-    assert(stats.scale == 1)
+    assert(panel.scale == 1)
     UIParent.GetWidth, UIParent.GetHeight = getWidth, getHeight
 
     click(hunter)
@@ -1365,13 +1395,15 @@ do
     assert(cap.total.text == "2" and stats.metrics[3].value.text == "≥ 2")
     assert(stats.metrics[4].value.text == "49.3", "level changes refresh the average even for a partial roster")
     C_Club.GetClubInfo = function() return { memberCount = 3 } end
-    click(panel.classes)
+    click(panel.tabs.roster)
+    emit("GUILD_ROSTER_UPDATE")
     assert(panel.subtitle.text:find("Загружено участников: 4", 1, true)
         and panel.count.text:find("Загружено участников: 4", 1, true),
         "a stale native count cannot turn the loaded member count into an exact guild total")
+    assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
+    click(panel.classes)
     assert(hunter.percent.text == "—" and hunter.bar.shown and stats.metrics[1].value.text == "4",
         "a stale count cannot produce an exact composition percentage")
-    assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
     C_Club.GetClubInfo = function() return { memberCount = secret } end
     click(panel.classes)
     assert(hunter.percent.text == "—" and hunter.bar.shown)

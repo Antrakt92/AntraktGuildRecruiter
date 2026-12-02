@@ -874,9 +874,13 @@ if fullRuntime then
         click(panel.collapse)
         click(badge.expand)
         click(panel.openManagement)
-        equal(GuildRecruiterForeverManagement.shown, true)
+        local management = GuildRecruiterForeverManagement
+        equal(management.shown, true)
         equal(panel.shown, false)
-        GuildRecruiterForeverManagement:Hide()
+        click(management.back)
+        equal(management.shown, false)
+        equal(panel.shown, true)
+        click(panel.collapse)
         local testedGuild = "Гильдия перед проверкой прав"
         guild = testedGuild
         local testedName, mutedName = "Старый Отклик", "Тихий Отклик"

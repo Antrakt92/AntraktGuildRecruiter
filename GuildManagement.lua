@@ -11,10 +11,22 @@ local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface
 local panel, guild, profile, roster, selection
 local classWindow, classFilter, classLevelFilter, renderClasses
 local pendingAction, actionStatus
-local activityWidth, notesWidth, maximumHeight = 748, 146, 466
-local journalTop, journalRowHeight, journalFooterHeight = 128, 25, 41
-local windowWidth = activityWidth + notesWidth
-local noteTooltip, hoveredNote
+local windowWidth, pageTop = 956, 66
+-- Reserve space for the full class chart to keep the shared header in place.
+local maximumHeight = 519
+local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 648, 734, 103
+local journalTop, journalRowHeight, journalFooterHeight = 77, 25, 36
+local rosterColumns = {
+    { "name", 4, 163, "Участник" }, { "level", 173, 31, "Ур." },
+    { "class", 209, 98, "Класс" }, { "rank", 312, 107, "Ранг" },
+    { "age", 424, 124, "В гильдии" }, { "activity", 553, 90, "Активность" },
+    { "suggested", rankSuggestionX, 81, "Новый ранг" }, { "note", noteXWithSuggestion, noteDefaultWidth, "Заметка" },
+}
+local memberTooltip, hoveredMember
+local memberDetails, classAppearance, paintClassIcon
+local tooltipFields = { "guid", "name", "note", "officerNote", "zone", "race", "profession", "professionRank",
+    "secondProfession", "secondRank", "achievementPoints", "protected" }
+local tooltipColumns = { "class", "level", "rank", "age", "activity" }
 local observations, knownIds, removedIds = {}, {}, {}
 local membershipEvents = {}
 local filter, offset, queued = "all", 0
@@ -50,41 +62,53 @@ local function readableNote(value)
     if note ~= "" then return (note:gsub("|", "||")) end
 end
 
-local function hideNote(row)
-    if hoveredNote and (not row or hoveredNote.row == row) then
-        hoveredNote = nil
-        noteTooltip:Hide()
+local function hideMemberTooltip(row)
+    if hoveredMember and (not row or hoveredMember.row == row) then
+        hoveredMember = nil
+        memberTooltip:Hide()
     end
 end
 
-local function showNote(row)
+local function tooltipValues(row)
+    local values = {}
+    for _, key in ipairs(tooltipFields) do values[#values + 1] = row.member[key] or false end
+    for _, key in ipairs(tooltipColumns) do values[#values + 1] = row[key]:GetText() end
+    return values
+end
+
+local function showMemberTooltip(row)
     local member = row.member
-    if not member or not member.note or not row:IsVisible() then return end
-    if not noteTooltip then
-        noteTooltip = CreateFrame("GameTooltip", "GuildRecruiterForeverNoteTooltip", UIParent, "GameTooltipTemplate")
+    if not member or not row:IsVisible() then return end
+    if not memberTooltip then
+        memberTooltip = CreateFrame("GameTooltip", "GuildRecruiterForeverNoteTooltip", UIParent, "GameTooltipTemplate")
     end
     if row.member ~= member or not row:IsVisible() then return end
-    local hover = { row = row, member = member, guild = guild }
-    hoveredNote = hover
+    local hover = { row = row, guild = guild, values = tooltipValues(row) }
+    hoveredMember = hover
     local function ownsTooltip()
-        if hoveredNote ~= hover then return false end
+        if hoveredMember ~= hover then return false end
         if row.member ~= member or not row:IsVisible() or guild ~= hover.guild then
-            hideNote(row)
+            hideMemberTooltip(row)
             return false
         end
         return true
     end
-    noteTooltip:SetOwner(row, "ANCHOR_TOP")
+    local lines = memberDetails(row)
     if not ownsTooltip() then return end
-    noteTooltip:SetText(member.name)
+    if #lines == 0 then hideMemberTooltip(row) return end
+    memberTooltip:SetOwner(row, "ANCHOR_RIGHT")
     if not ownsTooltip() then return end
-    noteTooltip:AddLine(member.note, 0.82, 0.73, 0.60, true)
+    memberTooltip:SetText(member.name or L("Имя недоступно"))
+    for _, line in ipairs(lines) do
+        if not ownsTooltip() then return end
+        memberTooltip:AddLine(line, 0.87, 0.82, 0.72, true)
+    end
     if not ownsTooltip() then return end
-    for index = 1, noteTooltip:NumLines() do
+    for index = 1, memberTooltip:NumLines() do
         local line = _G["GuildRecruiterForeverNoteTooltipTextLeft" .. index]
         if line then Locale.Font(line, 14) end
     end
-    if ownsTooltip() then noteTooltip:Show() end
+    if ownsTooltip() then memberTooltip:Show() end
 end
 
 local function integer(value, minimum, maximum)
@@ -349,7 +373,11 @@ local function snapshot()
                 local member = {
                     id = memberId, guid = guid, nativeGuid = nativeGuid,
                     name = nameKey and memberName, nameKey = nameKey,
-                    note = nameKey and readableNote(info.memberNote),
+                    note = readableNote(info.memberNote), officerNote = readableNote(info.officerNote),
+                    zone = readableNote(info.zone), race = integer(info.race, 1, 1000),
+                    profession = readableNote(info.profession1Name), professionRank = integer(info.profession1Rank, 1, 1000),
+                    secondProfession = readableNote(info.profession2Name), secondRank = integer(info.profession2Rank, 1, 1000),
+                    achievementPoints = integer(info.achievementPoints, 1, 1000000),
                     rank = readable(info.guildRank, "string"), order = rank, isSelf = isSelf,
                     offline = offline, offlineUpper = offlineUpper, presence = presence, isOnline = presenceOnline(presence),
                     classID = classID, level = level,
@@ -761,16 +789,17 @@ local function setRuleFields()
     end
 end
 
-local function layoutFooter(visibleRows, showDetails)
-    local footerHeight = 32 + (showDetails and 24 or 0) + (panel.rulesOpen and 55 or 0)
+local function sizePage(page, height)
+    if panel.page == page and not inCombat() and panel:GetHeight() ~= height then panel:SetHeight(height) end
+end
+
+local function layoutFooter(visibleRows)
+    local footerHeight = 31
     local listHeight = math.max(1, visibleRows) * 24
     if inCombat() then return end
     panel.wheelArea:SetHeight(listHeight)
     panel.footer:SetHeight(footerHeight)
-    if inCombat() then return end
-    panel:SetHeight(153 + listHeight + 4 + footerHeight + 5)
-    panel.details:SetShown(showDetails)
-    panel.rules:SetShown(panel.rulesOpen)
+    sizePage("roster", 153 + listHeight + 4 + footerHeight + 5)
 end
 
 local function tenureText(member)
@@ -788,12 +817,39 @@ local function tenureText(member)
     return L("В учёте менее часа")
 end
 
+memberDetails = function(row)
+    local member = row.member
+    local lines, character = {}, {}
+    local function add(value, caption)
+        if value and value ~= "—" and value ~= "" then
+            lines[#lines + 1] = caption and (L(caption) .. ": " .. value) or value
+        end
+    end
+    if row.level:GetText() ~= "—" then character[#character + 1] = L("Ур.") .. " " .. row.level:GetText() end
+    if row.class:GetText() ~= "—" then character[#character + 1] = row.class:GetText() end
+    local race = member.race and readable(call(C_CreatureInfo and C_CreatureInfo.GetRaceInfo, member.race), "table")
+    local raceName = race and readableNote(race.raceName)
+    if raceName then character[#character + 1] = raceName end
+    add(table.concat(character, " · "))
+    add(row.rank:GetText(), "Ранг")
+    if member.protected then add(L("Защищён")) end
+    add(row.age:GetText(), "В гильдии")
+    add(row.activity:GetText(), "Активность")
+    add(member.zone, "Зона")
+    local function profession(name, rank)
+        if name then add(rank and (name .. " (" .. rank .. ")") or name, "Профессия") end
+    end
+    profession(member.profession, member.professionRank)
+    profession(member.secondProfession, member.secondRank)
+    if member.achievementPoints then add(tostring(member.achievementPoints), "Очки достижений") end
+    add(member.note, "Заметка")
+    add(member.officerNote, "Заметка офицера")
+    return lines
+end
+
 local function render()
     if not panel or not panel:IsShown() then return end
     local checkedRoster = roster
-    local permissions = {}
-    local rows, promotionCount, inactiveCount = filterRows(permissions)
-    if not rows or roster ~= checkedRoster then return end
     local statistics = checkedRoster and rosterStatistics(checkedRoster)
     local total = statistics and statistics.total
     local subtitle = guild and L("Ждём состав гильдии…") or L("Нет данных о текущей гильдии")
@@ -807,6 +863,24 @@ local function render()
         end
     end
     panel.subtitle:SetText(subtitle)
+    if panel.page == "rules" then
+        setRuleFields()
+        sizePage("rules", pageTop + 72)
+        return
+    elseif panel.page == "history" then
+        local count = profile and math.min(#profile.history, 30) or 0
+        local last = profile and profile.history[historyIndex]
+        panel.history:SetText(type(last) == "table" and type(last.name) == "string" and type(last.action) == "string"
+            and integer(last.at, 1, timestamp() or 0)
+            and (("%d/%d · %s · %s · %s"):format(historyIndex, count, calendarDate(last.at), L(last.action), last.name))
+            or L("Нет записей."))
+        panel.historyNext:SetShown(count > 1)
+        sizePage("history", pageTop + 46)
+        return
+    elseif panel.page ~= "roster" then return end
+    local permissions = {}
+    local rows, promotionCount, inactiveCount = filterRows(permissions)
+    if not rows or roster ~= checkedRoster or panel.page ~= "roster" then return end
     panel.promotionTab:SetText((L("К повышению (%d)")):format(promotionCount))
     panel.inactiveTab:SetText((L("Неактивные (%d)")):format(inactiveCount))
     local maxOffset = math.max(0, #rows - pageSize)
@@ -819,14 +893,26 @@ local function render()
     if not selected then selection = nil end
     local combat = inCombat()
     if roster ~= checkedRoster then return end
+    local appearanceByClass = {}
+    local showPromotion = filter == "promote"
+    panel.headings.suggested:SetShown(showPromotion)
+    local noteX = showPromotion and noteXWithSuggestion or rankSuggestionX
+    local noteWidth = noteXWithSuggestion + noteDefaultWidth - noteX
+    if panel.noteX ~= noteX then
+        panel.noteX = noteX
+        panel.headings.note:ClearAllPoints()
+        panel.headings.note:SetPoint("TOPLEFT", noteX + 16, -132)
+        panel.headings.note:SetWidth(noteWidth)
+        for _, row in ipairs(panel.rows) do
+            row.note:ClearAllPoints()
+            row.note:SetPoint("TOPLEFT", noteX, -2)
+            row.note:SetWidth(noteWidth)
+        end
+    end
     for index, row in ipairs(panel.rows) do
         local member = rows[offset + index]
-        if hoveredNote and hoveredNote.row == row then
-            local previous = hoveredNote.member
-            if not member or hoveredNote.guild ~= guild or previous.guid ~= member.guid
-                or previous.name ~= member.name or previous.note ~= member.note then hideNote(row) end
-        end
         row.member = member
+        if not member then hideMemberTooltip(row) end
         row:SetShown(member ~= nil)
         combat = combat or inCombat()
         if roster ~= checkedRoster then return end
@@ -841,14 +927,27 @@ local function render()
                 control:SetEnabled(enabled)
             end
         end
+        row.icon:SetShown(false)
         if member then
             local linked = member.guid == selection
             Window.RowTint(row.background, index, linked)
             row.name:SetText(member.name or L("Имя недоступно"))
+            local key = member.nativeGuid:lower()
+            local level, classID = statistics.levelByGuid[key], statistics.classByGuid[key]
+            row.level:SetText(level and tostring(level) or "—")
+            row.class:SetText(classID and classID ~= 0 and className(classID) or "—")
+            if classID and not appearanceByClass[classID] then
+                local info = classInfo(classID)
+                local atlas, coords = classAppearance(info and info.token)
+                appearanceByClass[classID] = { atlas, coords }
+            end
+            if roster ~= checkedRoster or panel.page ~= "roster" then return end
+            local appearance = classID and appearanceByClass[classID]
+            paintClassIcon(row.icon, appearance and appearance[1], appearance and appearance[2])
             row.rank:SetText(member.rank or "—")
             row.age:SetText(tenureText(member))
             local nextRank = member.order and roster.ranksByOrder[member.order - 1]
-            row.suggested:SetText(member.protected and L("Защищён") or (filter == "promote" and (nextRank or L("След. ранг")) or ""))
+            row.suggested:SetText(showPromotion and (nextRank or L("След. ранг")) or "")
             row.note:SetText(member.note or "—")
             local activity, online = "—", false
             if member.offline then
@@ -865,6 +964,15 @@ local function render()
                 row.activity:SetTextColor(0.53, 0.86, 0.73)
             else
                 row.activity:SetTextColor(0.76, 0.72, 0.65)
+            end
+            if hoveredMember and hoveredMember.row == row then
+                local updated = tooltipValues(row)
+                for key, value in ipairs(hoveredMember.values) do
+                    if updated[key] ~= value or hoveredMember.guild ~= guild then
+                        hideMemberTooltip(row)
+                        break
+                    end
+                end
             end
         end
     end
@@ -893,7 +1001,6 @@ local function render()
     end
     panel.protection:SetEnabled(selected ~= nil and selected.isSelf == false and not pendingAction)
     panel.protection:SetText(selected and selected.protected and L("Снять защиту") or L("Защитить"))
-    panel.selected:SetText(selected and ((selected.name or L("Имя недоступно")) .. "  ·  " .. (selected.rank or "—")) or "")
     local threshold = thresholds[filter]
     panel.days:SetShown(threshold ~= nil)
     panel.daysLabel:SetShown(threshold ~= nil)
@@ -907,26 +1014,10 @@ local function render()
     panel.empty:SetText(roster and #rows == 0 and L("По выбранным фильтрам участников нет.") or "")
     local status = pendingAction and (L("Ждём обновления состава: ") .. pendingAction.target.name) or actionStatus
     if not status and selected then status = whyUnavailable(remove, selected, permissions) end
-    if roster ~= checkedRoster then return end
-    panel.actionStatus:SetText(status or "")
-    local historyCount = profile and math.min(#profile.history, 30) or 0
-    if historyCount == 0 then panel.historyOpen = false end
-    local last = profile and profile.history[historyIndex]
-    panel.history:SetText(type(last) == "table" and type(last.name) == "string" and type(last.action) == "string"
-        and integer(last.at, 1, timestamp() or 0)
-        and (("%d/%d · %s · %s · %s"):format(historyIndex, historyCount, calendarDate(last.at), L(last.action), last.name)) or "")
-    panel.historyNext:SetEnabled(historyCount > 1)
-    panel.historyToggle:SetEnabled(historyCount > 0)
-    panel.historyToggle:SetSectionOpen(panel.historyOpen)
-    panel.rulesToggle:SetSectionOpen(panel.rulesOpen)
-    panel.historyToggle:SetText(panel.historyOpen and L("Скрыть историю") or L("История"))
-    panel.rulesToggle:SetText(panel.rulesOpen and L("Скрыть правила") or L("Правила"))
-    panel.history:SetShown(panel.historyOpen)
-    panel.historyNext:SetShown(panel.historyOpen and historyCount > 1)
-    panel.actionStatus:SetShown(not panel.historyOpen and status ~= nil)
-    panel.selected:SetShown(not panel.historyOpen and not status and selected ~= nil)
-    layoutFooter(math.min(pageSize, #rows), panel.historyOpen or status ~= nil or selected ~= nil)
-    setRuleFields()
+    if roster ~= checkedRoster or panel.page ~= "roster" then return end
+    local detail = selected and (selected.protected and L("Защищён") or selected.zone)
+    panel.actionStatus:SetText(status or detail or "")
+    layoutFooter(math.min(pageSize, #rows))
 end
 
 local function scrollBy(rows)
@@ -957,7 +1048,7 @@ local function prepareRowAction(button, row, mouseButton, down)
     button.pressed, button.removalTarget, button.actionGuild = nil, nil, nil
     if inCombat() then return end
     button:SetAttribute("macrotext", nil)
-    if down or mouseButton ~= "LeftButton" or not pressed or pendingAction or guild ~= pressed.guild
+    if panel.page ~= "roster" or not row:IsVisible() or down or mouseButton ~= "LeftButton" or not pressed or pendingAction or guild ~= pressed.guild
         or filter ~= pressed.filter then return end
     if not row.member or row.member.guid ~= pressed.guid then return end
     snapshot()
@@ -967,7 +1058,8 @@ local function prepareRowAction(button, row, mouseButton, down)
     if guild ~= pressed.guild or not current or current.name ~= pressed.name or current.order ~= pressed.order
         or current.rank ~= pressed.rank or not actionMatchesView(action, current) or whyUnavailable(action, current)
         or guildContext() ~= pressed.guild or inCombat() or roster ~= checkedRoster or pendingAction
-        or filter ~= pressed.filter or not row.member or row.member.guid ~= pressed.guid then return end
+        or panel.page ~= "roster" or not row:IsVisible() or filter ~= pressed.filter
+        or not row.member or row.member.guid ~= pressed.guid then return end
     button:SetAttribute("macrotext", "/stopmacro [combat]\n" .. action.command .. " " .. current.name)
     button.removalTarget, button.actionGuild = current, pressed.guild
 end
@@ -1020,8 +1112,7 @@ local function button(parent, x, y, width, text, click, secure, danger)
         local style = "plain"
         if item.tab then style = enabled and "tab" or "current"
         elseif not enabled then style = "disabled" hot = false
-        elseif danger then style = "danger"
-        elseif item.sectionOpen then style = "active" end
+        elseif danger then style = "danger" end
         Window.PaintControl(item, caption, style, hot and enabled)
     end
     item:SetScript("OnEnter", function() paint(true) end)
@@ -1031,11 +1122,6 @@ local function button(parent, x, y, width, text, click, secure, danger)
     function item:SetTab()
         self.tab = true
         Window.MarkTab(self)
-        paint(false)
-    end
-    function item:SetSectionOpen(open)
-        if self.sectionOpen == open then return end
-        self.sectionOpen = open
         paint(false)
     end
     paint(false)
@@ -1065,10 +1151,6 @@ end
 
 local function fitRoster(frame)
     Window.Fit(frame, windowWidth, maximumHeight)
-end
-
-local function fitActivity(frame)
-    Window.Fit(frame, activityWidth, frame.contentHeight or journalTop + journalRowHeight + journalFooterHeight)
 end
 
 local function nextRank(current, includeAll)
@@ -1142,44 +1224,34 @@ local function renderActivity()
     frame.previous:SetEnabled(frame.page > 1)
     frame.next:SetEnabled(frame.page < pages)
     local height = journalTop + math.max(1, visible) * journalRowHeight + journalFooterHeight
-    if frame.contentHeight ~= height then
-        frame.contentHeight = height
-        frame:SetHeight(height)
-        fitActivity(frame)
-    end
+    frame:SetHeight(height)
+    sizePage("journal", pageTop + height)
 end
 
-local function openActivity()
-    if classWindow then classWindow:Hide() end
+local function buildActivity()
     if not activityWindow then
-        local frame = CreateFrame("Frame", "GuildRecruiterForeverActivity", UIParent, "BackdropTemplate")
+        local frame = CreateFrame("Frame", "GuildRecruiterForeverActivity", panel)
         frame:Hide()
-        frame:SetSize(activityWidth, journalTop + journalRowHeight + journalFooterHeight)
-        frame:SetPoint("CENTER")
-        frame:SetFrameStrata("DIALOG")
-        frame:SetFrameLevel(panel:GetFrameLevel() + 5)
+        frame:SetSize(windowWidth, journalTop + journalRowHeight + journalFooterHeight)
+        frame:SetPoint("TOPLEFT", 0, -pageTop)
         frame:EnableMouse(true)
-        Window.Style(frame, 59)
-        label(frame, 16, -10, 540, "Журнал гильдии", "GameFontNormalLarge")
-        frame.summary = label(frame, 16, -39, 716)
-        button(frame, 704, -9, 28, "×", function() frame:Hide() end)
-        button(frame, 632, -68, 100, "Обновить", function() refresh() requestJournal(true) renderActivity() end)
+        frame.summary = label(frame, 16, -2, windowWidth - 32)
         local function choose(rankBy)
             frame.rankBy, frame.page = rankBy, 1
             renderActivity()
         end
-        frame.eventsTab = button(frame, 16, -68, 110, "События", function() choose(nil) end)
-        frame.invitesTab = button(frame, 132, -68, 155, "Топ приглашений", function() choose("invite") end)
-        frame.removalsTab = button(frame, 293, -68, 155, "Топ исключений", function() choose("remove") end)
+        frame.eventsTab = button(frame, 16, -26, 110, "События", function() choose(nil) end)
+        frame.invitesTab = button(frame, 132, -26, 155, "Топ приглашений", function() choose("invite") end)
+        frame.removalsTab = button(frame, 293, -26, 155, "Топ исключений", function() choose("remove") end)
         for _, tab in ipairs({ frame.eventsTab, frame.invitesTab, frame.removalsTab }) do tab:SetTab() end
         frame.headings, frame.entries, frame.page = {}, {}, 1
-        local left = { 16, 246, 389, 607 }
-        local widths = { 224, 139, 212, 125 }
-        for column, x in ipairs(left) do frame.headings[column] = label(frame, x, -108, widths[column], "", "GameFontNormal") end
+        local left = { 16, 301, 464, 762 }
+        local widths = { 279, 157, 292, 165 }
+        for column, x in ipairs(left) do frame.headings[column] = label(frame, x, -56, widths[column], "", "GameFontNormal") end
         for index = 1, pageSize do
             local row = CreateFrame("Frame", nil, frame)
             row:SetPoint("TOPLEFT", 16, -journalTop - (index - 1) * journalRowHeight)
-            row:SetSize(activityWidth - 32, journalRowHeight - 1)
+            row:SetSize(windowWidth - 32, journalRowHeight - 1)
             local background = row:CreateTexture(nil, "BACKGROUND")
             background:SetAllPoints()
             Window.RowTint(background, index)
@@ -1191,11 +1263,11 @@ local function openActivity()
         frame.previous = button(frame, 652, 0, 37, "‹", function() frame.page = frame.page - 1 renderActivity() end)
         frame.next = button(frame, 695, 0, 37, "›", function() frame.page = frame.page + 1 renderActivity() end)
         frame.previous:ClearAllPoints()
-        frame.previous:SetPoint("BOTTOMLEFT", 652, 10)
+        frame.previous:SetPoint("BOTTOMLEFT", windowWidth - 96, 7)
         frame.next:ClearAllPoints()
-        frame.next:SetPoint("BOTTOMLEFT", 695, 10)
+        frame.next:SetPoint("BOTTOMLEFT", windowWidth - 53, 7)
         frame.paging:ClearAllPoints()
-        frame.paging:SetPoint("BOTTOMLEFT", 592, 14)
+        frame.paging:SetPoint("BOTTOMLEFT", windowWidth - 153, 10)
         frame:EnableMouseWheel(true)
         frame:SetScript("OnMouseWheel", function(_, delta)
             if delta ~= 0 then
@@ -1205,24 +1277,16 @@ local function openActivity()
         end)
         frame.personal = label(frame, 16, 0, 570)
         frame.personal:ClearAllPoints()
-        frame.personal:SetPoint("BOTTOMLEFT", 16, 14)
-        UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
+        frame.personal:SetPoint("BOTTOMLEFT", 16, 10)
         activityWindow = frame
     end
-    fitActivity(activityWindow)
-    activityWindow:Show()
-    renderActivity()
-    requestJournal(true)
+    return activityWindow
 end
 
-local statisticsWidth, chartsTop, chartRowHeight = 844, 144, 24
+local chartsTop, chartRowHeight = 108, 24
 local classChartWidth, levelChartWidth = 444, 348
 local chartTop, chartBottom = 83, 10
 local plotBase, plotHeight, levelColumn = 166, 113, 47
-
-local function fitClasses(frame)
-    Window.Fit(frame, statisticsWidth, frame:GetHeight())
-end
 
 local function rightLabel(parent, x, y, width, text, font)
     local item = label(parent, x, y, width, text, font)
@@ -1343,7 +1407,7 @@ local function createLevelRange(parent)
 end
 
 local function metric(parent, x, title, highlight, withNote)
-    local metric = chartSection(parent, x, -67, 198, 58)
+    local metric = chartSection(parent, x, -31, 198, 58)
     label(metric, 0, 0, 196, title, "GameFontNormal")
     metric.value = label(metric, 0, -19, 63, "", "GameFontNormalLarge")
     metric.value:SetHeight(34)
@@ -1359,7 +1423,7 @@ local function metric(parent, x, title, highlight, withNote)
     return metric
 end
 
-local function classAppearance(token)
+classAppearance = function(token)
     if not token then return end
     local atlas = "classicon-" .. token:lower()
     if not readable(call(C_Texture and C_Texture.GetAtlasInfo, atlas), "table") then atlas = nil end
@@ -1380,6 +1444,17 @@ local function classAppearance(token)
         end
     end
     return atlas, coords, color
+end
+
+paintClassIcon = function(icon, atlas, coords)
+    icon:SetShown(atlas ~= nil or coords ~= nil)
+    if atlas then
+        icon:SetAtlas(atlas)
+        icon:SetTexCoord(0, 1, 0, 1)
+    elseif coords then
+        icon:SetTexture("Interface\Glues\CharacterCreate\UI-CharacterCreate-Classes")
+        icon:SetTexCoord(unpack(coords, 1, 4))
+    end
 end
 
 local function createClassRow(parent, index)
@@ -1460,17 +1535,13 @@ end
 
 local function renderClassRow(row, group, total, maximum)
     row.classID = group.id
-    row.icon:SetShown(group.atlas ~= nil or group.coords ~= nil)
-    if group.atlas then
-        row.icon:SetAtlas(group.atlas)
-    elseif group.coords then
-        row.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-        row.icon:SetTexCoord(unpack(group.coords, 1, 4))
-    end
+    paintClassIcon(row.icon, group.atlas, group.coords)
     local color = group.color
     paintChartRow(row, group.name, group, total, maximum,
         color and color.r or 0.37, color and color.g or 0.67, color and color.b or 0.68)
 end
+
+local showPage
 
 local function openClassRoster(frame, row)
     if inCombat() or not roster or row.classID == nil or frame.roster ~= roster then return end
@@ -1484,8 +1555,7 @@ local function openClassRoster(frame, row)
     filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
     classLevelFilter = (minimum > 1 or maximum < Statistics.MaxLevel) and { min = minimum, max = maximum } or nil
     panel.search:SetText("")
-    frame:Hide()
-    render()
+    showPage("roster")
 end
 
 renderClasses = function()
@@ -1516,7 +1586,6 @@ renderClasses = function()
     local levelDenominator = statistics.unknownLevel == 0 and denominator or nil
     local classDenominator = denominator
     if range.minimum > 1 or range.maximum < Statistics.MaxLevel then classDenominator = levelDenominator and filteredTotal end
-    frame.guildName:SetText(current and current.name or "")
     local status = ""
     if not hasMembers then
         status = L("Ждём состав гильдии…")
@@ -1570,37 +1639,29 @@ renderClasses = function()
     frame.classChart:SetHeight(chartHeight)
     frame.levelChart:SetHeight(chartHeight)
     local height = hasMembers and (chartsTop + chartHeight + 12) or chartsTop
-    if frame:GetHeight() ~= height then frame:SetHeight(height) fitClasses(frame) end
+    frame:SetHeight(height)
+    sizePage("statistics", pageTop + height)
     if ownsRender() then frame.roster = current end
 end
 
-local function openClasses()
-    if activityWindow then activityWindow:Hide() end
+local function buildClasses()
     if not classWindow then
-        local frame = CreateFrame("Frame", "GuildRecruiterForeverClasses", UIParent, "BackdropTemplate")
+        local frame = CreateFrame("Frame", "GuildRecruiterForeverClasses", panel)
         frame:Hide()
-        frame:SetSize(statisticsWidth, chartsTop)
-        frame:SetPoint("CENTER")
-        frame:SetFrameStrata("DIALOG")
-        frame:SetFrameLevel(panel:GetFrameLevel() + 5)
-        frame:SetClampedToScreen(true)
+        frame:SetSize(windowWidth, chartsTop)
+        frame:SetPoint("TOPLEFT", 0, -pageTop)
         frame:EnableMouse(true)
-        Window.Style(frame, 58)
-        label(frame, 20, -11, 744, "Статистика гильдии", "GameFontNormalLarge")
-        frame.guildName = label(frame, 20, -35, 340)
-        frame.guildName:SetTextColor(0.73, 0.69, 0.61)
-        frame.summary = rightLabel(frame, 372, -35, 398)
+        frame.summary = label(frame, 20, -1, windowWidth - 40)
         frame.summary:SetTextColor(0.73, 0.69, 0.61)
-        button(frame, statisticsWidth - 44, -10, 28, "×", function() frame:Hide() end)
         frame.metrics = {
-            metric(frame, 20, "Всего", { 0.95, 0.91, 0.82 }),
-            metric(frame, 222, "Онлайн", { 0.72, 0.83, 0.69 }),
-            metric(frame, 424, "На 60-м уровне", { 0.92, 0.77, 0.52 }),
-            metric(frame, 626, "Средний уровень", { 0.95, 0.91, 0.82 }, true),
+            metric(frame, 76, "Всего", { 0.95, 0.91, 0.82 }),
+            metric(frame, 278, "Онлайн", { 0.72, 0.83, 0.69 }),
+            metric(frame, 480, "На 60-м уровне", { 0.92, 0.77, 0.52 }),
+            metric(frame, 682, "Средний уровень", { 0.95, 0.91, 0.82 }, true),
         }
-        Window.Rule(frame, 20, 20, -129)
-        frame.classChart = chartSection(frame, 20, -chartsTop, classChartWidth, 100)
-        frame.levelChart = chartSection(frame, 479, -chartsTop, levelChartWidth, 100)
+        Window.Rule(frame, 20, 20, -93)
+        frame.classChart = chartSection(frame, 76, -chartsTop, classChartWidth, 100)
+        frame.levelChart = chartSection(frame, 535, -chartsTop, levelChartWidth, 100)
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
         label(frame.classChart, 0, -30, 105, "Уровни")
         frame.levelRange = createLevelRange(frame.classChart)
@@ -1616,37 +1677,95 @@ local function openClasses()
         label(frame.levelChart, 0, -195, 59, "Онлайн", "GameFontNormal")
         frame.levelPercent = label(frame.levelChart, 0, -218, 59, "%", "GameFontNormal")
         frame.entries, frame.levelEntries, frame.revision = {}, {}, 0
-        UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
         classWindow = frame
     end
-    fitClasses(classWindow)
-    classWindow:Show()
-    refresh()
-    if not inCombat() then requestRoster() end
+    return classWindow
+end
+
+showPage = function(page)
+    if not panel:IsShown() or inCombat() then return false end
+    if panel.page ~= page then
+        hideMemberTooltip()
+        panel.search:ClearFocus()
+        panel.days:ClearFocus()
+        for _, field in ipairs(panel.ruleFields) do field:ClearFocus() end
+    end
+    if inCombat() then return false end
+    if page == "journal" then buildActivity()
+    elseif page == "statistics" then buildClasses() end
+    if not panel:IsShown() or inCombat() then return false end
+    panel.page = page
+    panel.rosterView:SetShown(page == "roster")
+    panel.rules:SetShown(page == "rules")
+    panel.historyView:SetShown(page == "history")
+    if activityWindow then
+        if page == "journal" then activityWindow:Show() else activityWindow:Hide() end
+    end
+    if classWindow then
+        if page == "statistics" then classWindow:Show() else classWindow:Hide() end
+    end
+    for name, tab in pairs(panel.tabs) do tab:SetEnabled(name ~= page) end
+    render()
+    renderActivity()
+    renderClasses()
+    return true
 end
 local function build()
     local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate")
     frame:Hide()
-    frame:SetSize(windowWidth, maximumHeight)
-    frame.rulesOpen, frame.historyOpen = false, false
+    frame:SetSize(windowWidth, 466)
+    frame.page = "roster"
+    local rosterView = CreateFrame("Frame", nil, frame)
+    rosterView:SetAllPoints()
+    frame.rosterView = rosterView
     frame:SetFrameStrata("DIALOG")
     frame:EnableMouse(true)
     Window.Style(frame, 62)
     local header = CreateFrame("Frame", nil, frame)
     header:SetPoint("TOPLEFT")
-    header:SetSize(700 + notesWidth, 38)
-    label(header, 16, -10, 410, "Управление гильдией", "GameFontNormalLarge")
-    frame.subtitle = label(frame, 16, -39, 426)
-    button(frame, 704 + notesWidth, -9, 28, "×", function() if not inCombat() then frame:Hide() end end)
-    button(frame, 632 + notesWidth, -37, 100, "Обновить", function() requestRoster() refresh() requestJournal(true) end)
-    frame.activity = button(frame, 504 + notesWidth, -37, 122, "Журнал гильдии", openActivity)
-    frame.classes = button(frame, 310 + notesWidth, -37, 188, "Статистика гильдии", openClasses)
+    header:SetSize(windowWidth - 54, 35)
+    label(header, 16, -10, 300, "Управление гильдией", "GameFontNormalLarge")
+    frame.subtitle = label(header, 318, -11, windowWidth - 375)
+    frame.subtitle:SetTextColor(0.73, 0.69, 0.61)
+    button(frame, windowWidth - 44, -9, 28, "×", function() if not inCombat() then frame:Hide() end end)
+    frame.refresh = button(frame, windowWidth - 116, -36, 100, "Обновить", function()
+        if not inCombat() then
+            requestRoster()
+            refresh()
+        end
+        requestJournal(true)
+        renderActivity()
+    end)
+    if addon.OpenRecruitment then
+        frame.back = button(frame, 16, -36, 142, "Рекрутинг", function()
+            if not inCombat() then addon.OpenRecruitment("settings", frame) end
+        end)
+    end
+    frame.tabs = {}
+    local tabX = frame.back and 168 or 16
+    for _, spec in ipairs({
+        { "roster", "Состав гильдии", 124 }, { "statistics", "Статистика гильдии", 159 },
+        { "journal", "Журнал гильдии", 130 }, { "history", "История", 93 }, { "rules", "Правила", 93 },
+    }) do
+        local page = spec[1]
+        local tab = button(frame, tabX, -36, spec[3], spec[2], function()
+            if page == "statistics" and not inCombat() then snapshot() end
+            if not showPage(page) then return end
+            if page == "journal" then requestJournal(true)
+            elseif page == "statistics" then requestRoster() end
+        end)
+        tab:SetTab()
+        frame.tabs[page] = tab
+        tabX = tabX + spec[3] + 6
+    end
+    frame.activity, frame.classes = frame.tabs.journal, frame.tabs.statistics
+    frame.historyToggle, frame.rulesToggle = frame.tabs.history, frame.tabs.rules
     frame.filters = {}
     local x = 16
     for index, choice in ipairs({ { "all", "Все", 52 }, { "age", "Стаж", 59 }, { "offline", "Неактивные", 119 },
         { "new", "Новички", 77 }, { "promote", "К повышению", 128 } }) do
         local mode = choice[1]
-        local control = button(frame, x, -67, choice[3], choice[2], function()
+        local control = button(rosterView, x, -67, choice[3], choice[2], function()
             frame.days:ClearFocus()
             filter, offset, actionStatus = mode, 0, nil
             render()
@@ -1657,13 +1776,13 @@ local function build()
         x = x + choice[3] + 6
     end
     frame.inactiveTab, frame.promotionTab = frame.filters[3], frame.filters[5]
-    frame.filterHint = label(frame, x + 4, -68, windowWidth - x - 20, nil, "GameFontDisableSmall")
+    frame.filterHint = label(rosterView, x + 4, -68, windowWidth - x - 20, nil, "GameFontDisableSmall")
     frame.filterHint:SetHeight(28)
     frame.filterHint:SetMaxLines(2)
-    frame.days = input(frame, 552, -99, 38, 3)
+    frame.days = input(rosterView, 552, -99, 38, 3)
     frame.days:SetNumeric(true)
     frame.days:SetText("7")
-    frame.daysLabel = label(frame, 360, -102, 186)
+    frame.daysLabel = label(rosterView, 360, -102, 186)
     frame.days:SetScript("OnEditFocusGained", function(self)
         self.thresholdEdit = { guild = guild, profile = profile, mode = filter }
     end)
@@ -1681,20 +1800,20 @@ local function build()
         render()
     end)
     frame.days:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    frame.rankFilter = button(frame, 16, -99, 151, "Все ранги", function()
+    frame.rankFilter = button(rosterView, 16, -99, 151, "Все ранги", function()
         rankFilter, offset = nextRank(rankFilter, true), 0
         render()
     end)
-    frame.classFilter = button(frame, 600, -99, 147, "", function()
+    frame.classFilter = button(rosterView, 600, -99, 147, "", function()
         classFilter, classLevelFilter, offset, selection, actionStatus = nil, nil, 0, nil, nil
         render()
     end)
     frame.classFilter:Hide()
-    label(frame, 183, -102, 39, "Имя")
-    frame.search = input(frame, 221, -99, 129, 128)
+    label(rosterView, 183, -102, 39, "Имя")
+    frame.search = input(rosterView, 221, -99, 129, 128)
     frame.search:SetScript("OnTextChanged", function() offset = 0 render() end)
     frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    frame.protection = button(frame, 608 + notesWidth, -99, 124, "Защитить", function()
+    frame.protection = button(rosterView, windowWidth - 140, -99, 124, "Защитить", function()
         local key, ownedProfile, target = guild, profile, selection
         snapshot()
         local member = roster and roster.byGuid[target]
@@ -1706,14 +1825,12 @@ local function build()
         end
         render()
     end)
-    label(frame, 20, -132, 170, "Участник", "GameFontNormal")
-    label(frame, 194, -132, 109, "Ранг", "GameFontNormal")
-    label(frame, 307, -132, 144, "В гильдии", "GameFontNormal")
-    label(frame, 456, -132, 94, "Активность", "GameFontNormal")
-    label(frame, 554, -132, 91, "Новый ранг", "GameFontNormal")
-    label(frame, 650, -132, notesWidth - 8, "Заметка", "GameFontNormal")
-    frame.empty = label(frame, 20, -156, 625)
-    local wheelArea = CreateFrame("Frame", nil, frame)
+    frame.headings = {}
+    for _, column in ipairs(rosterColumns) do
+        frame.headings[column[1]] = label(rosterView, column[2] + 16, -132, column[3], column[4], "GameFontNormal")
+    end
+    frame.empty = label(rosterView, 20, -156, 625)
+    local wheelArea = CreateFrame("Frame", nil, rosterView)
     wheelArea:SetPoint("TOPLEFT", 16, -153)
     wheelArea:SetSize(windowWidth - 32, pageSize * 24)
     wheelArea:SetFrameLevel(frame:GetFrameLevel())
@@ -1722,7 +1839,7 @@ local function build()
     frame.wheelArea = wheelArea
     frame.rows = {}
     for index = 1, pageSize do
-        local row = CreateFrame("Button", nil, frame)
+        local row = CreateFrame("Button", nil, rosterView)
         local y = -153 - (index - 1) * 24
         row:SetSize(windowWidth - 32, 23)
         row:SetPoint("TOPLEFT", 16, y)
@@ -1733,19 +1850,19 @@ local function build()
         local highlight = row:CreateTexture(nil, "HIGHLIGHT")
         highlight:SetAllPoints()
         highlight:SetColorTexture(0.44, 0.75, 0.66, 0.11)
-        row.name = label(row, 4, -2, 170)
-        row.rank = label(row, 178, -2, 109)
-        row.age = label(row, 291, -2, 144)
-        row.activity = label(row, 440, -2, 94)
-        row.suggested = label(row, 538, -2, 91)
-        row.note = label(row, 634, -2, notesWidth - 8)
+        for _, column in ipairs(rosterColumns) do
+            row[column[1]] = label(row, column[2], -2, column[3])
+        end
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetPoint("LEFT", 190, 0)
+        row.icon:SetSize(15, 15)
         row.note:SetTextColor(0.82, 0.73, 0.60)
-        row:SetScript("OnEnter", showNote)
-        row:SetScript("OnLeave", hideNote)
+        row:SetScript("OnEnter", showMemberTooltip)
+        row:SetScript("OnLeave", hideMemberTooltip)
         -- The secure visibility driver can show buttons independently of the
         -- roster. Keep their parent hidden whenever this row has no member.
-        row.actionGroup = CreateFrame("Frame", nil, frame)
-        row.actionGroup:SetPoint("TOPLEFT", 650 + notesWidth, y)
+        row.actionGroup = CreateFrame("Frame", nil, rosterView)
+        row.actionGroup:SetPoint("TOPLEFT", windowWidth - 98, y)
         row.actionGroup:SetSize(82, 24)
         row.actionGroup:Hide()
         row.controls = {}
@@ -1776,40 +1893,28 @@ local function build()
         end)
         frame.rows[index] = row
     end
-    local footer = CreateFrame("Frame", nil, frame)
-    footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 5)
+    local footer = CreateFrame("Frame", nil, rosterView)
+    footer:SetPoint("BOTTOMLEFT", 0, 5)
     footer:SetWidth(windowWidth)
     frame.footer = footer
-    frame.count = label(footer, 16, -3, 370)
-    frame.previous = button(footer, 652 + notesWidth, 0, 37, "‹", function() scrollBy(-pageSize) end)
-    frame.next = button(footer, 695 + notesWidth, 0, 37, "›", function() scrollBy(pageSize) end)
-    frame.historyToggle = button(footer, 394 + notesWidth, 0, 120, "История", function()
-        if inCombat() then return end
-        frame.historyOpen = not frame.historyOpen
-        render()
-    end)
-    frame.rulesToggle = button(footer, 520 + notesWidth, 0, 125, "Правила", function()
-        if inCombat() then return end
-        if frame.rulesOpen then
-            for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
-        end
-        frame.rulesOpen = not frame.rulesOpen
-        render()
-    end)
-    local details = CreateFrame("Frame", nil, footer)
-    details:SetSize(windowWidth, 24)
-    details:SetPoint("TOPLEFT", 0, -30)
-    frame.details = details
-    frame.selected = label(details, 16, -2, 716)
-    frame.actionStatus = label(details, 16, -2, 716)
-    frame.history = label(details, 16, -2, 582)
-    frame.historyNext = button(details, 608, 0, 124, "Следующая ›", function()
+    frame.count = label(footer, 16, -3, 224)
+    frame.actionStatus = label(footer, 247, -3, windowWidth - 360)
+    frame.previous = button(footer, windowWidth - 96, 0, 37, "‹", function() scrollBy(-pageSize) end)
+    frame.next = button(footer, windowWidth - 53, 0, 37, "›", function() scrollBy(pageSize) end)
+    local history = CreateFrame("Frame", nil, frame)
+    history:SetSize(windowWidth, 46)
+    history:SetPoint("TOPLEFT", 0, -pageTop)
+    history:Hide()
+    frame.historyView = history
+    frame.history = label(history, 16, -8, windowWidth - 165)
+    frame.historyNext = button(history, windowWidth - 140, -5, 124, "Следующая ›", function()
         local count = profile and math.min(#profile.history, 30) or 0
         if count > 1 then historyIndex = historyIndex % count + 1 render() end
     end)
-    local rules = CreateFrame("Frame", nil, footer)
-    rules:SetSize(windowWidth, 55)
-    rules:SetPoint("BOTTOMLEFT")
+    local rules = CreateFrame("Frame", nil, frame)
+    rules:SetSize(windowWidth, 72)
+    rules:SetPoint("TOPLEFT", 0, -pageTop)
+    rules:Hide()
     frame.rules = rules
     label(rules, 16, -7, 126, "Правила по рангу", "GameFontNormal")
     frame.ruleRank = button(rules, 142, -4, 137, "Выбери ранг", function()
@@ -1844,7 +1949,7 @@ local function build()
     label(rules, 654, -7, 65, "дн.")
     label(rules, 16, -33, 716, "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
     frame:SetScript("OnHide", function()
-        hideNote()
+        hideMemberTooltip()
         if activityWindow then activityWindow:Hide() end
         if classWindow then classWindow:Hide() end
         selection = nil
@@ -1853,19 +1958,21 @@ local function build()
         for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
     end)
     fitRoster(frame)
-    Window.Attach(frame, header, GuildWelcomeForeverDB, "guildManagementPosition", nil, true)
+    Window.Attach(frame, header, GuildWelcomeForeverDB, "guildManagementPosition", nil, maximumHeight)
     UISpecialFrames[#UISpecialFrames + 1] = frame:GetName()
     return frame
 end
 
-function addon.OpenGuildManagement()
+function addon.OpenGuildManagement(fromFrame)
     if not GuildWelcomeForeverDB or inCombat() then return false end
     if not panel then
         panel = build()
     elseif not panel:IsShown() then
         Window.Reflow(panel, fitRoster)
     end
+    Window.MatchPosition(panel, fromFrame)
     panel:Show()
+    showPage("roster")
     refresh()
     if not panel:IsShown() then return false end
     if addon.HideWelcome then addon.HideWelcome() end
@@ -1932,13 +2039,13 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         return
     end
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
-        if activityWindow and activityWindow:IsShown() then fitActivity(activityWindow) end
-        if classWindow and classWindow:IsShown() then fitClasses(classWindow) end
         if panel and panel:IsShown() then Window.Reflow(panel, fitRoster) end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
         render()
+        renderActivity()
+        renderClasses()
         if event == "PLAYER_REGEN_ENABLED" and (badgeWantsJournal or journalWindowVisible()) then requestJournal() end
         return
     end
@@ -1966,7 +2073,7 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
 end)
 
 SLASH_GUILDRECRUITERFOREVER_MANAGE1 = "/gmanage"
-SlashCmdList.GUILDRECRUITERFOREVER_MANAGE = addon.OpenGuildManagement
+SlashCmdList.GUILDRECRUITERFOREVER_MANAGE = function() addon.OpenGuildManagement() end
 
 Locale.Observe(function()
     actionStatus = nil

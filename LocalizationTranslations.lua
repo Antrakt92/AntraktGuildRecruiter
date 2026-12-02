@@ -2,6 +2,12 @@ local _, addon = ...
 local add = addon.Localization.AddTranslations
 
 add("deDE", {
+    ["Ур."] = "Stufe",
+    ["Зона"] = "Zone",
+    ["Профессия"] = "Beruf",
+    ["Очки достижений"] = "Erfolgspunkte",
+    ["Заметка офицера"] = "Offiziersnotiz",
+    ["Нет записей."] = "Keine Einträge.",
     ["Публиковать в «Общем»"] = "Im Allgemeinchat posten",
     ["Интервал"] = "Intervall",
     ["%d мин"] = "%d Min.",
@@ -432,6 +438,12 @@ add("deDE", {
 })
 
 add("esES", {
+    ["Ур."] = "Niv.",
+    ["Зона"] = "Zona",
+    ["Профессия"] = "Profesión",
+    ["Очки достижений"] = "Puntos de logro",
+    ["Заметка офицера"] = "Nota de oficial",
+    ["Нет записей."] = "No hay registros.",
     ["Публиковать в «Общем»"] = "Publicar en General",
     ["Интервал"] = "Intervalo",
     ["%d мин"] = "%d min",
@@ -676,7 +688,7 @@ add("esES", {
     ["%s%d ч. · %s"] = "%s%d h · %s",
     ["%sМенее часа · %s"] = "%sMenos de 1 h · %s",
     ["Не менее %d ч."] = "Al menos %d h",
-    ["В учёте менее часа"] = "En registro desde hace menos de 1 h",
+    ["В учёте менее часа"] = "Registro < 1 h",
     ["По выбранным фильтрам участников нет."] = "Ningún miembro coincide con estos filtros.",
     ["Ждём обновления состава: "] = "Esperando la actualización del roster: ",
     ["Скрыть историю"] = "Escondir el historial",
@@ -862,6 +874,12 @@ add("esES", {
 })
 
 add("frFR", {
+    ["Ур."] = "Niv.",
+    ["Зона"] = "Zone",
+    ["Профессия"] = "Métier",
+    ["Очки достижений"] = "Points de haut fait",
+    ["Заметка офицера"] = "Note d’officier",
+    ["Нет записей."] = "Aucune entrée.",
     ["Публиковать в «Общем»"] = "Publier dans Général",
     ["Интервал"] = "Intervalle",
     ["%d мин"] = "%d min",
@@ -1106,7 +1124,7 @@ add("frFR", {
     ["%s%d ч. · %s"] = "%s%d h · %s",
     ["%sМенее часа · %s"] = "%sMoins de 1 h · %s",
     ["Не менее %d ч."] = "Au moins %d h",
-    ["В учёте менее часа"] = "Suivi depuis moins de 1 h",
+    ["В учёте менее часа"] = "Suivi < 1 h",
     ["По выбранным фильтрам участников нет."] = "Aucun membre ne correspond à ces filtres.",
     ["Ждём обновления состава: "] = "En attendant la mise à jour de la liste: ",
     ["Скрыть историю"] = "Cacher l' histoire",
@@ -1292,6 +1310,12 @@ add("frFR", {
 })
 
 add("itIT", {
+    ["Ур."] = "Liv.",
+    ["Зона"] = "Zona",
+    ["Профессия"] = "Professione",
+    ["Очки достижений"] = "Punti impresa",
+    ["Заметка офицера"] = "Nota ufficiale",
+    ["Нет записей."] = "Nessuna voce.",
     ["Публиковать в «Общем»"] = "Pubblica in Generale",
     ["Интервал"] = "Intervallo",
     ["%d мин"] = "%d min",
@@ -1536,7 +1560,7 @@ add("itIT", {
     ["%s%d ч. · %s"] = "%s%d h · %s",
     ["%sМенее часа · %s"] = "%sMeno di 1 h · %s",
     ["Не менее %d ч."] = "Almeno %d h",
-    ["В учёте менее часа"] = "Registrato da meno di 1 h",
+    ["В учёте менее часа"] = "Registrato < 1 h",
     ["По выбранным фильтрам участников нет."] = "Nessun membro corrisponde a questi filtri.",
     ["Ждём обновления состава: "] = "In attesa dell' aggiornamento della lista: ",
     ["Скрыть историю"] = "Nascondere la storia",
@@ -1722,6 +1746,12 @@ add("itIT", {
 })
 
 add("ptBR", {
+    ["Ур."] = "Nív.",
+    ["Зона"] = "Zona",
+    ["Профессия"] = "Profissão",
+    ["Очки достижений"] = "Pontos de conquista",
+    ["Заметка офицера"] = "Nota de oficial",
+    ["Нет записей."] = "Nenhum registro.",
     ["Публиковать в «Общем»"] = "Publicar no Geral",
     ["Интервал"] = "Intervalo",
     ["%d мин"] = "%d min",
@@ -1966,7 +1996,7 @@ add("ptBR", {
     ["%s%d ч. · %s"] = "%s%d h · %s",
     ["%sМенее часа · %s"] = "%sMenos de 1 h · %s",
     ["Не менее %d ч."] = "Pelo menos %d h",
-    ["В учёте менее часа"] = "Registrado há menos de 1 h",
+    ["В учёте менее часа"] = "Registrado < 1 h",
     ["По выбранным фильтрам участников нет."] = "Nenhum membro corresponde a estes filtros.",
     ["Ждём обновления состава: "] = "Aguardando a atualização da lista: ",
     ["Скрыть историю"] = "Esconde história",
@@ -2152,6 +2182,12 @@ add("ptBR", {
 })
 
 add("koKR", {
+    ["Ур."] = "레벨",
+    ["Зона"] = "지역",
+    ["Профессия"] = "전문 기술",
+    ["Очки достижений"] = "업적 점수",
+    ["Заметка офицера"] = "길드 관리자 쪽지",
+    ["Нет записей."] = "기록 없음.",
     ["Публиковать в «Общем»"] = "일반 채널에 게시",
     ["Интервал"] = "간격",
     ["%d мин"] = "%d분",
@@ -2582,6 +2618,12 @@ add("koKR", {
 })
 
 add("zhCN", {
+    ["Ур."] = "等级",
+    ["Зона"] = "区域",
+    ["Профессия"] = "专业",
+    ["Очки достижений"] = "成就点数",
+    ["Заметка офицера"] = "官员备注",
+    ["Нет записей."] = "暂无记录。",
     ["Публиковать в «Общем»"] = "在综合频道发布",
     ["Интервал"] = "间隔",
     ["%d мин"] = "%d 分钟",
@@ -3012,6 +3054,12 @@ add("zhCN", {
 })
 
 add("zhTW", {
+    ["Ур."] = "等級",
+    ["Зона"] = "區域",
+    ["Профессия"] = "專業",
+    ["Очки достижений"] = "成就點數",
+    ["Заметка офицера"] = "幹部註記",
+    ["Нет записей."] = "沒有記錄。",
     ["Публиковать в «Общем»"] = "在綜合頻道發佈",
     ["Интервал"] = "間隔",
     ["%d мин"] = "%d 分鐘",

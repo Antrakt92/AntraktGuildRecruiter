@@ -532,4 +532,31 @@ do
     near(window.anchor.y, top, "taller views restore the same top near the bottom of the screen")
 end
 
+do
+    local source, target = makePanel(), makePanel()
+    local sourceHandle, targetHandle = makeRegion(), makeRegion()
+    local original = { x = -0.3, top = 0.1 }
+    local positions = { source = { x = 0.1, top = 0.2 }, target = original }
+    target.scale, target.width, target.height = 0.8, 420, 200
+    for _, frame in ipairs({ source, target }) do
+        function frame:SetPoint(point, _, _, x, y)
+            equal(point, "TOP", "navigation preserves a top anchor")
+            self.anchor = { x = x, y = y }
+            local screenX, screenY = UIParent:GetCenter()
+            local ratio = UIParent.scale / self.scale
+            self.x = screenX * ratio + x
+            self.y = screenY * ratio + y - self.height / 2
+        end
+    end
+    assert(layout.Attach(source, sourceHandle, positions, "source", nil, true))
+    assert(layout.Attach(target, targetHandle, positions, "target", nil, true))
+    assert(layout.MatchPosition(target, source))
+    target:Fire("OnShow")
+    near(target.anchor.y * target.scale, source.anchor.y * source.scale, "different pages share a screen top")
+    near(target.anchor.x * target.scale, source.anchor.x * source.scale, "different widths share a screen center")
+    equal(positions.target, original, "swapping views leaves the saved position intact")
+    assert(layout.MatchPosition(target))
+    near(target.anchor.y, original.top * UIParent.height * UIParent.scale / target.scale, "standalone opening restores its own saved position")
+end
+
 print("RecruitmentWindow: all placement assertions passed")

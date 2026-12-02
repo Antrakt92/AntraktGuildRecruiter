@@ -190,6 +190,7 @@ local function save(frame, state)
     if state.reflow ~= request then return false end
     if position then
         state.settings[state.key] = position
+        state.matchedPosition = nil
         state.dropPosition = nil
         state.pendingSave = nil
         return true
@@ -238,7 +239,7 @@ function layout.Reflow(frame, beforeRestore)
     state.deferredFit, state.deferredReflow = nil, nil
     if beforeRestore then beforeRestore(frame) end
     if state.reflow ~= request then return false end
-    local position = state.settings[state.key]
+    local position = state.matchedPosition or state.settings[state.key]
     if not isSecret(position) and not position then position = state.defaultPosition end
     defer = state.dragging or locked(frame)
     if state.reflow ~= request then return false end
@@ -254,6 +255,15 @@ function layout.Reflow(frame, beforeRestore)
         return false
     end
     state.placed = true
+    return true
+end
+
+function layout.MatchPosition(frame, source)
+    local state, sourceState = attached[frame], attached[source]
+    if not state or locked(frame) then return false end
+    local positioned = state.matchedPosition ~= nil
+    state.matchedPosition = sourceState and readPosition(source, sourceState) or nil
+    if positioned or state.matchedPosition then return layout.Reflow(frame) end
     return true
 end
 
@@ -309,6 +319,7 @@ function layout.Reset(frame, settings, key)
     state.pendingSave = nil
     state.dropPosition = nil
     settings[key] = nil
+    state.matchedPosition = nil
     return layout.Reflow(frame)
 end
 

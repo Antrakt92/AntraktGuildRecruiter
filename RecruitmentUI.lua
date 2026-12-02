@@ -2232,7 +2232,7 @@ local function build()
         divider(settingsView, -257)
         settingsHeading("Гильдия", -271)
         if addon.OpenGuildManagement then
-            panel.openManagement = button(settingsView, "Состав гильдии", 134, 116, -265, function() addon.OpenGuildManagement() end)
+            panel.openManagement = button(settingsView, "Состав гильдии", 134, 116, -265, function() addon.OpenGuildManagement(panel) end)
         end
         if addon.OpenWelcome then
             panel.openWelcome = button(settingsView, "Приветствия", 143, 259, -265, function() addon.OpenWelcome() end)
@@ -2459,7 +2459,7 @@ ensurePanel = function(request)
     return not request or state.navigation == request
 end
 
-local function showRecruitment(view, request)
+local function showRecruitment(view, request, fromFrame)
     if not ensurePanel(request) then
         if state.navigation == request then
             print(L("Рекрутинг: настройки ещё не загрузились. Попробуй после входа персонажем."))
@@ -2472,7 +2472,10 @@ local function showRecruitment(view, request)
         display(L("Список кандидатов устарел. Обнови поиск /who."))
     end
     if state.navigation ~= request or (view and not showView(view, request)) then return false end
-    if not panel:IsShown() then fitRecruiter(panel) end
+    if not panel:IsShown() then
+        fitRecruiter(panel)
+        Window.MatchPosition(panel, fromFrame)
+    end
     if state.navigation ~= request then return false end
     panel:Show()
     if not panel:IsShown() or state.navigation ~= request then return false end
@@ -2488,10 +2491,10 @@ local function showRecruitment(view, request)
     return true
 end
 
-function addon.OpenRecruitment(view)
+function addon.OpenRecruitment(view, fromFrame)
     local request = beginNavigation()
     local wasShown = panel and panel:IsShown()
-    local ok, result = pcall(showRecruitment, view, request)
+    local ok, result = pcall(showRecruitment, view, request, fromFrame)
     if state.navigation ~= request then return false end
     if (not ok or not result) and not wasShown and panel and panel:IsShown() then
         pcall(hidePanelWithoutBadge)
