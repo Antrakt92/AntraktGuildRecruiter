@@ -1663,7 +1663,9 @@ end
 resizePanel = function(rowCount, candidateView)
     local listBottom, statusTop, buttonsTop
     local height = panelHeight
-    if panel.generalView:IsShown() then height = announcementHeight
+    if panel.settingsView:IsShown() then
+        height = panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
+    elseif panel.generalView:IsShown() then height = announcementHeight
     elseif panel.statisticsView:IsShown() then height = statisticsHeight
     elseif panel.whisperView:IsShown() then height = whisperHeight
     elseif panel.detailsView:IsShown() then
@@ -1787,32 +1789,65 @@ loadSettings = function()
     if state.model == model then state.loadingSettings = nil end
 end
 
-local function showView(tab)
+local function beginNavigation()
+    local request = {}
+    state.navigation = request
+    return request
+end
+
+local function clearViewFocus(request, clearCommand)
     panel.languageMenu:Hide()
+    if state.navigation ~= request then return false end
     panel.messageLanguageMenu:Hide()
-    panel.settingsView:SetShown(tab == nil)
+    if state.navigation ~= request then return false end
+    for _, editor in ipairs(panel.settingsEditors) do
+        editor:ClearFocus()
+        if state.navigation ~= request then return false end
+    end
+    if clearCommand then panel.command:ClearFocus() end
+    return state.navigation == request
+end
+
+local function hidePanelWithoutBadge()
+    local previous = panel.suppressBadgeOnHide
+    panel.suppressBadgeOnHide = true
+    local ok, reason = pcall(panel.Hide, panel)
+    panel.suppressBadgeOnHide = previous
+    if not ok then error(reason, 0) end
+end
+
+local function showView(tab, request)
+    request = request or beginNavigation()
+    if state.navigation ~= request then return false end
+    if tab == "settings" then tab = nil end
     local isDetails = tab == "candidates" or tab == "replies"
-    panel.detailsView:SetShown(isDetails)
-    panel.generalView:SetShown(tab == "general")
-    panel.statisticsView:SetShown(tab == "statistics")
-    panel.whisperView:SetShown(tab == "whisper")
+    if not clearViewFocus(request, not isDetails) then return false end
+    for _, view in ipairs({
+        { panel.settingsView, tab == nil }, { panel.detailsView, isDetails },
+        { panel.generalView, tab == "general" }, { panel.statisticsView, tab == "statistics" },
+        { panel.whisperView, tab == "whisper" },
+    }) do
+        view[1]:SetShown(view[2])
+        if state.navigation ~= request then return false end
+    end
     local active = (isDetails or tab == "statistics") and tab or "settings"
     for name, control in pairs(panel.navigation) do
         control.selected = name == active
         tintButton(control, false)
+        if state.navigation ~= request then return false end
     end
-    for _, editor in ipairs(panel.settingsEditors) do editor:ClearFocus() end
     if isDetails then
         setTab(tab)
     else
-        panel.command:ClearFocus()
         resizePanel()
-        if tab == "general" or tab == "statistics" then paintSession() end
+        if state.navigation == request and (tab == "general" or tab == "statistics") then paintSession() end
     end
+    return state.navigation == request
 end
 
 local function showCompact()
-    if not ensurePanel() then return end
+    local request = beginNavigation()
+    if not ensurePanel(request) then return end
     if not compact then
         local bar = CreateFrame("Frame", "GuildRecruiterForeverCompact", UIParent, "BackdropTemplate")
         bar:Hide()
@@ -1847,8 +1882,7 @@ local function showCompact()
         bar.summary:SetMaxLines(1)
         bar.summary:SetJustifyH("LEFT")
         local function openStatistics()
-            addon.OpenRecruitment()
-            if panel:IsShown() then showView("statistics") end
+            addon.OpenRecruitment("statistics")
         end
         bar.summaryButton:SetScript("OnClick", openStatistics)
         tooltip(bar.summaryButton, "Статистика рекрутинга", function()
@@ -1866,8 +1900,7 @@ local function showCompact()
         end)
         bar.toggle = button(bar, "Старт", 65, 155, -9, toggleSession, true)
         bar.expand = button(bar, "»", 28, 225, -9, function()
-            addon.OpenRecruitment()
-            if panel:IsShown() then showView() end
+            addon.OpenRecruitment("settings")
         end)
         Locale.Font(bar.expand:GetFontString(), 18)
         bar.quickReplies = button(bar, "", 85, compactWidth - 97, -81)
@@ -1943,8 +1976,7 @@ local function showCompact()
                     return
                 end
             end
-            addon.OpenRecruitment()
-            if panel:IsShown() then showView("replies") end
+            addon.OpenRecruitment("replies")
         end)
         tooltip(bar.expand, "Развернуть настройки")
         tooltip(bar.quickReplies, forever and "Ответы рекрутера" or "Открыть ответы", function()
@@ -1969,8 +2001,11 @@ local function showCompact()
         Window.Attach(bar, handle, GuildWelcomeForeverDB, "recruitmentCompactPosition", { x = -0.34, y = -0.08 })
         compact = bar
     end
-    if panel:IsShown() then panel:Hide() end
+    if state.navigation ~= request then return end
+    if panel:IsShown() then hidePanelWithoutBadge() end
+    if state.navigation ~= request then return end
     Window.Fit(compact, compactWidth, compactHeight)
+    if state.navigation ~= request then return end
     compact:Show()
     if addon.RequestPersonalGuildInvites then addon.RequestPersonalGuildInvites() end
     paintSession()
@@ -1994,12 +2029,10 @@ local function build()
     local x = 18
     for _, tab in ipairs({
         { "settings", "Настройки", 94 }, { "candidates", "Кандидаты", 97 },
-        { "replies", "Ответы (0)", 90 }, { "statistics", "Статистика", 85 },
+        { "replies", "Ответы (0)", 90 }, { "statistics", "Мои итоги", 85 },
     }) do
         local name, text, width = unpack(tab)
-        local control = button(panel, text, width, x, -42, function()
-            if name == "settings" then showView() else showView(name) end
-        end)
+        local control = button(panel, text, width, x, -42, function() showView(name) end)
         control.navigation = true
         panel.navigation[name] = control
         x = x + width + 6
@@ -2021,13 +2054,17 @@ local function build()
     local statistics = view()
     statistics:Hide()
     panel.statisticsView = statistics
+    local statisticsTitle = label(statistics, "Статистика рекрутинга", 15, "TOPLEFT", 20, -105)
+    statisticsTitle:SetTextColor(0.87, 0.94, 0.93)
+    statisticsTitle:SetWidth(380)
+    statisticsTitle:SetMaxLines(1)
     panel.statValues = {}
     for index, title in ipairs({
         "Лички · за сессию / всего", "Подтверждённые инвайты в гильдию", "Ответы на поиск /who",
         "Игроки в /who · уникальные / все строки", "Игроков в журнале контактов", "Из них с подтверждённой личкой",
         "На паузе по сроку повтора", "Из записей без подтверждения лички",
     }) do
-        local y = -110 - (index - 1) * 24
+        local y = -128 - (index - 1) * 23
         local background = statistics:CreateTexture(nil, "BACKGROUND")
         background:SetPoint("TOPLEFT", 12, y + 5)
         background:SetPoint("TOPRIGHT", -12, y + 5)
@@ -2043,9 +2080,9 @@ local function build()
         value:SetTextColor(0.70, 0.94, 0.87)
         panel.statValues[index] = value
     end
-    divider(statistics, -304)
-    panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -315)
-    panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -340)
+    divider(statistics, -314)
+    panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -325)
+    panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -350)
     panel.statRecovery:SetTextColor(0.68, 0.76, 0.80)
     local whisper = view()
     whisper:Hide()
@@ -2074,28 +2111,37 @@ local function build()
     end
     divider(panel, -94 - navigationHeight)
 
-    settingsGroup(settingsView, 99, 72)
-    settingsGroup(settingsView, 181, 84)
-    label(settingsView, "Уровни", 14, "TOPLEFT", 18, -114)
-    panel.minimum = input(settingsView, 35, 75, -106, 2)
-    label(settingsView, "–", 14, "TOPLEFT", 118, -113)
-    panel.maximum = input(settingsView, 35, 133, -106, 2)
+    local function settingsHeading(text, y)
+        local heading = label(settingsView, text, 14, "TOPLEFT", 18, y)
+        heading:SetTextColor(0.82, 0.92, 0.91)
+    end
+    local advanced = CreateFrame("Frame", nil, settingsView)
+    panel.advancedView, panel.advancedHeight = advanced, 132
+    advanced:SetSize(panelWidth, panel.advancedHeight)
+    advanced:Hide()
+
+    settingsGroup(settingsView, 99, 104)
+    settingsHeading("Поиск кандидатов", -108)
+    label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
+    panel.minimum = input(settingsView, 35, 75, -127, 2)
+    label(settingsView, "–", 14, "TOPLEFT", 118, -134)
+    panel.maximum = input(settingsView, 35, 133, -127, 2)
     panel.minimum:SetNumeric(true)
     panel.maximum:SetNumeric(true)
-    panel.zone = checkOption(settingsView, "Только текущая зона", 225, -106, 177)
+    panel.zone = checkOption(settingsView, "Только текущая зона", 225, -127, 177)
     panel.zone:SetScript("OnClick", saveManualPreferences)
-    label(settingsView, "Личек за раунд", 14, "TOPLEFT", 18, -146)
-    panel.perRound = input(settingsView, 34, 128, -138, 1)
+    settingsGroup(advanced, 0, panel.advancedHeight)
+    label(advanced, "Личек за раунд", 14, "TOPLEFT", 18, -14)
+    panel.perRound = input(advanced, 34, 128, -6, 1)
     panel.perRound:SetNumeric(true)
-    label(settingsView, "Пауза, сек.", 14, "TOPLEFT", 225, -146)
-    panel.delay = input(settingsView, 37, 307, -138, 2)
+    label(advanced, "Пауза, сек.", 14, "TOPLEFT", 225, -14)
+    panel.delay = input(advanced, 37, 307, -6, 2)
     panel.delay:SetNumeric(true)
     for _, editor in ipairs({ panel.minimum, panel.maximum, panel.perRound, panel.delay }) do
         editor:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         editor:SetScript("OnEditFocusLost", saveManualPreferences)
     end
 
-    divider(settingsView, -175)
     label(whisper, "Шаблон лички · {first}, {name}, {guild}", 14, "TOPLEFT", 18, -110)
     panel.length = label(whisper, "", 13, "TOPRIGHT", -18, -110)
     panel.template = input(whisper, 379, 22, -134, 255)
@@ -2127,12 +2173,12 @@ local function build()
     panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -275)
     panel.whisperNotice:SetWidth(384)
     panel.whisperNotice:SetMaxLines(2)
-    label(settingsView, "Не писать повторно", 14, "TOPLEFT", 18, -188)
+    label(settingsView, "Не писать повторно", 14, "TOPLEFT", 18, -155)
     panel.repeatButtons = {}
     local x = 18
     for _, choice in ipairs(repeatChoices) do
         local key, caption, width = choice[1], choice[2], choice[3]
-        local control = button(settingsView, caption, width, x, -207, function()
+        local control = button(settingsView, caption, width, x, -173, function()
             local model, guildKey = state.model, state.guildKey
             if not ownsSettings(model, guildKey) then return end
             model:SetContactInterval(key)
@@ -2143,7 +2189,7 @@ local function build()
         panel.repeatButtons[key] = control
         x = x + width + 4
     end
-    panel.autoInvite = checkOption(settingsView, forever and "Оповещать об отклике" or "Автоинвайт", 18, -238, 195)
+    panel.autoInvite = checkOption(advanced, forever and "Оповещать об отклике" or "Автоинвайт", 18, -36, 195)
     panel.autoInvite:SetScript("OnClick", function(self)
         local model, guildKey = state.model, state.guildKey
         local checked = self:GetChecked() == true
@@ -2157,32 +2203,58 @@ local function build()
         return forever and L("При согласии аддон подскажет открыть «Ответы» и скопировать /ginvite.")
             or L("Срабатывает на +, го, go, погнали и кидай.")
     end)
-    panel.showOnLogin = checkOption(settingsView, "Плашка при входе", 225, -238, 177)
+    panel.showOnLogin = checkOption(advanced, "Плашка при входе", 225, -36, 177)
     panel.showOnLogin:SetChecked(GuildWelcomeForeverDB.showRecruitmentBadge ~= false)
     panel.showOnLogin:SetScript("OnClick", function(self)
         GuildWelcomeForeverDB.showRecruitmentBadge = self:GetChecked() == true
     end)
-    if addon.OpenGuildManagement then
-        panel.openWhisper = button(settingsView, "Текст лички", 124, 18, -270, function() showView("whisper") end)
-        panel.openGeneral = button(settingsView, "", 148, 148, -270, function() showView("general") end)
-        panel.openManagement = button(settingsView, "Гильдия", 100, 302, -270, addon.OpenGuildManagement)
-    else
-        panel.openWhisper = button(settingsView, "Текст лички", 186, 18, -270, function() showView("whisper") end)
-        panel.openGeneral = button(settingsView, "", 188, 214, -270, function() showView("general") end)
+    settingsGroup(settingsView, 209, 42)
+    settingsHeading("Сообщения", -223)
+    panel.openWhisper = button(settingsView, "Текст лички", 134, 116, -217, function() showView("whisper") end)
+    panel.openGeneral = button(settingsView, "", 143, 259, -217, function() showView("general") end)
+
+    local menuEnd = 251
+    if addon.OpenGuildManagement or addon.OpenWelcome then
+        settingsGroup(settingsView, 257, 42)
+        settingsHeading("Гильдия", -271)
+        if addon.OpenGuildManagement then
+            panel.openManagement = button(settingsView, "Состав гильдии", 134, 116, -265, function() addon.OpenGuildManagement() end)
+        end
+        if addon.OpenWelcome then
+            panel.openWelcome = button(settingsView, "Приветствия", 143, 259, -265, function() addon.OpenWelcome() end)
+        end
+        menuEnd = 299
     end
-    panel.mainNotice = label(settingsView, "", 13, "TOPLEFT", 18, -301)
+    panel.settingsHeight = menuEnd + 73
+    advanced:SetPoint("TOPLEFT", settingsView, "TOPLEFT", 0, -menuEnd - 40)
+    panel.advancedToggle = button(settingsView, "Дополнительно", 170, 18, -menuEnd - 8, function(control)
+        local expanded = not advanced:IsShown()
+        if not expanded then
+            panel.languageMenu:Hide()
+            panel.messageLanguageMenu:Hide()
+            panel.perRound:ClearFocus()
+            panel.delay:ClearFocus()
+        end
+        advanced:SetShown(expanded)
+        control.selected = expanded
+        control.indicator:SetText(expanded and "−" or "+")
+        tintButton(control, false)
+        resizePanel()
+    end)
+    panel.advancedToggle.indicator = label(panel.advancedToggle, "+", 14, "RIGHT", -8, 0)
+    panel.mainNotice = label(settingsView, "", 13, "BOTTOMLEFT", 18, 12)
     panel.mainNotice:SetWidth(384)
     panel.mainNotice:SetMaxLines(2)
     local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
-        label(settingsView, caption, 14, "TOPLEFT", 18, y - 6)
-        local menu = CreateFrame("Frame", nil, settingsView, "BackdropTemplate")
-        menu:SetPoint("BOTTOMLEFT", settingsView, "TOPLEFT", 18, y)
+        label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
+        local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
+        menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
         menu:SetSize(384, 164)
         menu:SetFrameLevel((panel:GetFrameLevel() or 0) + 8)
         menu:EnableMouse(true)
         Window.Style(menu)
         menu:Hide()
-        local selector = button(settingsView, "", 247, 155, y, function()
+        local selector = button(advanced, "", 247, 155, y, function()
             local opening = not menu:IsShown()
             panel.languageMenu:Hide()
             panel.messageLanguageMenu:Hide()
@@ -2221,9 +2293,9 @@ local function build()
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
         return selector, menu
     end
-    panel.language, panel.languageMenu = languagePicker("Язык", -330, Locale.Get, Locale.Set)
+    panel.language, panel.languageMenu = languagePicker("Язык", -62, Locale.Get, Locale.Set)
     panel.messageLanguage, panel.messageLanguageMenu = languagePicker(
-        "Язык сообщений", -361, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
+        "Язык сообщений", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
 
     panel.announcementEnabled = checkOption(general, "Публиковать в «Общем»", 18, -104, 384)
     panel.announcementEnabled:SetScript("OnClick", function(self)
@@ -2345,12 +2417,12 @@ local function build()
     panel.command = input(details, 121, 281, -382, 145)
     panel.command:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
     panel.command:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    panel:SetScript("OnHide", function()
-        panel.languageMenu:Hide()
-        panel.messageLanguageMenu:Hide()
-        for _, editor in ipairs(panel.settingsEditors) do editor:ClearFocus() end
-        panel.command:ClearFocus()
-        if not state.hideBadge and GuildWelcomeForeverDB.showRecruitmentBadge ~= false then showCompact() end
+    panel:SetScript("OnHide", function(self)
+        local request = state.navigation
+        if not clearViewFocus(request, true) then return end
+        if self.suppressBadgeOnHide ~= true and not state.hideBadge and GuildWelcomeForeverDB.showRecruitmentBadge ~= false then
+            showCompact()
+        end
     end)
     panel:SetScript("OnUpdate", updateVisibleStatus)
     Window.Attach(panel, handle, GuildWelcomeForeverDB, "recruitmentWindowPosition")
@@ -2358,48 +2430,70 @@ local function build()
     return panel
 end
 
-ensurePanel = function()
+ensurePanel = function(request)
     syncGuild()
-    if not state.model then
+    if not state.model or (request and state.navigation ~= request) then
         return false
     end
     if not panel then
         panel = build()
-        showView()
+        request = request or beginNavigation()
+        if not showView(nil, request) then return false end
         loadSettings()
     end
-    return true
+    return not request or state.navigation == request
 end
 
-local function showRecruitment()
-    if not ensurePanel() then
-        print(L("Рекрутинг: настройки ещё не загрузились. Попробуй после входа персонажем."))
-        return
+local function showRecruitment(view, request)
+    if not ensurePanel(request) then
+        if state.navigation == request then
+            print(L("Рекрутинг: настройки ещё не загрузились. Попробуй после входа персонажем."))
+        end
+        return false
     end
-    state.hideBadge = nil
-    if addon.HideWelcome then addon.HideWelcome() end
     if not state.guild then
         display(L("Для рекрутинга нужно состоять в гильдии."))
     elseif state.tab == "candidates" and state.candidatesAt and not hasFreshCandidates() then
         display(L("Список кандидатов устарел. Обнови поиск /who."))
     end
-    refresh()
-    if compact then compact:Hide() end
+    if state.navigation ~= request or (view and not showView(view, request)) then return false end
     Window.Fit(panel, panelWidth, panel.currentHeight or panelHeight + navigationHeight)
+    if state.navigation ~= request then return false end
     panel:Show()
+    if not panel:IsShown() or state.navigation ~= request then return false end
+    refresh()
+    if not panel:IsShown() or state.navigation ~= request then return false end
+    if addon.HideGuildManagement and addon.HideGuildManagement() == false then return false end
+    if state.navigation ~= request then return false end
+    if addon.HideWelcome then addon.HideWelcome() end
+    if state.navigation ~= request then return false end
+    if compact then compact:Hide() end
+    if state.navigation ~= request then return false end
+    state.hideBadge = nil
+    return true
 end
 
-function addon.OpenRecruitment()
-    local ok, err = pcall(showRecruitment)
+function addon.OpenRecruitment(view)
+    local request = beginNavigation()
+    local wasShown = panel and panel:IsShown()
+    local ok, result = pcall(showRecruitment, view, request)
+    if state.navigation ~= request then return false end
+    if (not ok or not result) and not wasShown and panel and panel:IsShown() then
+        pcall(hidePanelWithoutBadge)
+    end
+    if state.navigation ~= request then return false end
     if ok then
         lastError = nil
+        return result
     else
-        lastError = tostring(err)
+        lastError = tostring(result)
         print(L("Рекрутинг: окно не открылось. Подробности — /grecruit status"))
     end
+    return false
 end
 
 function addon.HideRecruitment()
+    beginNavigation()
     if panel then panel:Hide() end
 end
 
@@ -2657,8 +2751,7 @@ GuildRecruiterForeverNext = function() runNext() end
 SlashCmdList.GUILDRECRUITERFOREVER = function(input)
     local command = (input or ""):match("^%s*(.-)%s*$")
     if command == "stats" then
-        addon.OpenRecruitment()
-        if panel and panel:IsShown() then showView("statistics") end
+        addon.OpenRecruitment("statistics")
         return
     end
     if command == "status" then
@@ -2678,7 +2771,7 @@ SlashCmdList.GUILDRECRUITERFOREVER = function(input)
     end
     if command == "hide" then
         state.hideBadge = true
-        if panel then panel:Hide() end
+        addon.HideRecruitment()
         if compact then compact:Hide() end
         return
     end
@@ -2695,5 +2788,5 @@ SlashCmdList.GUILDRECRUITERFOREVER = function(input)
         end
         return
     end
-    if panel and panel:IsShown() then panel:Hide() else addon.OpenRecruitment() end
+    if panel and panel:IsShown() then addon.HideRecruitment() else addon.OpenRecruitment() end
 end

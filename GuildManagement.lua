@@ -1631,19 +1631,27 @@ local function build()
 end
 
 function addon.OpenGuildManagement()
-    if not GuildWelcomeForeverDB then return end
-    if inCombat() then return end
+    if not GuildWelcomeForeverDB or inCombat() then return false end
     if not panel then
         panel = build()
     elseif not panel:IsShown() then
         Window.Reflow(panel, fitRoster)
     end
-    if addon.HideWelcome then addon.HideWelcome() end
-    if addon.HideRecruitment then addon.HideRecruitment() end
     panel:Show()
     refresh()
+    if not panel:IsShown() then return false end
+    if addon.HideWelcome then addon.HideWelcome() end
+    if addon.HideRecruitment then addon.HideRecruitment() end
     requestRoster()
     requestJournal()
+    return true
+end
+
+function addon.HideGuildManagement()
+    if not panel or not panel:IsShown() then return true end
+    if inCombat() then return false end
+    local hidden = pcall(panel.Hide, panel)
+    return hidden and not panel:IsShown()
 end
 
 local function updateMembership(event, eventClub, memberId)

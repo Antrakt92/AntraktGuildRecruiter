@@ -1409,4 +1409,26 @@ do
     assert(reads == 1, "an unhydrated class is read only once per breakdown render")
 end
 
+do
+    click(panel.classes)
+    local stats = GuildRecruiterForeverClasses
+    assert(panel:IsShown() and stats:IsShown())
+    combat = true
+    assert(not addon.HideGuildManagement())
+    assert(panel:IsShown() and stats:IsShown(), "a blocked transition keeps the current windows open")
+    combat = false
+    local hide = panel.Hide
+    panel.Hide = function() end
+    assert(not addon.HideGuildManagement() and panel:IsShown(), "the transition requires a successful hide")
+    panel.Hide = hide
+    assert(addon.HideGuildManagement())
+    assert(not panel:IsShown() and not stats:IsShown(), "leaving guild management closes its dashboard")
+    assert(addon.HideGuildManagement())
+    local show, otherWindowClosed = panel.Show, false
+    panel.Show = function() error("guild management failed to open") end
+    addon.HideWelcome = function() otherWindowClosed = true end
+    assert(not pcall(addon.OpenGuildManagement) and not otherWindowClosed)
+    panel.Show, addon.HideWelcome = show, nil
+end
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")

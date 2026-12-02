@@ -385,6 +385,7 @@ end
 
 local function buildPanel()
     panel = CreateFrame("Frame", "GuildWelcomeForeverPanel", UIParent, "BackdropTemplate")
+    panel:Hide()
     panel:SetSize(panelWidth, panelHeight)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
@@ -459,10 +460,7 @@ local function buildPanel()
     end)
     panel.skip:SetPoint("RIGHT", panel.prepare, "LEFT", -8, 0)
     if addon and addon.OpenRecruitment then
-        local recruitment = makeButton(panel, "Рекрутинг", 102, function()
-            panel:Hide()
-            addon.OpenRecruitment()
-        end)
+        local recruitment = makeButton(panel, "Рекрутинг", 102, function() addon.OpenRecruitment() end)
         recruitment:SetPoint("TOPRIGHT", -38, -10)
     end
     panel:SetScript("OnHide", function()
@@ -586,20 +584,29 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
 end)
 
 local function openWelcome()
+    if not db then return false end
+    if panel and panel:IsShown() then return true end
     currentGuild()
-    if panel and panel:IsShown() then panel:Hide() return end
-    if addon and addon.HideRecruitment then addon.HideRecruitment() end
     if not panel then buildPanel() end
     if addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
     refresh()
     panel:Show()
+    if not panel:IsShown() then return false end
+    if addon.HideGuildManagement and addon.HideGuildManagement() == false then
+        panel:Hide()
+        return false
+    end
+    if not panel:IsShown() then return false end
+    if addon.HideRecruitment then addon.HideRecruitment() end
+    return true
 end
 
-if addon then
-    addon.HideWelcome = function() if panel then panel:Hide() end end
-end
+addon.OpenWelcome = openWelcome
+addon.HideWelcome = function() if panel then panel:Hide() end end
 SLASH_GUILDWELCOMEFOREVER1 = "/gwelcome"
-SlashCmdList.GUILDWELCOMEFOREVER = openWelcome
+SlashCmdList.GUILDWELCOMEFOREVER = function()
+    if panel and panel:IsShown() then panel:Hide() else openWelcome() end
+end
 Locale.Observe(refresh)
 Locale.ObserveMessages(function()
     if not panel then return end

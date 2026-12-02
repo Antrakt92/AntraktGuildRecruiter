@@ -156,6 +156,30 @@ equal(dormantProfile.whisperTemplates.ruRU, "Личка для {first}")
 equal(dormantProfile.announcementTemplates.ruRU, "Набор в {guild}")
 equal(dormantClub.whisperTemplates.ruRU, "Вступай в {guild}")
 equal(dormantClub.announcementTemplates.ruRU, "Ищем игроков в {guild}")
+do
+    local otherWindowClosed = 0
+    addon.HideGuildManagement = function() return false end
+    addon.HideRecruitment = function() otherWindowClosed = otherWindowClosed + 1 end
+    assert(not addon.OpenWelcome() and not GuildWelcomeForeverPanel:IsShown())
+    equal(otherWindowClosed, 0)
+    addon.HideGuildManagement = function() return true end
+    local reflow = addon.RecruitmentWindow.Reflow
+    addon.RecruitmentWindow.Reflow = function() error("welcome failed to fit") end
+    assert(not pcall(addon.OpenWelcome) and not GuildWelcomeForeverPanel:IsShown())
+    equal(otherWindowClosed, 0)
+    addon.RecruitmentWindow.Reflow = reflow
+    local show, guildWindowClosed = GuildWelcomeForeverPanel.Show, false
+    GuildWelcomeForeverPanel.Show = function() end
+    addon.HideGuildManagement = function() guildWindowClosed = true return true end
+    assert(not addon.OpenWelcome() and not guildWindowClosed)
+    GuildWelcomeForeverPanel.Show = show
+    assert(addon.OpenWelcome() and GuildWelcomeForeverPanel:IsShown())
+    assert(addon.OpenWelcome() and GuildWelcomeForeverPanel:IsShown())
+    equal(otherWindowClosed, 1)
+    SlashCmdList.GUILDWELCOMEFOREVER()
+    assert(not GuildWelcomeForeverPanel:IsShown())
+    addon.HideGuildManagement, addon.HideRecruitment = nil, nil
+end
 SlashCmdList.GUILDWELCOMEFOREVER()
 local panel = GuildWelcomeForeverPanel
 equal(panel.prepare.enabled, false)

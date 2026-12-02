@@ -365,6 +365,10 @@ if fullRuntime then
         equal(BINDING_NAME_GUILDRECRUITFOREVER_NEXT, "Действие рекрутера (доп. клавиша)")
 
         click(badge.expand)
+        equal(panel.advancedView:IsShown(), false)
+        local basicHeight = panel.height
+        click(panel.advancedToggle)
+        assert(panel.advancedView:IsShown() and panel.height > basicHeight)
         local tooLong = string.rep("a", 245) .. "{first}"
         panel.template:SetText(tooLong)
         equal(panel.saveWhisper.enabled, false)
@@ -383,6 +387,7 @@ if fullRuntime then
         equal(GuildWelcomeForeverDB.forceLocale, "enUS")
         equal(panel.languageMenu:IsShown(), false)
         equal(panel.sessionToggle.text, "Start")
+        equal(panel.navigation.statistics.text, "My stats")
         equal(panel.sessionMetrics[1].text, "Queue 0")
         equal(panel.sessionMetrics[2].text, "Sent 0")
         equal(panel.sessionMetrics[3].text, "Searches 0")
@@ -440,6 +445,24 @@ if fullRuntime then
         equal(GuildWelcomeForeverPanel.status.text, "The queue is empty")
         SlashCmdList.GUILDRECRUITERFOREVER_MANAGE()
         equal(GuildRecruiterForeverManagement.activity.text, "Guild Log")
+        badge:Hide()
+        combat = true
+        SlashCmdList.GUILDRECRUITERFOREVER("stats")
+        assert(GuildRecruiterForeverManagement:IsShown() and not panel:IsShown() and not badge:IsShown(),
+            "combat keeps the active roster and hidden badge as they were")
+        combat = false
+        SlashCmdList.GUILDRECRUITERFOREVER("stats")
+        assert(panel.statisticsView:IsShown() and panel:IsShown() and not GuildRecruiterForeverManagement:IsShown())
+        SlashCmdList.GUILDRECRUITERFOREVER()
+        assert(not panel:IsShown())
+        SlashCmdList.GUILDRECRUITERFOREVER()
+        assert(panel:IsShown() and panel.statisticsView:IsShown(), "the default command toggles the last view")
+        click(panel.navigation.settings)
+        click(panel.openWelcome)
+        assert(GuildWelcomeForeverPanel:IsShown() and not panel:IsShown())
+        assert(addon.OpenRecruitment("replies"))
+        assert(panel.navigation.replies.selected and panel.detailsView:IsShown() and not GuildWelcomeForeverPanel:IsShown())
+        click(panel.navigation.settings)
 
         assert(addon.Localization.Set("ruRU"))
         equal(GuildWelcomeForeverPanel.prepare.text, "Вставить в чат")
@@ -786,6 +809,10 @@ if fullRuntime then
         equal(panel.statisticsView.shown, true)
         equal(panel.statValues[2].text, "2")
         equal(panel.statValues[4].text, "2 / 2")
+        click(panel.collapse)
+        click(badge.invites.parent)
+        assert(panel.statisticsView:IsShown() and panel:IsShown())
+        equal(panel.statValues[2].text, "2")
         local readJournal, journalReads = addon.RecruitmentModel.GetJournalCounts, 0
         addon.RecruitmentModel.GetJournalCounts = function(self, timestamp)
             journalReads = journalReads + 1
@@ -906,7 +933,7 @@ if fullRuntime then
     click(badge.expand)
     equal(panel.settingsView.shown, true)
     equal(panel.width, 420)
-    equal(panel.height, 430)
+    assert(panel.height < 430 and not panel.advancedView:IsShown())
     worldClick()
     equal(whoQueries, 1)
     equal(GuildRecruiterForeverInput.shown, false)
@@ -928,6 +955,19 @@ SlashCmdList.GUILDRECRUITERFOREVER()
 local panel = assert(GuildRecruiterForeverPanel)
 equal(panel.layoutKey, "recruitmentWindowPosition")
 equal(panel.navigation.settings.selected, true)
+equal(panel.navigation.statistics.text, "Мои итоги")
+local basicSettingsHeight = panel.height
+assert(basicSettingsHeight < 430 and not panel.advancedView:IsShown())
+assert(panel.minimum.parent == panel.settingsView and panel.repeatButtons.month.parent == panel.settingsView)
+assert(panel.language.parent == panel.advancedView and panel.perRound.parent == panel.advancedView)
+click(panel.advancedToggle)
+assert(panel.advancedView:IsShown() and panel.height > basicSettingsHeight)
+click(panel.language)
+assert(panel.languageMenu:IsShown())
+panel.perRound:SetFocus()
+click(panel.advancedToggle)
+assert(not panel.advancedView:IsShown() and not panel.languageMenu:IsShown() and not panel.perRound:HasFocus())
+equal(panel.height, basicSettingsHeight)
 click(panel.navigation.replies)
 equal(panel.detailsView.shown, true)
 equal(panel.navigation.replies.selected, true)
@@ -1265,8 +1305,9 @@ click(panel.saveWhisper)
 equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, "Привет, {first}!")
 equal(panel.saveWhisper.enabled, false)
 click(panel.navigation.settings)
-equal(panel.height, 430)
+equal(panel.height, basicSettingsHeight)
 equal(panel.whisperView.shown, false)
+click(panel.advancedToggle)
 panel.showOnLogin:SetChecked(false)
 click(panel.showOnLogin)
 equal(GuildWelcomeForeverDB.showRecruitmentBadge, false)
@@ -3008,5 +3049,43 @@ do
     equal(panel.maximum:GetText(), "40")
     equal(panel.delay:GetText(), "17")
     equal(panel.announcementEnabled:GetChecked(), true)
+end
+do
+    panel:Hide()
+    local welcomeShown = true
+    local hideWelcome, clear = addon.HideWelcome, panel.minimum.ClearFocus
+    addon.HideWelcome = function() welcomeShown = false end
+    panel.minimum.ClearFocus = function() error("target editor became temporarily unavailable") end
+    local opened = addon.OpenRecruitment("statistics")
+    panel.minimum.ClearFocus, addon.HideWelcome = clear, hideWelcome
+    assert(not opened and not panel:IsShown())
+    assert(welcomeShown, "a failed target preparation must leave the source window visible")
+end
+for _, showThenFail in ipairs({ false, true }) do
+    panel:Hide()
+    local welcomeShown = true
+    local hideWelcome, show = addon.HideWelcome, panel.Show
+    addon.HideWelcome = function() welcomeShown = false end
+    panel.Show = function(self)
+        if showThenFail then
+            show(self)
+            error("target failed after becoming visible")
+        end
+    end
+    local opened = addon.OpenRecruitment("statistics")
+    panel.Show, addon.HideWelcome = show, hideWelcome
+    assert(not opened and not panel:IsShown() and welcomeShown, "a failed show must roll back and keep the source")
+end
+do
+    assert(addon.OpenRecruitment("settings"))
+    local clear = panel.minimum.ClearFocus
+    panel.minimum.ClearFocus = function(self)
+        self.ClearFocus = clear
+        clear(self)
+        assert(addon.OpenRecruitment("replies"))
+    end
+    click(panel.navigation.candidates)
+    assert(panel.navigation.replies.selected and panel.detailsView:IsShown())
+    equal(panel.finish:GetText(), addon.Localization.Text("Закрыть отклик"))
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
