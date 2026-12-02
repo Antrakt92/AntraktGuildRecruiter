@@ -36,6 +36,17 @@ assert(complete.levels[1].min == 60 and complete.levels[1].max == 60 and complet
 assert(complete.levels[2].min == 50 and complete.levels[2].max == 59 and complete.levels[2].total == 2)
 assert(complete.levels[2].online == 1 and #complete.levels == 6)
 
+local all, allTotal = Statistics.ClassesInRange(complete, 1, 60)
+assert(all == complete.classes and allTotal == 4, "full range includes members without a readable level")
+local narrowed, narrowedTotal = Statistics.ClassesInRange(complete, 50, 59)
+assert(narrowedTotal == 2 and #narrowed == 2)
+assert(narrowed[1].id == 3 and narrowed[1].total == 1 and narrowed[1].online == 1)
+assert(narrowed[2].id == 8 and narrowed[2].total == 1 and narrowed[2].online == 0)
+local capOnly, capTotal = Statistics.ClassesInRange(complete, 60, 60)
+assert(capTotal == 1 and #capOnly == 1 and capOnly[1].id == 3)
+local none, noneTotal = Statistics.ClassesInRange(complete, 1, 19)
+assert(noneTotal == 0 and #none == 0)
+
 local rows = {}
 for index, level in ipairs({ 1, 19, 20, 29, 30, 39, 40, 49, 50, 59, 60 }) do
     rows[index] = row(index, 1, level, false)

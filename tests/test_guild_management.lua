@@ -1374,6 +1374,83 @@ do
 end
 
 do
+    clubId, locked, combat, offline = 1454, false, false, true
+    self.classID, self.level, member.classID, member.level = 3, 60, 3, 20
+    newcomer.classID, newcomer.level, unreadable.classID, unreadable.level = 8, 10, 8, 1
+    members = { self, member, newcomer, unreadable }
+    assert(addon.OpenGuildManagement())
+    click(panel.classes)
+    local stats = GuildRecruiterForeverClasses
+    local range = assert(stats.levelRange)
+    local first, second = unpack(stats.entries)
+    local previousCursor, previousMouse = GetCursorPosition, IsMouseButtonDown
+    local x, y, down
+    range.GetLeft = function() return 100 end
+    range.GetBottom = function() return 200 end
+    range.scale = 0.5
+    GetCursorPosition = function() return x, y end
+    IsMouseButtonDown = function(button)
+        assert(button == "LeftButton")
+        return down
+    end
+    local function cursor(level, above)
+        x = (108 + range.trackWidth * (level - 1) / 59) * range.scale
+        y = (above and 220 or 208) * range.scale
+    end
+    local function drag(firstLevel, lastLevel, above)
+        cursor(firstLevel, above)
+        down = true
+        range.scripts.OnMouseDown(range, "LeftButton")
+        cursor(lastLevel, above)
+        range.scripts.OnUpdate()
+    end
+    local function release()
+        down = false
+        range.scripts.OnMouseUp(range, "LeftButton")
+        assert(not range.scripts.OnUpdate)
+    end
+
+    local height, rosterRequests = stats.height, requests
+    assert(range.value.text == "1–60")
+    drag(1, 20, true)
+    assert(range.value.text == "20–60" and first.total.text == "2" and first.percent.text == "100.0%")
+    assert(first.online.text == "1" and not second.shown and requests == rosterRequests)
+    assert(stats.metrics[1].value.text == "4" and stats.levelEntries[1].total.text == "1" and stats.height == height)
+    cursor(60, true)
+    range.scripts.OnUpdate()
+    assert(range.value.text == "60–60" and first.total.text == "1")
+    release()
+
+    click(first)
+    assert(panel.classFilter.text:find("60–60", 1, true) and rowFor(panel, self.name) and not rowFor(panel, member.name))
+    click(panel.classFilter)
+    assert(rowFor(panel, member.name))
+    click(panel.classes)
+    assert(range.value.text == "60–60")
+    drag(60, 10, true)
+    release()
+    drag(60, 20, false)
+    assert(range.value.text == "10–20" and first.total.text == "1" and second.total.text == "1")
+    assert(first.percent.text == "50.0%" and second.percent.text == "50.0%")
+    down = false
+    range.scripts.OnUpdate()
+    assert(not range.dragging and not range.scripts.OnUpdate)
+
+    drag(10, 11, true)
+    release()
+    drag(20, 19, false)
+    assert(range.value.text == "11–19" and stats.emptyClasses.shown and not first.shown)
+    release()
+    drag(11, 1, true)
+    release()
+    drag(19, 60, false)
+    release()
+    assert(range.value.text == "1–60" and not stats.emptyClasses.shown and first.shown and second.shown)
+    range.scale = nil
+    GetCursorPosition, IsMouseButtonDown = previousCursor, previousMouse
+end
+
+do
     clubId, locked, combat, offline = 1450, false, false, true
     self.classID, self.level, member.classID, member.level = 3, 40, 3, 50
     local originalGuid = member.guid
