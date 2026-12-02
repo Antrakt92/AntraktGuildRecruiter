@@ -454,9 +454,13 @@ end
 local affirmativeReplies = {
     ["да"] = true, ["ага"] = true, ["yes"] = true, ["yep"] = true, ["yeah"] = true,
     ["ок"] = true, ["окей"] = true, ["давай"] = true, ["готов"] = true, ["готова"] = true,
-    ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true,
-    ["ok"] = true, ["okay"] = true, ["sure"] = true, ["inv"] = true,
-    ["i'm in"] = true, ["sounds good"] = true, ["go ahead"] = true, ["let's go"] = true,
+    ["ok"] = true, ["okay"] = true, ["sure"] = true,
+}
+local privateReplies = {
+    ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
+    ["i'm in"] = true, ["im in"] = true, ["i am in"] = true,
+    ["i'm down"] = true, ["im down"] = true, ["sounds good"] = true,
+    ["go ahead"] = true, ["go for it"] = true, ["let's go"] = true, ["lets go"] = true, ["let's do it"] = true,
 }
 
 local shortAnnouncementReplies = {
@@ -486,6 +490,15 @@ local explicitInviteReplies = {
     ["invite me to the guild"] = true, ["can i join"] = true, ["can i join?"] = true,
     ["can i join the guild"] = true, ["can i join the guild?"] = true, ["i'd love to join"] = true,
     ["i'm interested in joining"] = true,
+    ["g invite"] = true, ["g inv"] = true, ["guild inv me"] = true, ["g invite me"] = true,
+    ["guild invite?"] = true, ["guild inv?"] = true,
+    ["send inv"] = true, ["send me inv"] = true, ["send me an inv"] = true,
+    ["drop me an invite"] = true, ["throw me an invite"] = true, ["hit me with an invite"] = true,
+    ["invite me to guild"] = true, ["inv me to guild"] = true, ["invite me to your guild"] = true,
+    ["could you invite me"] = true, ["can you send me an invite"] = true, ["can you send me an invite?"] = true,
+    ["could i join"] = true, ["could i join?"] = true, ["could i join your guild"] = true,
+    ["could i join your guild?"] = true, ["can i join your guild"] = true, ["can i join your guild?"] = true,
+    ["i'd like a guild invite"] = true, ["i'd like to join your guild"] = true,
 }
 
 local withdrawnReplies = {
@@ -498,21 +511,26 @@ local withdrawnReplies = {
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
     ["don't invite"] = true, ["do not invite"] = true,
+    ["don't invite me yet"] = true, ["do not invite me yet"] = true,
+    ["don't send an invite"] = true, ["do not send an invite"] = true,
+    ["not yet"] = true, ["not now"] = true, ["hold off"] = true,
+    ["changed my mind"] = true, ["i changed my mind"] = true,
 }
 
 local greetings = {
     ["привет"] = true, ["здравствуй"] = true, ["здравствуйте"] = true,
     ["хай"] = true, ["приветствую"] = true, ["добрый день"] = true, ["добрый вечер"] = true,
     ["hi"] = true, ["hey"] = true, ["hello"] = true, ["yo"] = true,
-    ["good morning"] = true, ["good evening"] = true,
+    ["good morning"] = true, ["good evening"] = true, ["hey there"] = true, ["hi there"] = true,
 }
 local courtesy = {
     ["пожалуйста"] = true, ["плиз"] = true, ["плз"] = true, ["спасибо"] = true,
-    ["please"] = true, ["pls"] = true, ["plz"] = true, ["thanks"] = true,
+    ["please"] = true, ["pls"] = true, ["plz"] = true, ["thanks"] = true, ["ty"] = true, ["thx"] = true,
 }
 
 local function isAffirmativeReply(reply)
-    return affirmativeReplies[reply] or shortAnnouncementReplies[reply] or explicitInviteReplies[reply]
+    return affirmativeReplies[reply] or privateReplies[reply]
+        or shortAnnouncementReplies[reply] or explicitInviteReplies[reply]
 end
 
 local function normalizedReply(value)
@@ -526,15 +544,17 @@ local function normalizedReply(value)
     if greetings[greeting] then reply = remainder end
     local first, rest = reply:match("^(%S+) (.+)$")
     if courtesy[first] then reply = rest end
-    local body, last = reply:match("^(.+) (%S+)$")
-    if courtesy[last] then reply = body end
+    local body, last, question = reply:match("^(.+) ([^%s?]+)(%??)$")
+    if courtesy[last] then reply = body .. question end
     if withdrawnReplies[reply] or isAffirmativeReply(reply) then return message, reply end
 
     first, rest = reply:match("^(%S+) (.+)$")
-    if rest and affirmativeReplies[first] then
+    if rest and (affirmativeReplies[first] or privateReplies[first]) then
         local polite, request = rest:match("^(%S+) (.+)$")
         if courtesy[polite] then rest = request end
-        if explicitInviteReplies[rest] then return message, rest end
+        if explicitInviteReplies[rest] or privateReplies[rest] then
+            return message, rest
+        end
     end
 
     -- Match bounded combinations of known words and keep explicit consent when present.

@@ -922,7 +922,7 @@ if fullRuntime then
         equal(badge.command.text, "/ginvite " .. testedName)
         equal(badge.command.shown, true)
         equal(badge.summary.shown, false)
-        emit("CHAT_MSG_WHISPER", "Hello, invite me please!", mutedName)
+        emit("CHAT_MSG_WHISPER", "Hey there, can I join please?", mutedName)
         equal(mutedProfile.history[mutedKey].status, "pending")
         equal(replySounds, 1, "disabling reply notifications mutes new replies")
         io.write("GuildWelcomeForever: Forever reply queue and manual invite command passed\n")
