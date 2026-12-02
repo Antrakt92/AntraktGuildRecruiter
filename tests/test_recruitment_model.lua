@@ -469,6 +469,10 @@ do
         "Здравствуйте. Пригласи меня, пожалуйста!", "хай, можешь пригласить?",
         "hi, invite me", "hello invite me", "Hey! Please send me an invite",
         "yes please invite  me", "hey, can you invite me?", "Yes, I’d like to join.",
+        "Добрый день, можно к вам в гильдию?", "приветствую, кинь инв", "зови в гильдию, спасибо",
+        "Добрый вечер можно инвайт?", "возьмёте в гильдию?", "ВОЗЬМЕТЕ В ГИЛЬДИЮ?",
+        "Good evening, can I join the guild?", "yo shoot me an invite", "yes plz send me a guild invite",
+        "guild inv", "I’d love to join", "invite me to the guild, thanks",
     }
     for index, message in ipairs(positive) do
         local name = "New Phrase " .. index
@@ -484,18 +488,36 @@ do
         "привет", "да, но позже", "привет не приглашай", "приглашай завтра",
         "hello how are you", "go?", "invite me later", "hi, invite someone else", "hello don't invite me",
         "can you not invite me?", "hi invite me or maybe not",
+        "добрый день", "good evening", "спасибо", "thanks", "inv later", "sounds good, maybe",
+        "можно к вам завтра?", "кинь инв после рейда", "can I join next week?", "ready?",
     }) do
         equal(replies:RecordReply(other, message, now + 1), nil, message)
     end
     local _, withdrawn = replies:RecordReply("New Phrase 1", "Привет, не приглашай!", now + 1901)
     equal(withdrawn, "withdrawn", "a greeted refusal withdraws a queued request")
 
+    for index, message in ipairs({
+        "окей", "давай", "готова", "инв плз", "хай, кидай, посмотрим",
+        "inv plz", "sounds good", "sure", "let’s go", "yo, I’m in!",
+    }) do
+        local name, late = "New Short " .. index, "Expired Short " .. index
+        assert(replies:RecordWhisper(name, now))
+        assert(replies:RecordWhisper(late, now))
+        assert(replies:RecordReply(name, message, now + 1799), message)
+        equal(replies:RecordReply(late, message, now + 1800), nil, "new short replies expire after 30 minutes")
+    end
+
     local announcements = Model.New({})
     assert(announcements:ReserveAnnouncement(now))
     announcements:ConfirmAnnouncement(now, false)
     equal(announcements:RecordReply("Short Unprompted", "hey, go", now + 1, true), nil, "short public replies need a prompt")
     assert(announcements:RecordReply("Explicit Public", "Hi, please invite me", now + 1, true))
+    assert(announcements:RecordReply("English Public", "Hello, can I join the guild?", now + 1, true))
+    assert(announcements:RecordReply("Russian Public", "Добрый день, можно к вам?", now + 1, true))
     equal(announcements:RecordReply("Late Public", "Привет приглашай", now + 300, true), nil, "public reply deadline still applies")
+    announcements:ConfirmAnnouncement(now, true)
+    equal(announcements:RecordReply("Public Abbreviation", "inv plz", now + 1, true), nil, "ambiguous abbreviations require private context")
+    equal(announcements:RecordReply("Public Assent", "I'm in", now + 1, true), nil, "generic assent requires private context")
 end
 
 local directSettings = {}
