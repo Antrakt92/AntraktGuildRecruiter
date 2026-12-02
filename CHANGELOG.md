@@ -1,5 +1,12 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.8.1 — 2026-12-02
+
+- Sending the prepared `/ginvite` command in WoW Forever closes that player's reply immediately. Copying the command keeps the reply open. On the compact panel, left-click **Replies** to select the command or right-click to open the list.
+- A matching game confirmation or guild-invite error also clears the reply. This covers declined invitations, automatic declines, players already invited or in a guild, and players the guild invite could not find.
+- Invitation totals still count confirmed sends with a unique chat receipt. A failed attempt or repeated receipt leaves the total alone.
+- Use **Close reply** to clear an older reply you have already handled without sending another invitation.
+
 ## 1.8.0 — 2026-12-02
 
 - See the player's level and class icon in **Replies** when WoW provides the details. Hover a row to read the full reply.
