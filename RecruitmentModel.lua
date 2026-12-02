@@ -452,45 +452,73 @@ function Model:SetCandidates(rows, minimum, maximum)
 end
 
 local affirmativeReplies = {
-    ["ginv"] = true, ["да"] = true, ["yes"] = true,
-    ["хочу вступить"] = true, ["invite me"] = true,
-    ["+"] = true, ["++"] = true, ["плюс"] = true,
-    ["кидай"] = true, ["погнали"] = true, ["го"] = true, ["go"] = true, ["кидай инвайт"] = true, ["кинь инвайт"] = true,
-    ["пригласи"] = true, ["пригласи в гильдию"] = true,
+    ["да"] = true, ["ага"] = true, ["yes"] = true, ["yep"] = true, ["yeah"] = true,
 }
 
-local shortAnnouncementReplies = { ["+"] = true, ["++"] = true, ["плюс"] = true, ["кидай"] = true, ["погнали"] = true, ["го"] = true, ["go"] = true }
+local shortAnnouncementReplies = {
+    ["+"] = true, ["++"] = true, ["плюс"] = true, ["кидай"] = true, ["погнали"] = true, ["го"] = true, ["go"] = true,
+}
 local explicitInviteReplies = {
-    ["ginv"] = true, ["хочу вступить"] = true, ["invite me"] = true,
-    ["кидай инвайт"] = true, ["кинь инвайт"] = true, ["пригласи в гильдию"] = true,
+    ["ginv"] = true, ["приглашай"] = true, ["приглашайте"] = true, ["пригласи"] = true,
+    ["пригласи меня"] = true, ["приглашай в гильдию"] = true, ["пригласи в гильдию"] = true,
+    ["хочу вступить"] = true, ["хочу в гильдию"] = true, ["вступлю"] = true,
+    ["кидай инвайт"] = true, ["кинь инвайт"] = true, ["кидай приглашение"] = true,
+    ["можешь пригласить"] = true, ["можете пригласить"] = true,
+    ["можешь пригласить?"] = true, ["можете пригласить?"] = true,
+    ["invite"] = true, ["invite me"] = true, ["inv me"] = true, ["guild invite"] = true,
+    ["send an invite"] = true, ["send me an invite"] = true, ["send invite"] = true,
+    ["can you invite me"] = true, ["can you invite me?"] = true, ["could you invite me?"] = true,
+    ["you can invite me"] = true,
+    ["i want to join"] = true, ["i'd like to join"] = true, ["i'll join"] = true, ["count me in"] = true,
 }
 
 local withdrawnReplies = {
-    ["нет"] = true, ["нет спасибо"] = true, ["нет, спасибо"] = true,
+    ["нет"] = true, ["нет спасибо"] = true,
     ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
     ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
     ["не го"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
     ["передумал"] = true, ["передумала"] = true,
-    ["no"] = true, ["no thanks"] = true, ["no, thanks"] = true,
+    ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
     ["don't invite"] = true, ["do not invite"] = true,
 }
+
+local greetings = {
+    ["привет"] = true, ["здравствуй"] = true, ["здравствуйте"] = true,
+    ["хай"] = true, ["hi"] = true, ["hey"] = true, ["hello"] = true,
+}
+local courtesy = { ["пожалуйста"] = true, ["плиз"] = true, ["please"] = true, ["pls"] = true }
+
+local function isAffirmativeReply(reply)
+    return affirmativeReplies[reply] or shortAnnouncementReplies[reply] or explicitInviteReplies[reply]
+end
 
 local function normalizedReply(value)
     local message = cleanString(value)
     if not message then return nil end
     message = trim(message)
-    local reply = trim((foldName(message):gsub("[.!]+$", "")))
-    if affirmativeReplies[reply] or withdrawnReplies[reply] then return message, reply end
+    local reply = trim((foldName(message):gsub("’", "'"):gsub("[,.!]+", " "):gsub("%s+", " ")))
+    -- Match complete replies after removing a greeting and polite markers at the edges.
+    local first, rest = reply:match("^(%S+) (.+)$")
+    if greetings[first] then reply = rest end
+    first, rest = reply:match("^(%S+) (.+)$")
+    if courtesy[first] then reply = rest end
+    local body, last = reply:match("^(.+) (%S+)$")
+    if courtesy[last] then reply = body end
+    if withdrawnReplies[reply] or isAffirmativeReply(reply) then return message, reply end
 
-    local withdrawal = reply:gsub("’", "'"):gsub("%s+", " ")
-    if withdrawnReplies[withdrawal] then return message, withdrawal end
+    first, rest = reply:match("^(%S+) (.+)$")
+    if rest and affirmativeReplies[first] then
+        local polite, request = rest:match("^(%S+) (.+)$")
+        if courtesy[polite] then rest = request end
+        if explicitInviteReplies[rest] then return message, rest end
+    end
 
     -- A combination is affirmative only when every word is a known short reply.
     local count, action = 0, nil
-    for word in reply:gmatch("[^%s,]+") do
+    for word in reply:gmatch("%S+") do
         count = count + 1
-        if count > 4 or (word ~= "да" and word ~= "yes" and not shortAnnouncementReplies[word]) then return message end
+        if count > 4 or (not affirmativeReplies[word] and not shortAnnouncementReplies[word]) then return message end
         if shortAnnouncementReplies[word] then action = word end
     end
     if count >= 2 then return message, action end
@@ -517,7 +545,7 @@ local function discardInvalidResponse(entry, oldKey, key, now)
             local message, token = normalizedReply(entry.message)
             local publicConsent = explicitInviteReplies[token]
                 or (shortAnnouncementReplies[token] and entry.shortAnnouncementConsent == true)
-            if affirmativeReplies[token] and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true) then
+            if isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true) then
                 entry.message = message
                 entry.inviteAttempted = entry.inviteAttempted == true and true or nil
                 entry.inviteAttemptUncertain = entry.inviteAttempted and entry.inviteAttemptUncertain == true or nil
@@ -796,7 +824,7 @@ end
 function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
     local key = Model.NameKey(name)
     local message, replyKey = normalizedReply(text)
-    if not key or not timestamp(now) or not (affirmativeReplies[replyKey] or withdrawnReplies[replyKey]) then return nil end
+    if not key or not timestamp(now) or not (isAffirmativeReply(replyKey) or withdrawnReplies[replyKey]) then return nil end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
     if withdrawnReplies[replyKey] then

@@ -2210,7 +2210,7 @@ local function build()
         end
     end)
     tooltip(panel.autoInvite, forever and "Оповещать об отклике" or "Приглашать после согласия", function()
-        return forever and L("При согласии аддон подскажет открыть «Ответы» и скопировать /ginvite.")
+        return forever and L("При новом отклике прозвучит сигнал. Команда /ginvite доступна в «Ответах».")
             or L("Срабатывает на +, го, go, погнали и кидай.")
     end)
     panel.showOnLogin = checkOption(advanced, "Плашка при входе", 225, -36, 177)
@@ -2718,6 +2718,10 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
             display(L("Новый отклик от ") .. reply.name .. ".")
             if not forever or state.settings.inviteOnReply then
                 print(L("|cffffd100Рекрутер:|r ") .. reply.name .. L(" хочет вступить. Открой «Ответы»."))
+                local sound = SOUNDKIT and SOUNDKIT.IG_PLAYER_INVITE
+                if forever and type(PlaySound) == "function" and not isSecret(sound) and type(sound) == "number" then
+                    pcall(PlaySound, sound)
+                end
             end
             refresh()
         elseif result == "withdrawn" then

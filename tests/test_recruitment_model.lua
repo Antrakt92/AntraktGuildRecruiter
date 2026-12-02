@@ -398,7 +398,7 @@ for index, message in ipairs({ "не   приглашай", "нет,  спаси
 end
 equal(reversible:NextInviteName(now + 4, 1800), nil, "no normalized withdrawal leaves an armed invite")
 assert(reversible:RecordWhisper("Неоднозначный Ответ", now))
-for _, message in ipairs({ "го, но не   приглашай", "go, don’t invite me yet", "invite  me" }) do
+for _, message in ipairs({ "го, но не   приглашай", "go, don’t invite me yet", "invite me, maybe" }) do
     equal(reversible:RecordReply("Неоднозначный Ответ", message, now + 1), nil, "withdrawal normalization cannot broaden consent")
 end
 
@@ -460,6 +460,43 @@ publicCombo:ConfirmAnnouncement(now, true)
 assert(publicCombo:RecordReply("Короткий Ответ", "да, Go", now + 1, true))
 publicCombo = Model.New(publicCombo.settings)
 equal(publicCombo:NextInviteName(now + 2, 1800), "Короткий Ответ", "public combination survives reload")
+
+do
+    local config = {}
+    local replies = Model.New(config)
+    local positive = {
+        "ПРИГЛАШАЙ!", "привет, приглашай", "привет приглашай", "да, кидай инвайт",
+        "Здравствуйте. Пригласи меня, пожалуйста!", "хай, можешь пригласить?",
+        "hi, invite me", "hello invite me", "Hey! Please send me an invite",
+        "yes please invite  me", "hey, can you invite me?", "Yes, I’d like to join.",
+    }
+    for index, message in ipairs(positive) do
+        local name = "New Phrase " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1900), message)
+        equal(response.message, message, "display the original phrasing")
+    end
+    replies = Model.New(config)
+    equal(replies:GetReplyCount(now + 1901), #positive, "expanded replies survive reload")
+    local other = "No Consent"
+    assert(replies:RecordWhisper(other, now))
+    for _, message in ipairs({
+        "привет", "да, но позже", "привет не приглашай", "приглашай завтра",
+        "hello how are you", "go?", "invite me later", "hi, invite someone else", "hello don't invite me",
+        "can you not invite me?", "hi invite me or maybe not",
+    }) do
+        equal(replies:RecordReply(other, message, now + 1), nil, message)
+    end
+    local _, withdrawn = replies:RecordReply("New Phrase 1", "Привет, не приглашай!", now + 1901)
+    equal(withdrawn, "withdrawn", "a greeted refusal withdraws a queued request")
+
+    local announcements = Model.New({})
+    assert(announcements:ReserveAnnouncement(now))
+    announcements:ConfirmAnnouncement(now, false)
+    equal(announcements:RecordReply("Short Unprompted", "hey, go", now + 1, true), nil, "short public replies need a prompt")
+    assert(announcements:RecordReply("Explicit Public", "Hi, please invite me", now + 1, true))
+    equal(announcements:RecordReply("Late Public", "Привет приглашай", now + 300, true), nil, "public reply deadline still applies")
+end
 
 local directSettings = {}
 local direct = Model.New(directSettings)

@@ -10,7 +10,7 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 Open **Guild statistics** in Guild Management to see the roster size, online count, average level, and the distribution by class and level. Drag either handle under **Levels** to update the class counts. Click a class to open the roster with the same level range.
 
-The recruiter’s **My stats** tab shows your recruitment totals. Open **Advanced** to change whisper pacing, notifications, or language.
+The recruiter’s **My stats** tab shows your recruitment totals. In **Advanced**, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, with or without commas.
 
 In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
 
@@ -44,7 +44,7 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 После подтверждённого объявления рекрутер ещё пять минут принимает явные отклики в личку, например **ginv** или **пригласи в гильдию**. Стандартное объявление также принимает короткие ответы **+**, **го**, **кидай** и **погнали**. Чтобы короткие ответы учитывались для своего объявления, сохрани завершающую фразу про «+» из стандартного текста текущего языка.
 
-Короткий ответ на личку считается согласием в течение 30 минут. Комбинации принимаются, если состоят из известных коротких ответов. Фраза **да go завтра** не попадает в очередь. Явный отказ, например **не приглашай**, **не go** или **не погнали**, убирает ожидающий отклик.
+Короткий ответ на личку считается согласием в течение 30 минут. Рекрутер распознаёт **привет, приглашай**, **да кидай инвайт**, **hi, invite me** и **hey please send me an invite** с запятыми и без них. Фразы **да go завтра** и **invite me later** не попадают в очередь. Явный отказ, например **не приглашай** или **don't invite me**, убирает ожидающий отклик. Звук нового отклика можно отключить в разделе **Дополнительно → Оповещать об отклике**.
 
 При смене локации рекрутер даёт клиенту время обновить канал. Поиск по текущей зоне отбрасывает выдачу прежней зоны. В настройках персонажа сохраняется состояние поиска и время запуска, остановки, выхода из игры, попытки публикации и её подтверждения. Последнее объявление видно в настройках **Общего чата**.
 
