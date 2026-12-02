@@ -9,7 +9,7 @@ local day, pageSize = 86400, 8
 local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
-local classWindow, classFilter, renderClasses
+local classWindow, classFilter, classLevelFilter, renderClasses
 local pendingAction, actionStatus
 local activityWidth, notesWidth, maximumHeight = 748, 146, 466
 local journalTop, journalRowHeight, journalFooterHeight = 128, 25, 41
@@ -295,7 +295,7 @@ local function snapshot()
             journalFenceUntil = math.max(journalFenceUntil or 0, journalLastAttemptAt + journalReplyLifetime)
         end
         guild, profile, selection, observations, knownIds, removedIds, offset = key, nil, nil, {}, {}, {}, 0
-        membershipEvents, classFilter = {}, nil
+        membershipEvents, classFilter, classLevelFilter = {}, nil, nil
         pendingAction, actionStatus, settingsRank, rankFilter, journalGuild = nil, nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyIndex = nil, nil, 1
         journalForceGuild, journalForceWait = nil, nil
@@ -700,7 +700,7 @@ local function filterRows(permissions)
     local ownedProfile, now = profile, timestamp()
     if roster ~= checkedRoster or profile ~= ownedProfile then return end
     local days = ownedProfile.newcomerDays
-    local chartClasses = classFilter and rosterStatistics(checkedRoster).classByGuid
+    local statistics = classFilter and rosterStatistics(checkedRoster)
     for _, member in ipairs(checkedRoster.rows) do
         local saved = ownedProfile.members[member.guid]
         if now and saved then updateTenure(member, saved, now) end
@@ -711,8 +711,11 @@ local function filterRows(permissions)
         if roster ~= checkedRoster then return end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
+        local guid = statistics and member.guid:lower()
+        local level = guid and statistics.levelByGuid[guid]
         if (not rankFilter or member.rank == rankFilter)
-            and (not classFilter or (chartClasses[member.guid:lower()] or member.classID) == classFilter)
+            and (not classFilter or (statistics.classByGuid[guid] or member.classID) == classFilter)
+            and (not classLevelFilter or (level and level >= classLevelFilter.min and level <= classLevelFilter.max))
             and (query == "" or (queryKey and key and key:find(queryKey, 1, true)))
             and (filter == "all" or filter == "age"
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
@@ -881,7 +884,11 @@ local function render()
         local id = classFilter
         local name = className(id)
         if roster ~= checkedRoster or classFilter ~= id then return end
-        panel.classFilter:SetText(L("Класс: %s ×"):format(name))
+        if classLevelFilter then
+            panel.classFilter:SetText(("%s · %d–%d ×"):format(name, classLevelFilter.min, classLevelFilter.max))
+        else
+            panel.classFilter:SetText(L("Класс: %s ×"):format(name))
+        end
     end
     panel.protection:SetEnabled(selected ~= nil and selected.isSelf == false and not pendingAction)
     panel.protection:SetText(selected and selected.protected and L("Снять защиту") or L("Защитить"))
@@ -1209,7 +1216,7 @@ end
 
 local statisticsWidth, chartsTop, chartRowHeight = 844, 144, 24
 local classChartWidth, levelChartWidth = 444, 348
-local chartTop, chartBottom = 54, 10
+local chartTop, chartBottom = 83, 10
 local plotBase, plotHeight, levelColumn = 166, 113, 47
 
 local function fitClasses(frame)
@@ -1227,6 +1234,104 @@ local function chartSection(parent, x, y, width, height)
     frame:SetPoint("TOPLEFT", x, y)
     frame:SetSize(width, height)
     return frame
+end
+
+local function paintLevelRange(control)
+    local minimum, maximum = control.minimum, control.maximum
+    local span = Statistics.MaxLevel - 1
+    local start = control.trackWidth * (minimum - 1) / span
+    local finish = control.trackWidth * (maximum - 1) / span
+    control.minThumb:SetPoint("CENTER", control.track, "LEFT", start, 4)
+    control.maxThumb:SetPoint("CENTER", control.track, "LEFT", finish, -4)
+    control.fill:SetPoint("LEFT", control.track, "LEFT", start, 0)
+    control.fill:SetWidth(math.max(1, finish - start))
+    control.value:SetText(("%d–%d"):format(minimum, maximum))
+end
+
+local function createLevelRange(parent)
+    local control = chartSection(parent, 105, -25, 264, 28)
+    control:EnableMouse(true)
+    control.minimum, control.maximum, control.trackWidth = 1, Statistics.MaxLevel, 248
+
+    local track = control:CreateTexture(nil, "ARTWORK")
+    track:SetPoint("LEFT", control, "LEFT", 8, 0)
+    track:SetSize(control.trackWidth, 4)
+    track:SetColorTexture(0.23, 0.21, 0.17, 1)
+    control.track = track
+    control.fill = control:CreateTexture(nil, "ARTWORK", nil, 1)
+    control.fill:SetHeight(4)
+    control.fill:SetColorTexture(0.77, 0.59, 0.36, 1)
+    for _, key in ipairs({ "minThumb", "maxThumb" }) do
+        local thumb = control:CreateTexture(nil, "ARTWORK", nil, 2)
+        thumb:SetSize(9, 8)
+        thumb:SetColorTexture(0.96, 0.79, 0.53, 1)
+        control[key] = thumb
+    end
+    control.value = rightLabel(parent, 378, -30, 61)
+    control.value:SetTextColor(0.96, 0.79, 0.53)
+    paintLevelRange(control)
+
+    local function cursor()
+        local x, y = GetCursorPosition()
+        local scale = readable(control:GetEffectiveScale(), "number")
+        local left = readable(control:GetLeft(), "number")
+        local bottom = readable(control:GetBottom(), "number")
+        x, y = readable(x, "number"), readable(y, "number")
+        if not (x and y and scale and scale > 0 and left and bottom) then return end
+        local position = (x / scale - left - 8) * (Statistics.MaxLevel - 1) / control.trackWidth + 1
+        if not (position > -math.huge and position < math.huge) then return end
+        return position, y / scale >= bottom + 14
+    end
+
+    local function update(position)
+        local level = math.floor(position + 0.5)
+        local side = control.dragging
+        local value = side == "minimum" and math.max(1, math.min(level, control.maximum))
+            or math.min(Statistics.MaxLevel, math.max(level, control.minimum))
+        if control[side] == value then return end
+        control[side] = value
+        paintLevelRange(control)
+        renderClasses()
+    end
+
+    local function stop()
+        control.dragging = nil
+        control:SetScript("OnUpdate", nil)
+    end
+    control:SetScript("OnMouseDown", function(_, mouseButton)
+        if mouseButton ~= "LeftButton" then return end
+        local position, above = cursor()
+        if not position then return end
+        local low, high = control.minimum, control.maximum
+        local middle = (low + high) / 2
+        -- The two handle faces remain independently selectable when they share an x-coordinate.
+        local hitRadius = 4.5 * (Statistics.MaxLevel - 1) / control.trackWidth
+        if above and math.abs(position - low) <= hitRadius then
+            control.dragging = "minimum"
+        elseif not above and math.abs(position - high) <= hitRadius then
+            control.dragging = "maximum"
+        elseif position == middle then
+            control.dragging = above and "minimum" or "maximum"
+        else
+            control.dragging = position < middle and "minimum" or "maximum"
+        end
+        update(position)
+        if control.dragging then
+            control:SetScript("OnUpdate", function()
+                if not IsMouseButtonDown("LeftButton") then stop() return end
+                local nextPosition = cursor()
+                if nextPosition then update(nextPosition) end
+            end)
+        end
+    end)
+    control:SetScript("OnMouseUp", function(_, mouseButton)
+        if mouseButton ~= "LeftButton" or not control.dragging then return end
+        local position = cursor()
+        if position then update(position) end
+        stop()
+    end)
+    control:SetScript("OnHide", stop)
+    return control
 end
 
 local function metric(parent, x, title, highlight, withNote)
@@ -1366,6 +1471,9 @@ local function openClassRoster(frame, row)
     panel.days:ClearFocus()
     if roster ~= current or not frame:IsShown() or row.classID ~= id then return end
     filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
+    local range = frame.levelRange
+    classLevelFilter = (range.minimum > 1 or range.maximum < Statistics.MaxLevel)
+        and { min = range.minimum, max = range.maximum } or nil
     panel.search:SetText("")
     frame:Hide()
     render()
@@ -1380,8 +1488,10 @@ renderClasses = function()
         return frame.revision == revision and roster == current and frame:IsShown()
     end
     local statistics = rosterStatistics(current)
+    local range = frame.levelRange
+    local classes, filteredTotal = Statistics.ClassesInRange(statistics, range.minimum, range.maximum)
     local classMaximum, levelMaximum = 0, 0
-    for _, group in ipairs(statistics.classes) do
+    for _, group in ipairs(classes) do
         classMaximum = math.max(classMaximum, group.total)
         local details = classInfo(group.id)
         group.name = className(group.id)
@@ -1395,6 +1505,8 @@ renderClasses = function()
     local total = statistics.total
     local denominator = statistics.complete and total or nil
     local levelDenominator = statistics.unknownLevel == 0 and denominator or nil
+    local classDenominator = denominator
+    if range.minimum > 1 or range.maximum < Statistics.MaxLevel then classDenominator = levelDenominator and filteredTotal end
     frame.guildName:SetText(current and current.name or "")
     local status = ""
     if not hasMembers then
@@ -1417,21 +1529,22 @@ renderClasses = function()
     frame.metrics[4].value:SetText(hasLevels and ("%.1f"):format(statistics.averageLevel) or "—")
     frame.metrics[4].note:SetText(hasLevels and not levelDenominator and L("По доступным данным") or "")
     frame.classChart:SetShown(hasMembers)
+    frame.emptyClasses:SetShown(hasMembers and #classes == 0)
     frame.levelChart:SetShown(hasLevels)
     frame.levelPercent:SetShown(levelDenominator ~= nil)
     if not ownsRender() then return end
 
-    for index, group in ipairs(statistics.classes) do
+    for index, group in ipairs(classes) do
         local row = frame.entries[index]
         if not row then
             row = createClassRow(frame.classChart, index)
             row:SetScript("OnClick", function(self) openClassRoster(frame, self) end)
             frame.entries[index] = row
         end
-        renderClassRow(row, group, denominator, classMaximum)
+        renderClassRow(row, group, classDenominator, classMaximum)
         if not ownsRender() then return end
     end
-    for index = #statistics.classes + 1, #frame.entries do
+    for index = #classes + 1, #frame.entries do
         frame.entries[index].classID = nil
         frame.entries[index]:Hide()
     end
@@ -1480,10 +1593,13 @@ local function openClasses()
         frame.classChart = chartSection(frame, 20, -chartsTop, classChartWidth, 100)
         frame.levelChart = chartSection(frame, 479, -chartsTop, levelChartWidth, 100)
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
-        rightLabel(frame.classChart, 287, -31, 52, "Всего", "GameFontNormal")
-        rightLabel(frame.classChart, 340, -31, 48, "Онлайн", "GameFontNormal")
-        rightLabel(frame.classChart, 395, -31, 44, "%", "GameFontNormal")
-        Window.Rule(frame.classChart, 0, 0, -51)
+        label(frame.classChart, 0, -30, 105, "Уровни")
+        frame.levelRange = createLevelRange(frame.classChart)
+        rightLabel(frame.classChart, 287, -60, 52, "Всего", "GameFontNormal")
+        rightLabel(frame.classChart, 340, -60, 48, "Онлайн", "GameFontNormal")
+        rightLabel(frame.classChart, 395, -60, 44, "%", "GameFontNormal")
+        Window.Rule(frame.classChart, 0, 0, -80)
+        frame.emptyClasses = label(frame.classChart, 4, -chartTop - 2, 430, "По выбранным фильтрам участников нет.")
 
         label(frame.levelChart, 0, -1, 300, "Уровни персонажей", "GameFontNormalLarge")
         for _, y in ipairs({ -56, -111, -plotBase }) do Window.Rule(frame.levelChart, 57, 4, y) end
@@ -1561,7 +1677,7 @@ local function build()
         render()
     end)
     frame.classFilter = button(frame, 600, -99, 147, "", function()
-        classFilter, offset, selection, actionStatus = nil, 0, nil, nil
+        classFilter, classLevelFilter, offset, selection, actionStatus = nil, nil, 0, nil, nil
         render()
     end)
     frame.classFilter:Hide()

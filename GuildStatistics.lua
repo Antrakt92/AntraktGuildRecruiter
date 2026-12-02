@@ -4,6 +4,7 @@ addon.GuildStatistics = Statistics
 
 local isSecret = issecretvalue or function() return false end
 local maxLevel = 60
+Statistics.MaxLevel = maxLevel
 local classIDs = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true,
     [7] = true, [8] = true, [9] = true, [11] = true }
 local levelRanges = { { 60, 60 }, { 50, 59 }, { 40, 49 }, { 30, 39 }, { 20, 29 }, { 1, 19 } }
@@ -39,11 +40,43 @@ end
 
 local function newResult()
     local result = { loaded = 0, complete = false, online = 0, unknownPresence = 0,
-        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {} }
+        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {}, levelByGuid = {}, onlineByGuid = {} }
     for index, range in ipairs(levelRanges) do
         result.levels[index] = { min = range[1], max = range[2], total = 0, online = 0 }
     end
     return result
+end
+
+local function countClass(classes, groups, classID, online)
+    local group = groups[classID]
+    if not group then
+        group = { id = classID, total = 0, online = 0 }
+        groups[classID] = group
+        classes[#classes + 1] = group
+    end
+    group.total = group.total + 1
+    if online then group.online = group.online + 1 end
+end
+
+local function sortClasses(classes)
+    table.sort(classes, function(a, b)
+        if (a.id == 0) ~= (b.id == 0) then return b.id == 0 end
+        if a.total ~= b.total then return a.total > b.total end
+        return a.id < b.id
+    end)
+end
+
+function Statistics.ClassesInRange(statistics, minimum, maximum)
+    if minimum == 1 and maximum == maxLevel then return statistics.classes, statistics.loaded end
+    local classes, groups, total = {}, {}, 0
+    for key, level in pairs(statistics.levelByGuid) do
+        if level >= minimum and level <= maximum then
+            countClass(classes, groups, statistics.classByGuid[key], statistics.onlineByGuid[key])
+            total = total + 1
+        end
+    end
+    sortClasses(classes)
+    return classes, total
 end
 
 function Statistics.Build(roster)
@@ -72,17 +105,15 @@ function Statistics.Build(roster)
         local classID = member.classID ~= conflicting and member.classID or nil
         classID = classID or 0
         result.classByGuid[key] = classID
-        local group = classes[classID]
-        if not group then
-            group = { id = classID, total = 0, online = 0 }
-            classes[classID] = group
-            result.classes[#result.classes + 1] = group
-        end
         local level = member.level ~= conflicting and member.level or nil
+        local online = member.isOnline == true
+        result.levelByGuid[key] = level
+        if online then result.onlineByGuid[key] = true end
+        countClass(result.classes, classes, classID, online)
         local bucket = levelGroup(result.levels, level)
-        group.total, result.loaded = group.total + 1, result.loaded + 1
-        if member.isOnline == true then
-            group.online, result.online = group.online + 1, result.online + 1
+        result.loaded = result.loaded + 1
+        if online then
+            result.online = result.online + 1
             if bucket then bucket.online = bucket.online + 1 end
         elseif member.isOnline ~= false then
             result.unknownPresence = result.unknownPresence + 1
@@ -97,11 +128,7 @@ function Statistics.Build(roster)
     end
     local knownLevels = result.loaded - result.unknownLevel
     if knownLevels > 0 then result.averageLevel = levelSum / knownLevels end
-    table.sort(result.classes, function(a, b)
-        if (a.id == 0) ~= (b.id == 0) then return b.id == 0 end
-        if a.total ~= b.total then return a.total > b.total end
-        return a.id < b.id
-    end)
+    sortClasses(result.classes)
     local expected = integer(roster.expected, 1, 10000)
     if expected and expected >= result.loaded then
         result.total = expected
