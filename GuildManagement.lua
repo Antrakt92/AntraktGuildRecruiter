@@ -205,6 +205,12 @@ local function rosterStatistics(current)
     return current.statistics
 end
 
+local function onlineCount(statistics)
+    if statistics.unknownPresence == statistics.loaded then return "—" end
+    local partial = not statistics.complete or statistics.unknownPresence > 0
+    return (partial and "≥ " or "") .. statistics.online
+end
+
 local function rankRule(rank)
     local saved = rank and profile.rules[rank]
     if type(saved) ~= "table" then saved = nil end
@@ -275,6 +281,7 @@ local function snapshot()
     local ids = readable(call(C_Club.GetClubMembers, id), "table")
     if not ids then return end
     local members, byGuid, byName, nextIds, ranksByOrder = {}, {}, {}, {}, {}
+    local observedGuids = {}
     local duplicateStatistics
     local ownerRank, selfFound, validCount, removedCount = nil, false, 0, 0
     local countedRemovals = {}
@@ -293,7 +300,9 @@ local function snapshot()
             local presence = guid and readable(info.presence, "number")
             local classID = guid and Statistics.ClassID(info.classID)
             local level = guid and integer(info.level, 1, 60)
-            if guid and not byGuid[guid] then
+            local guidKey = guid and guid:lower()
+            if guidKey and not observedGuids[guidKey] then
+                observedGuids[guidKey] = true
                 local nameKey = memberName and not memberName:find("[%c|]") and Model.NameKey(memberName)
                 local offline, offlineUpper = inactiveHours(info)
                 local member = {
@@ -631,9 +640,9 @@ local function actionMatchesView(action, member)
 end
 
 local function filterRows(permissions)
-    local rows, active, promotionCount, inactiveCount = {}, 0, 0, 0
+    local rows, promotionCount, inactiveCount = {}, 0, 0
     local checkedRoster = roster
-    if not checkedRoster then return rows, active, promotionCount, inactiveCount end
+    if not checkedRoster then return rows, promotionCount, inactiveCount end
     local query = panel.search:GetText():gsub("^%s+", ""):gsub("%s+$", "")
     local queryKey = Model.NameKey(query)
     local ownedProfile, now = profile, timestamp()
@@ -648,7 +657,6 @@ local function filterRows(permissions)
         if roster ~= checkedRoster then return end
         local inactive = matchesInactive(member) and not whyUnavailable(remove, member, permissions)
         if roster ~= checkedRoster then return end
-        if online(member) then active = active + 1 end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
         if (not rankFilter or member.rank == rankFilter)
@@ -673,7 +681,7 @@ local function filterRows(permissions)
         if aName ~= bName then return aName < bName end
         return a.guid < b.guid
     end)
-    return rows, active, promotionCount, inactiveCount
+    return rows, promotionCount, inactiveCount
 end
 
 local function calendarDate(at)
@@ -728,12 +736,21 @@ local function render()
     if not panel or not panel:IsShown() then return end
     local checkedRoster = roster
     local permissions = {}
-    local rows, active, promotionCount, inactiveCount = filterRows(permissions)
+    local rows, promotionCount, inactiveCount = filterRows(permissions)
     if not rows or roster ~= checkedRoster then return end
-    local total = roster and math.max(roster.expected or 0, #roster.rows)
-    panel.subtitle:SetText(roster and (L("%s  ·  %d в гильдии  ·  %d онлайн")):format(
-        roster.name, total, active)
-        or (guild and L("Ждём состав гильдии…") or L("Нет данных о текущей гильдии")))
+    local statistics = checkedRoster and rosterStatistics(checkedRoster)
+    local total = statistics and statistics.total
+    local subtitle = guild and L("Ждём состав гильдии…") or L("Нет данных о текущей гильдии")
+    if statistics then
+        if statistics.complete and statistics.unknownPresence == 0 then
+            subtitle = L("%s  ·  %d в гильдии  ·  %d онлайн"):format(checkedRoster.name, total, statistics.online)
+        else
+            local memberCount = statistics.total and (L("Всего") .. ": " .. statistics.total)
+                or L("Загружено участников: %d"):format(statistics.loaded)
+            subtitle = checkedRoster.name .. "  ·  " .. memberCount .. "  ·  " .. L("Онлайн") .. ": " .. onlineCount(statistics)
+        end
+    end
+    panel.subtitle:SetText(subtitle)
     panel.promotionTab:SetText((L("К повышению (%d)")):format(promotionCount))
     panel.inactiveTab:SetText((L("Неактивные (%d)")):format(inactiveCount))
     local maxOffset = math.max(0, #rows - pageSize)
@@ -796,7 +813,13 @@ local function render()
         end
     end
     local range = #rows > 0 and ("%d–%d / "):format(offset + 1, math.min(offset + pageSize, #rows)) or ""
-    panel.count:SetText(roster and (L("%s%d  ·  В гильдии %d")):format(range, #rows, total) or "")
+    local count = ""
+    if total then
+        count = L("%s%d  ·  В гильдии %d"):format(range, #rows, total)
+    elseif statistics then
+        count = range .. #rows .. "  ·  " .. L("Загружено участников: %d"):format(statistics.loaded)
+    end
+    panel.count:SetText(count)
     panel.previous:SetEnabled(offset > 0)
     panel.next:SetEnabled(offset < maxOffset)
     for _, button in ipairs(panel.filters) do button:SetEnabled(filter ~= button.mode) end
@@ -1326,9 +1349,7 @@ renderClasses = function()
     end
     frame.summary:SetText(status)
     frame.metrics[1].value:SetText(hasMembers and tostring(total or statistics.loaded) or "—")
-    local partialPresence = not statistics.complete or statistics.unknownPresence > 0
-    local inGame = hasMembers and statistics.unknownPresence < statistics.loaded
-    frame.metrics[2].value:SetText(inGame and ((partialPresence and "≥ " or "") .. statistics.online) or "—")
+    frame.metrics[2].value:SetText(onlineCount(statistics))
     frame.metrics[3].value:SetText(statistics.maxLevel and tostring(statistics.maxLevel) or "—")
     local levelNote = statistics.maxLevel and L("На уровне 60: %d"):format(statistics.atCap) or ""
     if statistics.maxLevel and (not statistics.complete or statistics.unknownLevel > 0) then

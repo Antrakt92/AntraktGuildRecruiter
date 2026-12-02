@@ -1333,6 +1333,7 @@ do
     click(panel.classes)
     assert(stats.summary.text == "Загружено: 4 / 5 · онлайн: 2")
     assert(stats.metrics[1].value.text == "5" and stats.metrics[2].value.text == "≥ 2")
+    assert(panel.subtitle.text:find("Онлайн: ≥ 2", 1, true), "the roster also reports partial online counts as a lower bound")
     assert(hunter.percent.text == "—" and cap.percent.text == "—",
         "no unproven composition shares are displayed for partial rosters")
     assert(hunter.bar.shown and hunter.bar.width == hunter.barWidth and cap.bar.shown,
@@ -1347,8 +1348,9 @@ do
     assert(cap.total.text == "2" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 2")
     C_Club.GetClubInfo = function() return { memberCount = 3 } end
     click(panel.classes)
-    assert(panel.subtitle.text:find("4 в гильдии", 1, true) and panel.count.text:find("В гильдии 4", 1, true),
-        "a stale native count cannot be displayed below the number of loaded members")
+    assert(panel.subtitle.text:find("Загружено участников: 4", 1, true)
+        and panel.count.text:find("Загружено участников: 4", 1, true),
+        "a stale native count cannot turn the loaded member count into an exact guild total")
     assert(hunter.percent.text == "—" and hunter.bar.shown and stats.metrics[1].value.text == "4",
         "a stale count cannot produce an exact composition percentage")
     assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
@@ -1366,7 +1368,9 @@ end
 do
     clubId, locked, combat, offline = 1450, false, false, true
     self.classID, self.level, member.classID, member.level = 3, 40, 3, 50
-    local duplicate = { guid = member.guid, name = "Псевдоним со спорными данными", classID = 6, level = secret,
+    local originalGuid = member.guid
+    member.guid = "Player-1-0000000a"
+    local duplicate = { guid = "Player-1-0000000A", name = "Псевдоним со спорными данными", classID = 6, level = secret,
         presence = Enum.ClubMemberPresence.Offline, isSelf = false }
     members = { self, member, duplicate }
     addon.OpenGuildManagement()
@@ -1382,9 +1386,24 @@ do
     assert(stats.levelEntries[7].total.text == "1" and stats.metrics[3].value.text == "40")
     assert(stats.metrics[1].value.text == "3" and stats.metrics[2].value.text == "≥ 1")
     click(unknown)
-    assert(rowFor(panel, member.name) and not rowFor(panel, self.name),
+    assert(rowFor(panel, member.name) and not rowFor(panel, self.name) and not rowFor(panel, duplicate.name),
         "clicking the unknown group uses aggregate identity without duplicates")
     assert(not rowFor(panel, member.name).remove.enabled, "the incomplete roster remains unactionable")
+    assert(GuildWelcomeForeverDB.guildManagement["1450"].members[member.guid],
+        "deduplicating observations preserves the original roster GUID for storage")
+    member.guid = originalGuid
+end
+
+do
+    clubId, locked, combat, members = 1453, false, false, { self, unreadable }
+    local selfPresence, otherPresence = self.presence, unreadable.presence
+    self.presence, unreadable.presence = nil, secret
+    assert(addon.OpenGuildManagement())
+    click(panel.classes)
+    local stats = GuildRecruiterForeverClasses
+    assert(panel.subtitle.text:find("Онлайн: —", 1, true) and stats.metrics[2].value.text == "—",
+        "a complete roster with unknown presence does not claim that nobody is online")
+    self.presence, unreadable.presence = selfPresence, otherPresence
 end
 
 do
