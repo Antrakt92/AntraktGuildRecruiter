@@ -453,6 +453,10 @@ end
 
 local affirmativeReplies = {
     ["да"] = true, ["ага"] = true, ["yes"] = true, ["yep"] = true, ["yeah"] = true,
+    ["ок"] = true, ["окей"] = true, ["давай"] = true, ["готов"] = true, ["готова"] = true,
+    ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true,
+    ["ok"] = true, ["okay"] = true, ["sure"] = true, ["inv"] = true,
+    ["i'm in"] = true, ["sounds good"] = true, ["go ahead"] = true, ["let's go"] = true,
 }
 
 local shortAnnouncementReplies = {
@@ -465,11 +469,21 @@ local explicitInviteReplies = {
     ["кидай инвайт"] = true, ["кинь инвайт"] = true, ["кидай приглашение"] = true,
     ["можешь пригласить"] = true, ["можете пригласить"] = true,
     ["можешь пригласить?"] = true, ["можете пригласить?"] = true,
+    ["кинь инв"] = true, ["кидай инв"] = true, ["кинь приглашение"] = true,
+    ["дай инвайт"] = true, ["можно инвайт"] = true, ["можно инвайт?"] = true,
+    ["можно к вам"] = true, ["можно к вам?"] = true, ["можно в гильдию"] = true, ["можно в гильдию?"] = true,
+    ["можно к вам в гильдию"] = true, ["можно к вам в гильдию?"] = true,
+    ["зови в гильдию"] = true, ["прими в гильдию"] = true, ["возьмёте в гильдию?"] = true,
+    ["возьмете в гильдию?"] = true,
     ["invite"] = true, ["invite me"] = true, ["inv me"] = true, ["guild invite"] = true,
     ["send an invite"] = true, ["send me an invite"] = true, ["send invite"] = true,
     ["can you invite me"] = true, ["can you invite me?"] = true, ["could you invite me?"] = true,
     ["you can invite me"] = true,
     ["i want to join"] = true, ["i'd like to join"] = true, ["i'll join"] = true, ["count me in"] = true,
+    ["guild inv"] = true, ["send me a guild invite"] = true, ["shoot me an invite"] = true,
+    ["invite me to the guild"] = true, ["can i join"] = true, ["can i join?"] = true,
+    ["can i join the guild"] = true, ["can i join the guild?"] = true, ["i'd love to join"] = true,
+    ["i'm interested in joining"] = true,
 }
 
 local withdrawnReplies = {
@@ -485,9 +499,14 @@ local withdrawnReplies = {
 
 local greetings = {
     ["привет"] = true, ["здравствуй"] = true, ["здравствуйте"] = true,
-    ["хай"] = true, ["hi"] = true, ["hey"] = true, ["hello"] = true,
+    ["хай"] = true, ["приветствую"] = true, ["добрый день"] = true, ["добрый вечер"] = true,
+    ["hi"] = true, ["hey"] = true, ["hello"] = true, ["yo"] = true,
+    ["good morning"] = true, ["good evening"] = true,
 }
-local courtesy = { ["пожалуйста"] = true, ["плиз"] = true, ["please"] = true, ["pls"] = true }
+local courtesy = {
+    ["пожалуйста"] = true, ["плиз"] = true, ["плз"] = true, ["спасибо"] = true,
+    ["please"] = true, ["pls"] = true, ["plz"] = true, ["thanks"] = true,
+}
 
 local function isAffirmativeReply(reply)
     return affirmativeReplies[reply] or shortAnnouncementReplies[reply] or explicitInviteReplies[reply]
@@ -499,9 +518,10 @@ local function normalizedReply(value)
     message = trim(message)
     local reply = trim((foldName(message):gsub("’", "'"):gsub("[,.!]+", " "):gsub("%s+", " ")))
     -- Match complete replies after removing a greeting and polite markers at the edges.
+    local greeting, remainder = reply:match("^(%S+ %S+) (.+)$")
+    if not greetings[greeting] then greeting, remainder = reply:match("^(%S+) (.+)$") end
+    if greetings[greeting] then reply = remainder end
     local first, rest = reply:match("^(%S+) (.+)$")
-    if greetings[first] then reply = rest end
-    first, rest = reply:match("^(%S+) (.+)$")
     if courtesy[first] then reply = rest end
     local body, last = reply:match("^(.+) (%S+)$")
     if courtesy[last] then reply = body end
