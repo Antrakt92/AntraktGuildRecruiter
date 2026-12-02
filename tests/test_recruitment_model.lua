@@ -281,6 +281,37 @@ repliesFromGeneral = Model.New(replySettings)
 equal(#repliesFromGeneral:GetReplies(now + 2103), 5, "public and private consent survive reload")
 equal(repliesFromGeneral:GetReplyCount(now + 2103), 5, "counter includes both reply sources")
 
+do
+    for _, aliasFirst in ipairs({ false, true }) do
+        local older = { name = "Example", contactedAt = now, time = now + 2,
+            status = "pending", message = "invite me", inviteAttempted = true }
+        local newer = { name = "Example", contactedAt = now, time = now + 3,
+            status = "pending", message = "yes" }
+        local profile = Model.New({ history = {
+            example = aliasFirst and newer or older,
+            EXAMPLE = aliasFirst and older or newer,
+        } })
+        local reply = profile:GetReplies(now + 4)[1]
+        equal(reply.message, "yes", "the newer reply is displayed after alias migration")
+        assert(reply.inviteAttempted, "a same-contact alias must retain an already attempted invite")
+        equal(profile:NextInviteName(now + 4, 60), nil, "case-only history aliases cannot requeue an invite")
+    end
+end
+
+do
+    local profile = Model.New({ history = {
+        EXAMPLE = { name = "Example", contactedAt = now, time = now + 2,
+            status = "pending", message = "invite me", inviteAttempted = true },
+        ExAmPlE = { name = "Example", contactedAt = now, time = now + 3,
+            status = "pending", message = "ginv", source = "announcement" },
+        example = { name = "Example", contactedAt = now, time = now + 4,
+            status = "pending", message = "yes" },
+    } })
+    local reply = profile:GetReplies(now + 5)[1]
+    equal(reply.message, "yes", "the newest compatible reply is still selected")
+    assert(reply.inviteAttempted, "an intervening announcement alias cannot erase private invite evidence")
+end
+
 local changedClockSettings = { lastAnnouncementAt = now }
 local changedClock = Model.New(changedClockSettings)
 changedClock:ConfirmAnnouncement(now, true, 0)

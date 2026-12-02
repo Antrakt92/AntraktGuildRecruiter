@@ -141,15 +141,16 @@ local function restore(frame, position, state, request)
     local geometry = width ~= nil and finite(frameWidth) and finite(frameHeight) and frameWidth > 0 and frameHeight > 0
     if state.reflow ~= request or (not geometry and state.placed) then return false end
     local saved = not isSecret(position) and type(position) == "table" and position
-    if geometry and saved and finite(saved.x) and finite(saved.y) then
+    local savedTop = state.topOffset and saved and finite(saved.top) and saved.top
+    if geometry and saved and finite(saved.x) and (savedTop or finite(saved.y)) then
         x = clamp(clamp(saved.x, 0.5) * width, math.max(0, (width - frameWidth) / 2))
-        y = clamp(saved.y, 0.5) * height
+        if not savedTop then y = clamp(saved.y, 0.5) * height end
     end
     if state.topOffset then
         -- Interpret legacy center offsets using the initial roster height.
         y = y + state.topOffset
         if geometry then
-            if saved and finite(saved.top) then y = clamp(saved.top, 0.5) * height end
+            if savedTop then y = clamp(savedTop, 0.5) * height end
             y = math.min(height / 2, math.max(frameHeight - height / 2, y))
         end
     elseif geometry then

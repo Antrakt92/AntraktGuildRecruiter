@@ -574,11 +574,33 @@ local function acceptResults(rows, total, additional, returned, scope)
     state.candidatesAt = elapsed
     state.candidateScope = scope
     if state.tab == "candidates" then state.selection, state.page = nil, 1 end
-    local count = #model:GetCandidates(timestamp, elapsed)
+    local candidates = model:GetCandidates(timestamp, elapsed)
+    if state.model ~= model or state.session ~= session or state.candidateScope ~= scope then return end
+    local draft = state.manualEdit
+    if draft and draft.target then
+        local eligible
+        for _, candidate in ipairs(candidates) do
+            if Model.NameKey(candidate.name) == draft.target then eligible = true break end
+        end
+        -- A fresh result can revoke an already staged recruiting target.
+        if not eligible and state.manualEdit == draft and state.candidateScope == scope then
+            local getActive = Draft.GetActiveReader()
+            local read, active
+            if getActive and draft.pending and not draft.detached then read, active = pcall(getActive) end
+            if state.manualEdit == draft and state.candidateScope == scope then
+                -- A live unsent draft cannot authenticate a later manual send, even if its text is restored.
+                if read and not isSecret(active) and active == draft.edit and not draft.detached then
+                    forgetManualDraft(draft)
+                end
+                cancelManualEdit()
+            end
+        end
+    end
+    if state.model ~= model or state.session ~= session or state.candidateScope ~= scope then return end
     local note = additional or ((total and total > #rows)
         and L(" Доступна часть выдачи WoW. Для остальных сузь поиск.") or ""
     )
-    display((L("Без гильдии в списке: %d. В ответе WoW: %d.%s")):format(count, returned or #rows, note))
+    display((L("Без гильдии в списке: %d. В ответе WoW: %d.%s")):format(#candidates, returned or #rows, note))
     refresh()
 end
 

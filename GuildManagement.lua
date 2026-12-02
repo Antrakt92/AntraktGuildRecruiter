@@ -339,7 +339,7 @@ local function snapshot()
             if isSelf then selfFound, ownerRank = true, rank or ownRankOrder() end
             local presence = nativeGuid and readable(info.presence, "number")
             local classID = nativeGuid and Statistics.ClassID(info.classID)
-            local level = nativeGuid and integer(info.level, 1, 60)
+            local level = nativeGuid and integer(info.level, 1, Statistics.MaxLevel)
             local guidKey = nativeGuid and nativeGuid:lower()
             if guidKey and not observedGuids[guidKey] then
                 observedGuids[guidKey] = true
@@ -767,6 +767,7 @@ local function layoutFooter(visibleRows, showDetails)
     if inCombat() then return end
     panel.wheelArea:SetHeight(listHeight)
     panel.footer:SetHeight(footerHeight)
+    if inCombat() then return end
     panel:SetHeight(153 + listHeight + 4 + footerHeight + 5)
     panel.details:SetShown(showDetails)
     panel.rules:SetShown(panel.rulesOpen)
@@ -1272,10 +1273,11 @@ local function createLevelRange(parent)
     paintLevelRange(control)
 
     local function cursor()
-        local x, y = GetCursorPosition()
-        local scale = readable(control:GetEffectiveScale(), "number")
-        local left = readable(control:GetLeft(), "number")
-        local bottom = readable(control:GetBottom(), "number")
+        local ok, x, y = pcall(GetCursorPosition)
+        if not ok then return end
+        local scale = readable(call(control.GetEffectiveScale, control), "number")
+        local left = readable(call(control.GetLeft, control), "number")
+        local bottom = readable(call(control.GetBottom, control), "number")
         x, y = readable(x, "number"), readable(y, "number")
         if not (x and y and scale and scale > 0 and left and bottom) then return end
         local position = (x / scale - left - 8) * (Statistics.MaxLevel - 1) / control.trackWidth + 1
@@ -1283,9 +1285,10 @@ local function createLevelRange(parent)
         return position, y / scale >= bottom + 14
     end
 
-    local function update(position)
+    local function update(position, drag)
+        if control.dragging ~= drag then return end
         local level = math.floor(position + 0.5)
-        local side = control.dragging
+        local side = drag.side
         local value = side == "minimum" and math.max(1, math.min(level, control.maximum))
             or math.min(Statistics.MaxLevel, math.max(level, control.minimum))
         if control[side] == value then return end
@@ -1294,43 +1297,48 @@ local function createLevelRange(parent)
         renderClasses()
     end
 
-    local function stop()
+    local function stop(drag)
+        if drag and control.dragging ~= drag then return end
         control.dragging = nil
         control:SetScript("OnUpdate", nil)
     end
     control:SetScript("OnMouseDown", function(_, mouseButton)
-        if mouseButton ~= "LeftButton" then return end
+        if mouseButton ~= "LeftButton" or control.dragging then return end
+        local drag = {}
+        control.dragging = drag
         local position, above = cursor()
-        if not position then return end
+        if control.dragging ~= drag then return end
+        if not position then stop(drag) return end
         local low, high = control.minimum, control.maximum
         local middle = (low + high) / 2
         -- The two handle faces remain independently selectable when they share an x-coordinate.
         local hitRadius = 4.5 * (Statistics.MaxLevel - 1) / control.trackWidth
         if above and math.abs(position - low) <= hitRadius then
-            control.dragging = "minimum"
+            drag.side = "minimum"
         elseif not above and math.abs(position - high) <= hitRadius then
-            control.dragging = "maximum"
+            drag.side = "maximum"
         elseif position == middle then
-            control.dragging = above and "minimum" or "maximum"
+            drag.side = above and "minimum" or "maximum"
         else
-            control.dragging = position < middle and "minimum" or "maximum"
+            drag.side = position < middle and "minimum" or "maximum"
         end
-        update(position)
-        if control.dragging then
+        update(position, drag)
+        if control.dragging == drag then
             control:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then stop() return end
+                if call(IsMouseButtonDown, "LeftButton") ~= true then stop(drag) return end
                 local nextPosition = cursor()
-                if nextPosition then update(nextPosition) end
+                if nextPosition then update(nextPosition, drag) end
             end)
         end
     end)
     control:SetScript("OnMouseUp", function(_, mouseButton)
-        if mouseButton ~= "LeftButton" or not control.dragging then return end
+        local drag = control.dragging
+        if mouseButton ~= "LeftButton" or not drag or not drag.side then return end
         local position = cursor()
-        if position then update(position) end
-        stop()
+        if position then update(position, drag) end
+        stop(drag)
     end)
-    control:SetScript("OnHide", stop)
+    control:SetScript("OnHide", function() stop() end)
     return control
 end
 
@@ -1467,13 +1475,14 @@ end
 local function openClassRoster(frame, row)
     if inCombat() or not roster or row.classID == nil or frame.roster ~= roster then return end
     local owner, current, id = guild, roster, row.classID
+    local range = frame.levelRange
+    local minimum, maximum = range.minimum, range.maximum
     if guildContext() ~= owner or roster ~= current then return end
     panel.days:ClearFocus()
-    if roster ~= current or not frame:IsShown() or row.classID ~= id then return end
+    if roster ~= current or not frame:IsShown() or row.classID ~= id
+        or range.minimum ~= minimum or range.maximum ~= maximum then return end
     filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
-    local range = frame.levelRange
-    classLevelFilter = (range.minimum > 1 or range.maximum < Statistics.MaxLevel)
-        and { min = range.minimum, max = range.maximum } or nil
+    classLevelFilter = (minimum > 1 or maximum < Statistics.MaxLevel) and { min = minimum, max = maximum } or nil
     panel.search:SetText("")
     frame:Hide()
     render()

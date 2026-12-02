@@ -529,7 +529,6 @@ local function discardInvalidResponse(entry, oldKey, key, now)
 end
 
 local function newerHistory(entry, previous)
-    if not previous then return true end
     if entry.contactedAt ~= previous.contactedAt then return entry.contactedAt > previous.contactedAt end
     local at, previousAt = entry.time or entry.contactedAt, previous.time or previous.contactedAt
     if at ~= previousAt then return at > previousAt end
@@ -539,16 +538,23 @@ local function newerHistory(entry, previous)
     return entry.awaitingEcho == true and previous.awaitingEcho ~= true
 end
 
-local function mergeHistory(entry, previous)
-    if previous and entry.status == "pending" and previous.status == "pending"
-        and entry.contactedAt == previous.contactedAt and entry.time == previous.time and entry.message == previous.message
-        and entry.inviteAttempted then
-        -- A case-only alias may be the only copy that recorded the invitation.
-        local uncertain = entry.inviteAttemptUncertain == true
-            and (not previous.inviteAttempted or previous.inviteAttemptUncertain == true)
-        previous.inviteAttempted, previous.inviteAttemptUncertain = true, uncertain or nil
+local function mergeAliases(aliases)
+    local winner = aliases[1]
+    for index = 2, #aliases do
+        if newerHistory(aliases[index], winner) then winner = aliases[index] end
     end
-    return newerHistory(entry, previous) and entry or previous
+    if winner.status == "pending" then
+        -- Select the reply first so another source cannot discard a matching alias's invite.
+        for _, entry in ipairs(aliases) do
+            if entry ~= winner and entry.status == "pending" and entry.contactedAt == winner.contactedAt
+                and entry.source == winner.source and entry.inviteAttempted then
+                local uncertain = entry.inviteAttemptUncertain == true
+                    and (not winner.inviteAttempted or winner.inviteAttemptUncertain == true)
+                winner.inviteAttempted, winner.inviteAttemptUncertain = true, uncertain or nil
+            end
+        end
+    end
+    return winner
 end
 
 local function migrateHistory(history, now)
@@ -567,13 +573,16 @@ local function migrateHistory(history, now)
             end
             if oldKey ~= key then
                 -- Legacy aliases can lose a surname. Only a case-only alias may have retained its response.
-                migrated[key] = mergeHistory(entry, migrated[key])
+                local aliases = migrated[key] or {}
+                aliases[#aliases + 1], migrated[key] = entry, aliases
                 history[oldKey] = nil
             end
         end
     end
-    for key, entry in pairs(migrated) do
-        history[key] = mergeHistory(entry, history[key])
+    for key, aliases in pairs(migrated) do
+        local canonical = history[key]
+        if canonical then table.insert(aliases, 1, canonical) end
+        history[key] = mergeAliases(aliases)
     end
 end
 

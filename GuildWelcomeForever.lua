@@ -321,6 +321,10 @@ local function prepare()
         if isSecret(opened) or opened ~= edit then return end
         if cleanString(edit:GetText()) ~= "" then return end
         if Draft.IsChatLocked() then return nil, true end
+        opened = getActive()
+        if isSecret(opened) or opened ~= edit or cleanString(edit:GetText()) ~= "" then return end
+        opened = getActive()
+        if isSecret(opened) or opened ~= edit then return end
         edit:SetChatType("GUILD")
         return cleanString(edit:GetChatType())
     end)

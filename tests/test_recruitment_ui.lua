@@ -36,6 +36,7 @@ function methods:SetFont(path, size)
     self.fontPath, self.fontSize = path, size
     return true
 end
+function methods:GetFont() return self.fontPath, self.fontSize end
 function methods:SetTexture(path) self.texture = path end
 function methods:SetEnabled(enabled) self.enabled = enabled end
 function methods:IsEnabled() return self.enabled ~= false end
@@ -3247,5 +3248,54 @@ do
     worldClick()
     equal(#announcements, posted + 1, "a stable General channel is eligible on the next input")
     equal(announcements[#announcements].target, "9")
+end
+do
+    local names = {
+        "Candidate Now Guilded", "Candidate With Draft", "Candidate Still Eligible",
+        "Candidate Already Sent", "Candidate From Legacy Chat",
+    }
+    for index, scenario in ipairs({ "guilded", "edited", "partial", "sent", "inactive" }) do
+        local name = names[index]
+        guild, clubID, guildMembership = "Guild refreshing a staged draft", 12078 + index, true
+        local profile = { announcementEnabled = false }
+        byClub[tostring(clubID)] = profile
+        chatLocked, combat, activeEdit = false, false, nil
+        emit("PLAYER_GUILD_UPDATE")
+        click(panel.navigation.candidates)
+        click(panel.search)
+        searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+        click(panel.primary)
+        local draft = assert(activeEdit)
+        assert(draft.target == name and draft.text ~= "")
+        local original = draft.text
+        if scenario == "edited" then draft:SetText("My own chat text") end
+        if scenario == "sent" then
+            preSendChat(preSendOwner, draft)
+            ChatFrameUtil.DeactivateChat(draft)
+        elseif scenario == "inactive" then
+            activeEdit = nil
+        end
+        local text = draft.text
+        advance(12)
+        click(panel.search)
+        if scenario == "partial" then
+            searchCallback({ { name = "Different player", guild = "Their Guild", level = 16 } }, nil, 2)
+            equal(panel.rows[1].entry.name, name)
+        else
+            searchCallback({ { name = name, guild = "Their Guild", level = 15 } }, nil, 1)
+            assert(not panel.rows[1]:IsShown(), "refresh must remove the affiliated player from candidates")
+        end
+        equal(draft.text, scenario == "guilded" and "" or text)
+        if scenario == "edited" then
+            draft:SetText(original)
+            preSendChat(preSendOwner, draft)
+            ChatFrameUtil.DeactivateChat(draft)
+            emit("CHAT_MSG_WHISPER_INFORM", original, name)
+            assert(not profile.history[addon.RecruitmentModel.NameKey(name)], "a revoked active draft cannot track a later manual send")
+        elseif scenario == "sent" or scenario == "inactive" then
+            emit("CHAT_MSG_WHISPER_INFORM", original, name)
+            assert(profile.history[addon.RecruitmentModel.NameKey(name)], "candidate refresh must preserve an in-flight outgoing receipt")
+        end
+    end
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

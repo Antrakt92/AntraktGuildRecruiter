@@ -116,4 +116,21 @@ do
     STANDARD_TEXT_FONT = nil
 end
 
+do
+    GetLocale = function() return "enUS" end
+    CreateFont = function()
+        local probe = font()
+        probe.SetFont = function() return true end
+        probe.GetFont = function() return nil end
+        return probe
+    end
+    GuildWelcomeForeverDB = {}
+    assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
+    Locale = addon.Localization
+    assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
+    assert(Locale.Set("koKR"))
+    equal(Locale.Text("Старт"), "Start")
+    equal(Locale.MessageLocale(), "koKR")
+end
+
 print("Localization: live language, catalog samples and script font fallback passed")

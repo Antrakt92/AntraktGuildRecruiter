@@ -1457,6 +1457,39 @@ do
     drag(19, 60, false)
     release()
     assert(range.value.text == "1–60" and not stats.emptyClasses.shown and first.shown and second.shown)
+
+    local clear = panel.days.ClearFocus
+    panel.days.ClearFocus = function(self)
+        self.ClearFocus = clear
+        clear(self)
+        drag(1, 20, true)
+        release()
+    end
+    click(first)
+    assert(range.value.text == "20–60" and stats:IsShown() and not panel.classFilter:IsShown(),
+        "a new range invalidates a class click from the previous range")
+    drag(20, 1, true)
+    release()
+
+    local position = GetCursorPosition
+    GetCursorPosition = function() error("cursor coordinates temporarily unavailable") end
+    range.scripts.OnMouseDown(range, "LeftButton")
+    assert(not range.dragging and not range.scripts.OnUpdate)
+    GetCursorPosition = position
+
+    cursor(1, true)
+    down = true
+    range.scripts.OnMouseDown(range, "LeftButton")
+    cursor(12, true)
+    GetCursorPosition = function()
+        -- Native child OnHide also fires when the dashboard closes.
+        stats:Hide()
+        range.scripts.OnHide()
+        return position()
+    end
+    range.scripts.OnMouseUp(range, "LeftButton")
+    assert(range.value.text == "1–60" and not range.dragging and not range.scripts.OnUpdate,
+        "a hidden slider cannot apply the abandoned drag position")
     range.scale = nil
     GetCursorPosition, IsMouseButtonDown = previousCursor, previousMouse
 end
@@ -1670,6 +1703,24 @@ do
     assert(not current.member.protected, "a merged alias must not restore protection in a partial roster")
     assert(saved[unobserved] and saved[unobserved].protected, "the partial snapshot must keep unobserved saved records")
     C_Club.GetClubInfo, member.guid = clubInfo, originalGuid
+end
+
+do
+    clubId, locked, combat, members = 19910, false, false, { self, member }
+    assert(addon.OpenGuildManagement())
+    click(panel.filters[1])
+    local originalHeight = panel.height
+    local setHeight = panel.wheelArea.SetHeight
+    panel.wheelArea.SetHeight = function(self, height)
+        self.SetHeight = setHeight
+        setHeight(self, height)
+        combat = true
+    end
+    click(panel.filters[4])
+    assert(panel.height == originalHeight, "combat that begins during child sizing must defer the parent resize")
+    combat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(panel.height < originalHeight, "the current roster filter must be resized after combat")
 end
 
 io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")
