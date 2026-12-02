@@ -170,6 +170,10 @@ GuildWelcomeForeverDB = { template = "Старое приветствие" }
 tinsert = table.insert
 GetGuildInfo = function() return guild end
 ERR_GUILD_INVITE_S = "Ты пригласил %s вступить в гильдию."
+ERR_GUILD_PLAYER_NOT_FOUND_S = 'Игрок "%s" не найден.'
+ERR_ALREADY_IN_GUILD_S = "Игрок %s уже в гильдии."
+LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S = 1126
+LE_GAME_ERR_ALREADY_IN_GUILD_S = 1104
 IsInGuild = function() return guildMembership end
 GetServerTime = function() return clock + serverOffset end
 GetTime = function() return clock end
@@ -872,18 +876,32 @@ if fullRuntime then
         equal(panel.rows[1].entry.inviteAttempted, false)
         click(panel.collapse)
         click(badge.quickReplies)
-        addon.OnGuildJoin("Альма Длинная")
-        equal(badge.command.shown, false)
-        equal(badge.replyGlow.shown, false)
-        equal(badge.quickReplies.attention, false)
-        equal(panel.rows[1].entry, nil)
         local function inviteReceipt(message, lineId)
             emit("CHAT_MSG_SYSTEM", message, "", "", "", "", "", 0, 0, "", 0, lineId)
         end
+        local missing = ERR_GUILD_PLAYER_NOT_FOUND_S:format("Альма Длинная")
+        local previousStatus = panel.status.text
+        inviteReceipt(missing, 100)
+        emit("UI_ERROR_MESSAGE", 999, missing)
+        equal(panel.status.text, previousStatus, "an ambiguous not-found message is ignored")
+        emit("UI_ERROR_MESSAGE", LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S, missing)
+        equal(panel.status.text, missing, "the native guild error appears beside the pending reply")
+        equal(badge.quickReplies.text, "Ответы · 1", "failed invites keep the reply available")
+        local alreadyGuilded = ERR_ALREADY_IN_GUILD_S:format("Альма Длинная")
+        inviteReceipt(alreadyGuilded, 101)
+        equal(panel.status.text, alreadyGuilded)
+        equal(badge.quickReplies.text, "Ответы · 1")
         inviteReceipt("Ты пригласил Альма Длинная в группу.", 101)
-        inviteReceipt(("Ты пригласил |Hplayer:Альма Длинная:2|h[Альма Длинная]|h вступить в гильдию."), 102)
-        inviteReceipt("Ты пригласил Альма Длинная вступить в гильдию.", 102)
         inviteReceipt("Ты пригласил Второй Игрок вступить в гильдию.", 103)
+        equal(badge.quickReplies.text, "Ответы · 1", "a different invite must not remove this reply")
+        inviteReceipt(("Ты пригласил |Hplayer:Альма Длинная:2|h[Альма Длинная]|h вступить в гильдию."), 102)
+        equal(badge.command.shown, false)
+        equal(badge.replyGlow.shown, false)
+        equal(badge.quickReplies.attention, false)
+        equal(panel.rows[1].entry, nil, "the matching receipt removes the reply without waiting for a guild join")
+        equal(persistedProfile.history[addon.RecruitmentModel.NameKey("Альма Длинная")].status, "invited")
+        addon.OnGuildJoin("Альма Длинная")
+        inviteReceipt("Ты пригласил Альма Длинная вступить в гильдию.", 102)
         inviteReceipt("Ты пригласил Альма Длинная вступить в гильдию.", 102)
         inviteReceipt("Ты пригласил Без LineID вступить в гильдию.", 0)
         inviteReceipt("Ты пригласил Дробный LineID вступить в гильдию.", 104.5)

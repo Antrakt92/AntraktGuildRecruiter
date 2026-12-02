@@ -2620,7 +2620,25 @@ function addon.OnGuildInviteConfirmed(name, lineId)
     if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
     if model:RecordGuildInvite(timestamp, name, elapsed) and state.model == model and state.session == session then
         session:RecordInvite()
-        paintSession()
+        if model:MarkInvited(name, timestamp, elapsed) then
+            display(L("Запрос приглашения для ") .. name .. ".")
+            refresh()
+        else
+            paintSession()
+        end
+    end
+end
+
+function addon.OnGuildInviteFailed(name, message)
+    local key = Model.NameKey(name)
+    if not key or not syncGuild() then return end
+    local model, guildKey = state.model, state.guildKey
+    local replies = model:GetReplies(now(), runtimeClock())
+    for _, reply in ipairs(replies) do
+        if Model.NameKey(reply.name) == key and ownsGuild(guildKey) and state.model == model then
+            display(message)
+            return
+        end
     end
 end
 
