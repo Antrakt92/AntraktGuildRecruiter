@@ -46,19 +46,35 @@ local guildJoin = joinPattern(ERR_GUILD_JOIN_S)
 local guildLeave = joinPattern(ERR_GUILD_LEAVE_S)
 local guildInvite = joinPattern(ERR_GUILD_INVITE_S)
 local guildPlayerNotFound = joinPattern(ERR_GUILD_PLAYER_NOT_FOUND_S)
-local playerAlreadyInGuild = joinPattern(ERR_ALREADY_IN_GUILD_S)
+local guildInviteFailures, guildInviteFailureByType = {}, {}
+for _, name in ipairs({
+    "ERR_ALREADY_IN_GUILD_S",
+    "ERR_ALREADY_INVITED_TO_GUILD_S",
+    "ERR_GUILD_DECLINE_S",
+    "ERR_GUILD_DECLINE_AUTO_S",
+}) do
+    local pattern = joinPattern(_G[name])
+    local errorType = _G["LE_GAME_" .. name]
+    if pattern then
+        guildInviteFailures[#guildInviteFailures + 1] = pattern
+        if type(errorType) == "number" then guildInviteFailureByType[errorType] = pattern end
+    end
+end
 
 local function reportInviteFailure(message, errorType)
     if not addon.OnGuildInviteFailed then return end
-    local pattern
+    local name
     if errorType == nil then
         -- A generic "player not found" chat line has no guild context.
-        pattern = playerAlreadyInGuild
-    elseif not isSecret(errorType) and type(errorType) == "number" then
-        if errorType == LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S then pattern = guildPlayerNotFound
-        elseif errorType == LE_GAME_ERR_ALREADY_IN_GUILD_S then pattern = playerAlreadyInGuild end
+        for _, pattern in ipairs(guildInviteFailures) do
+            name = characterName(message:match(pattern))
+            if name then break end
+        end
+    else
+        local pattern = errorType == LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S and guildPlayerNotFound
+            or guildInviteFailureByType[errorType]
+        name = pattern and characterName(message:match(pattern))
     end
-    local name = pattern and characterName(message:match(pattern))
     if name then addon.OnGuildInviteFailed(name, message) end
 end
 
@@ -586,7 +602,15 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         if panel and panel:IsShown() and addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
     elseif event == "UI_ERROR_MESSAGE" or event == "UI_INFO_MESSAGE" then
         local message = cleanString(second)
-        if message and type(first) == "number" and not isSecret(first) then reportInviteFailure(message, first) end
+        if message and not isSecret(first) and type(first) == "number" then
+            local invited = first == LE_GAME_ERR_GUILD_INVITE_S and guildInvite
+                and characterName(message:match(guildInvite))
+            if invited and addon.OnGuildInviteConfirmed then
+                addon.OnGuildInviteConfirmed(invited)
+            else
+                reportInviteFailure(message, first)
+            end
+        end
     elseif event == "CHAT_MSG_SYSTEM" then
         local message = cleanString(first)
         if not message then return end

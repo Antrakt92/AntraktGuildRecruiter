@@ -2608,38 +2608,51 @@ function addon.OnGuildJoin(name, clubID, guildName)
 end
 
 function addon.OnGuildInviteConfirmed(name, lineId)
-    if isSecret(lineId) or type(lineId) ~= "number" or lineId < 1 or lineId > 9007199254740991
-        or lineId % 1 ~= 0 or recentInviteLines[lineId] or not Model.NameKey(name) then return end
-    local previous = inviteLineRing[nextInviteLine]
-    if previous then recentInviteLines[previous] = nil end
-    inviteLineRing[nextInviteLine], recentInviteLines[lineId] = lineId, true
-    nextInviteLine = nextInviteLine % inviteReceiptLimit + 1
+    if not Model.NameKey(name) then return end
+    local hasReceiptID = not isSecret(lineId) and type(lineId) == "number"
+        and lineId >= 1 and lineId <= 9007199254740991 and lineId % 1 == 0
+    if hasReceiptID then
+        if recentInviteLines[lineId] then return end
+        local previous = inviteLineRing[nextInviteLine]
+        if previous then recentInviteLines[previous] = nil end
+        inviteLineRing[nextInviteLine], recentInviteLines[lineId] = lineId, true
+        nextInviteLine = nextInviteLine % inviteReceiptLimit + 1
+    end
     if not syncGuild() or (state.inviteReceiptReadyAt and runtimeClock() < state.inviteReceiptReadyAt) then return end
     local model, session, guildKey = state.model, state.session, state.guildKey
     local timestamp, elapsed = now(), runtimeClock()
     if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
-    if model:RecordGuildInvite(timestamp, name, elapsed) and state.model == model and state.session == session then
-        session:RecordInvite()
-        if model:MarkInvited(name, timestamp, elapsed) then
-            display(L("Запрос приглашения для ") .. name .. ".")
-            refresh()
-        else
-            paintSession()
-        end
+    -- The named success closes the reply. Count only receipts that can be deduplicated.
+    local counted = hasReceiptID and model:RecordGuildInvite(timestamp, name, elapsed)
+    if state.model ~= model or state.session ~= session then return end
+    if counted then session:RecordInvite() end
+    if model:MarkInvited(name, timestamp, elapsed) then
+        display(L("Запрос приглашения для ") .. name .. ".")
+        refresh()
+    elseif counted then
+        paintSession()
     end
 end
 
-function addon.OnGuildInviteFailed(name, message)
-    local key = Model.NameKey(name)
-    if not key or not syncGuild() then return end
+local function dismissGuildInviteReply(name, message)
+    if not Model.NameKey(name) or not syncGuild() then return end
     local model, guildKey = state.model, state.guildKey
-    local replies = model:GetReplies(now(), runtimeClock())
-    for _, reply in ipairs(replies) do
-        if Model.NameKey(reply.name) == key and ownsGuild(guildKey) and state.model == model then
-            display(message)
-            return
-        end
+    local timestamp, elapsed = now(), runtimeClock()
+    if not ownsGuild(guildKey) or state.model ~= model then return end
+    if model:Dismiss(name, timestamp, elapsed) then
+        if message then display(message) end
+        refresh()
     end
+end
+
+addon.OnGuildInviteFailed = dismissGuildInviteReply
+
+if forever and C_GuildInfo and type(C_GuildInfo.Invite) == "function" and type(hooksecurefunc) == "function" then
+    -- Observe Blizzard's invite call after it runs. The chat draft never reaches this hook.
+    pcall(hooksecurefunc, C_GuildInfo, "Invite", function(target)
+        local name = cleanString(target)
+        if name and hasInvitePermission() ~= false then dismissGuildInviteReply(name) end
+    end)
 end
 
 local function reflowVisibleWindows()
