@@ -99,6 +99,34 @@ local function finite(value)
     return not isSecret(value) and type(value) == "number" and value > -math.huge and value < math.huge
 end
 
+function layout.ClassIconAppearance(token)
+    if isSecret(token) or type(token) ~= "string" or not token:match("^[A-Z]+$") then return end
+    local atlas = "classicon-" .. token:lower()
+    local lookup = C_Texture and C_Texture.GetAtlasInfo
+    if type(lookup) == "function" then
+        local ok, info = pcall(lookup, atlas)
+        if ok and not isSecret(info) and type(info) == "table" then return atlas end
+    end
+    local grid = CLASS_ICON_TCOORDS
+    local coords = not isSecret(grid) and type(grid) == "table" and grid[token]
+    if isSecret(coords) or type(coords) ~= "table" then return end
+    for index = 1, 4 do
+        local value = coords[index]
+        if not finite(value) or value < 0 or value > 1 then return end
+    end
+    return nil, coords
+end
+
+function layout.PaintClassIcon(icon, atlas, coords)
+    icon:SetShown(atlas ~= nil or coords ~= nil)
+    if atlas then
+        icon:SetAtlas(atlas)
+    elseif coords then
+        icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+        icon:SetTexCoord(unpack(coords, 1, 4))
+    end
+end
+
 local function clamp(value, maximum)
     return math.max(-maximum, math.min(maximum, value))
 end

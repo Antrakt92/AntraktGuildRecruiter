@@ -216,7 +216,7 @@ function Model.New(settings)
         settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
     end
     if type(settings.history) ~= "table" then settings.history = {} end
-    return setmetatable({ settings = settings, candidates = {} }, Model)
+    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {} }, Model)
 end
 
 function Model:GetContactInterval()
@@ -416,6 +416,21 @@ function Model:RecordSessionDisconnect(now)
     if timestamp(now) then self.settings.lastDisconnectedAt = now end
 end
 
+local function characterSnapshot(character)
+    if isSecret(character) or type(character) ~= "table" then return end
+    local level = character.level
+    if not finite(level) or level < 1 or level > 60 or level % 1 ~= 0 then level = nil end
+    local class = cleanString(character.class)
+    if class and (#class > 64 or not class:find("%S") or messageProblem(class)) then class = nil end
+    local classFile = cleanString(character.classFile)
+    if classFile and (#classFile > 20 or not classFile:match("^[A-Z]+$")) then classFile = nil end
+    if level or class or classFile then return { level = level, class = class, classFile = classFile } end
+end
+
+function Model:CandidateCharacter(name)
+    return characterSnapshot(self.candidatesByKey[Model.NameKey(name)])
+end
+
 function Model:SetCandidates(rows, minimum, maximum)
     if isSecret(rows) or type(rows) ~= "table" then return end
     local observations, blocked, seen = {}, {}, {}
@@ -433,22 +448,24 @@ function Model:SetCandidates(rows, minimum, maximum)
                 local seenLevel = seen[key]
                 if not seenLevel then
                     seen[key] = level
-                    observations[#observations + 1] = { key = key, name = name, level = level, class = cleanString(row.class) }
+                    local candidate = characterSnapshot(row)
+                    candidate.key, candidate.name = key, name
+                    observations[#observations + 1] = candidate
                 elseif seenLevel ~= level then
                     blocked[key] = true
                 end
             end
         end
     end
-    local candidates = {}
+    local candidates, byKey = {}, {}
     for _, candidate in ipairs(observations) do
         if not blocked[candidate.key] and (not minimum or candidate.level >= minimum)
             and (not maximum or candidate.level <= maximum) then
-            candidates[#candidates + 1] = candidate
+            candidates[#candidates + 1], byKey[candidate.key] = candidate, candidate
             if #candidates >= CANDIDATE_LIMIT then break end
         end
     end
-    self.candidates = candidates
+    self.candidates, self.candidatesByKey = candidates, byKey
 end
 
 local affirmativeReplies = {
@@ -647,6 +664,7 @@ local function migrateHistory(history, now)
                 discardInvalidResponse(entry, oldKey, key, now)
             end
             if oldKey ~= key then
+                if type(oldKey) ~= "string" or foldName(oldKey) ~= key then entry.character = nil end
                 -- Legacy aliases can lose a surname. Only a case-only alias may have retained its response.
                 local aliases = migrated[key] or {}
                 aliases[#aliases + 1], migrated[key] = entry, aliases
@@ -687,6 +705,7 @@ function Model:Prune(now, elapsed)
             if entries == active then active[key] = nil end
             -- Keep the contact date for future changes to the repeat interval.
             clearReply(entry)
+            entry.character = nil
         end
     end
     self.lastPrune, self.nextExpiry, self.replies = now, nextExpiry, replies
@@ -810,10 +829,11 @@ function Model:GetCandidates(now, elapsed)
     return candidates
 end
 
-local function storeContact(self, key, name, now, awaitingEcho, elapsed)
+local function storeContact(self, key, name, now, awaitingEcho, elapsed, character)
     local history = self.settings.history
     local previous = history[key]
-    local entry = { name = normalizedName(name), contactedAt = now, awaitingEcho = awaitingEcho }
+    local entry = { name = normalizedName(name), contactedAt = now, awaitingEcho = awaitingEcho,
+        character = characterSnapshot(character or self.candidatesByKey[key]) }
     if timestamp(elapsed) then
         contactClocks[entry] = elapsed
         self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
@@ -825,13 +845,13 @@ local function storeContact(self, key, name, now, awaitingEcho, elapsed)
     return entry, previous
 end
 
-function Model:BeginWhisper(name, now, elapsed)
+function Model:BeginWhisper(name, now, elapsed, character)
     local available, reason = self:CanContact(name, now, elapsed)
     if not available then return nil, reason end
     local key = Model.NameKey(name)
     self:GetStatistics(now, elapsed)
     -- Preserve the repeat interval across reload even if the client never echoes the send.
-    local entry, previous = storeContact(self, key, name, now, true, elapsed)
+    local entry, previous = storeContact(self, key, name, now, true, elapsed, character)
     return { key = key, entry = entry, previous = previous }
 end
 
@@ -851,8 +871,8 @@ function Model:ResolveWhisper(attempt, sent, elapsed)
     return true
 end
 
-function Model:RecordWhisper(name, now, elapsed)
-    local attempt, reason = self:BeginWhisper(name, now, elapsed)
+function Model:RecordWhisper(name, now, elapsed, character)
+    local attempt, reason = self:BeginWhisper(name, now, elapsed, character)
     if not attempt then return nil, reason end
     return self:ResolveWhisper(attempt, true, elapsed)
 end
@@ -901,20 +921,37 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
             -- Recover legacy whispers before a public reply replaces that evidence.
             self:GetStatistics(now, elapsed)
         end
-        entry = storeContact(self, key, name, now, nil, elapsed)
+        local character = self.candidatesByKey[key] or (entry and entry.character)
+        entry = storeContact(self, key, name, now, nil, elapsed, character)
         entry.source = "announcement"
         entry.shortAnnouncementConsent = prompted or nil
     elseif privateReceipt and timestamp(elapsed) and now - entry.contactedAt >= REPLY_WINDOW then
         -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
         now = entry.contactedAt + math.floor(privateAge)
     end
+    entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
     entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
     if timestamp(elapsed) then
         replyReceiptClocks[entry] = elapsed
         self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
     end
     self.replies[key] = entry
-    return { name = entry.name, message = entry.message, time = entry.time }
+    return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
+end
+
+function Model:UpdateReplyCharacter(entry, character)
+    if self.replies[Model.NameKey(entry.name)] ~= entry then return end
+    local observed = characterSnapshot(character)
+    if not observed then return end
+    local previous = characterSnapshot(entry.character)
+    if previous then
+        observed.level = observed.level or previous.level
+        if not observed.classFile or not previous.classFile or observed.classFile == previous.classFile then
+            observed.class = observed.class or previous.class
+            observed.classFile = observed.classFile or previous.classFile
+        end
+    end
+    entry.character = observed
 end
 
 local function replyBefore(a, age, b, otherAge)
@@ -956,6 +993,7 @@ function Model:GetReplies(now, elapsed)
     for index, entry in ipairs(replies) do
         replies[index] = {
             name = entry.name, message = entry.message, time = entry.time, source = entry.source,
+            character = characterSnapshot(entry.character) or self:CandidateCharacter(entry.name),
             inviteAttempted = entry.inviteAttempted == true,
             inviteAttemptUncertain = entry.inviteAttempted == true and entry.inviteAttemptUncertain == true,
         }

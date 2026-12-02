@@ -497,10 +497,35 @@ local function refresh()
     panel.status:SetText(state.status or "")
     panel.whisperNotice:SetText(state.status or "")
 
+    local iconAppearance = {}
     for index, row in ipairs(panel.rows) do
         local entry = list[first + index - 1]
+        local character = entry and not isCandidate and entry.character
+        local showCharacter = not not character
+        if row.showCharacter == true and (not showCharacter or row.entry.name ~= entry.name) then
+            row.hideTooltip(row)
+        end
         row.entry = entry
         row:SetShown(entry ~= nil)
+        if row.showCharacter ~= showCharacter then
+            row.showCharacter = showCharacter
+            row.replyClass:SetShown(showCharacter)
+            row.replyLevel:SetShown(showCharacter)
+            row.label:ClearAllPoints()
+            row.label:SetPoint("LEFT", showCharacter and 51 or 10, 0)
+            row.label:SetWidth(showCharacter and 145 or 177)
+            row.detail:ClearAllPoints()
+            row.detail:SetPoint("LEFT", showCharacter and 292 or 199, 0)
+            row.detail:SetWidth(showCharacter and 82 or 175)
+        end
+        local token = character and character.classFile
+        if token and not iconAppearance[token] then
+            local atlas, coords = Window.ClassIconAppearance(token)
+            if state.refreshRevision ~= revision then return end
+            iconAppearance[token] = { atlas, coords }
+        end
+        local icon = token and iconAppearance[token]
+        Window.PaintClassIcon(row.classIcon, icon and icon[1], icon and icon[2])
         if entry then
             local active = entry == selected
             Window.RowTint(row.background, index, active)
@@ -515,7 +540,12 @@ local function refresh()
                 row.detail:SetText(detail)
             else
                 local answer = entry.message or "ginv"
-                row.detail:SetText(entry.source == "announcement" and (L("Общий · ") .. answer) or answer)
+                answer = entry.source == "announcement" and (L("Общий · ") .. answer) or answer
+                if character then
+                    row.replyLevel:SetText(character.level and tostring(character.level) or "")
+                    row.replyClass:SetText(character.class or "")
+                end
+                row.detail:SetText(answer)
             end
         end
     end
@@ -955,6 +985,7 @@ local function prepare()
         return
     end
     record.pending = rememberDraft(name, expectedKey, message, runtimeClock())
+    record.pending.character = model:CandidateCharacter(name)
     display(manualPreSend and L("Проверь адресата и нажми Enter.")
         or L("Проверь адресата и нажми Enter. Чтобы отклик попал в очередь, отправь подготовленный текст."))
 end
@@ -1694,11 +1725,14 @@ end
 local recruiterTooltip
 local function tooltip(control, heading, detail)
     control:HookScript("OnEnter", function(self)
+        local title
+        if type(heading) == "function" then title = heading() else title = L(heading) end
+        if not title then return end
         if not recruiterTooltip then
             recruiterTooltip = CreateFrame("GameTooltip", "GuildRecruiterForeverTooltip", UIParent, "GameTooltipTemplate")
         end
         recruiterTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        recruiterTooltip:SetText(L(heading))
+        recruiterTooltip:SetText(title)
         local text = detail and detail()
         if text and text ~= "" then recruiterTooltip:AddLine(text, 0.83, 0.87, 0.90, true) end
         for index = 1, recruiterTooltip:NumLines() do
@@ -1712,6 +1746,7 @@ local function tooltip(control, heading, detail)
     end
     control:HookScript("OnLeave", hide)
     control:HookScript("OnHide", hide)
+    return hide
 end
 
 local repeatChoices = {
@@ -2431,6 +2466,24 @@ local function build()
         row.detail:SetWidth(175)
         row.detail:SetMaxLines(1)
         row.detail:SetJustifyH("RIGHT")
+        row.classIcon = row:CreateTexture(nil, "ARTWORK")
+        row.classIcon:SetPoint("LEFT", 7, 0)
+        row.classIcon:SetSize(16, 16)
+        row.replyLevel = label(row, "", 13, "LEFT", 28, 0)
+        row.replyClass = label(row, "", 13, "LEFT", 202, 0)
+        for _, spec in ipairs({ { row.replyLevel, 18 }, { row.replyClass, 86 } }) do
+            spec[1]:SetWidth(spec[2])
+            spec[1]:SetMaxLines(1)
+        end
+        row.replyLevel:SetTextColor(0.95, 0.81, 0.57)
+        row.replyClass:SetTextColor(0.73, 0.69, 0.61)
+        row.hideTooltip = tooltip(row, function()
+            if row.showCharacter then return row.label:GetText() end
+        end, function()
+            local level, class, answer = row.replyLevel:GetText(), row.replyClass:GetText(), row.detail:GetText()
+            local character = level ~= "" and class ~= "" and (level .. " · " .. class) or level .. class
+            return ((character ~= "" and character .. "\n" or "") .. answer):gsub("|", "||")
+        end)
         row:EnableMouseWheel(true)
         row:SetScript("OnMouseWheel", scrollDetails)
         row:SetScript("OnClick", function(self)
@@ -2722,7 +2775,7 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
             if pending.attempt then
                 recorded = model:ResolveWhisper(pending.attempt, true, elapsed)
             else
-                recorded, reason = model:RecordWhisper(pending.name, timestamp, elapsed)
+                recorded, reason = model:RecordWhisper(pending.name, timestamp, elapsed, pending.character)
             end
             table.remove(drafts, index)
             if recorded then
@@ -2744,8 +2797,14 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
         local elapsed = runtimeClock()
         local timestamp = now()
         if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
-        local reply, result = model:RecordReply(name, message, timestamp, session.running, elapsed)
+        local reply, result, entry = model:RecordReply(name, message, timestamp, session.running, elapsed)
         if reply then
+            local guid = cleanString(select(10, ...))
+            if guid and guid:match("^Player%-%d+%-%x+$") and type(GetPlayerInfoByGUID) == "function" then
+                local ok, class, classFile, _, _, _, _, _, level = pcall(GetPlayerInfoByGUID, guid)
+                if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
+                if ok then model:UpdateReplyCharacter(entry, { level = level, class = class, classFile = classFile }) end
+            end
             display(L("Новый отклик от ") .. reply.name .. ".")
             if not forever or state.settings.inviteOnReply then
                 print(L("|cffffd100Рекрутер:|r ") .. reply.name .. L(" хочет вступить. Открой «Ответы»."))

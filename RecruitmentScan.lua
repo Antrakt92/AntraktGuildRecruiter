@@ -111,6 +111,7 @@ local function readRows(range, rows, total, pageLimit)
                     observations[key] = {
                         name = row.name, level = level, guild = guild,
                         class = readable(row.class, "string") and row.class or "",
+                        classFile = readable(row.classFile, "string") and row.classFile or nil,
                     }
                 end
             end
