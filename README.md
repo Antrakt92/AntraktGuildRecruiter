@@ -8,7 +8,7 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 **Message language** selects the defaults for recruitment whispers, General announcements, and welcome messages. **Auto** follows the interface language. Save custom text in each language or use **Reset to default** in its editor.
 
-Open **Guild statistics** in Guild Management to see the roster size, who is online, and the distribution by class and level. Click a class to filter the roster.
+Open **Guild statistics** in Guild Management to see the roster size, online count, average level, and the distribution by class and level. Click a class to filter the roster.
 
 The recruiter’s **My stats** tab shows your recruitment totals. Open **Advanced** to change whisper pacing, notifications, or language.
 
@@ -67,7 +67,7 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 Кнопка **Состав гильдии** в настройках рекрутера и команда `/gmanage` открывают состав. Рядом с ней есть кнопка **Приветствия**. В составе видны размер гильдии и число игроков онлайн. Вкладки **К повышению** и **Неактивные** показывают, кто подходит под правила. Кнопка **Все ранги** переключает фильтр по рангу.
 
-Кнопка **Статистика гильдии** открывает диаграммы классов и уровней, число игроков онлайн и число персонажей 60-го уровня. Нажми на класс, чтобы отфильтровать состав. Если клиент загрузил часть состава, рядом со статистикой указано, сколько участников удалось прочитать.
+Кнопка **Статистика гильдии** открывает диаграммы классов и уровней, средний уровень, число игроков онлайн и число персонажей 60-го уровня. Средний уровень считается по персонажам, чей уровень известен. Нажми на класс, чтобы отфильтровать состав. Если клиент загрузил часть состава, рядом со статистикой указано, сколько участников удалось прочитать.
 
 Колёсико над списком прокручивает состав на три строки. Стрелки внизу листают по восемь строк.
 

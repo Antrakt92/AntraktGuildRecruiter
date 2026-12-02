@@ -1178,13 +1178,13 @@ local function chartSection(parent, x, y, width, height)
 end
 
 local function metric(parent, x, title, highlight)
-    local metric = chartSection(parent, x, -67, 262, 58)
-    label(metric, 0, 0, 225, title, "GameFontNormal")
-    metric.value = label(metric, 0, -19, 113, "", "GameFontNormalLarge")
+    local metric = chartSection(parent, x, -67, 198, 58)
+    label(metric, 0, 0, 196, title, "GameFontNormal")
+    metric.value = label(metric, 0, -19, 63, "", "GameFontNormalLarge")
     metric.value:SetHeight(34)
     Locale.Font(metric.value, 28)
     metric.value:SetTextColor(unpack(highlight))
-    metric.note = label(metric, 77, -21, 179)
+    metric.note = label(metric, 67, -21, 130)
     metric.note:SetHeight(30)
     metric.note:SetMaxLines(2)
     Locale.Font(metric.note, 12)
@@ -1352,10 +1352,12 @@ renderClasses = function()
     frame.metrics[2].value:SetText(onlineCount(statistics))
     frame.metrics[3].value:SetText(statistics.maxLevel and tostring(statistics.maxLevel) or "—")
     local levelNote = statistics.maxLevel and L("На уровне 60: %d"):format(statistics.atCap) or ""
-    if statistics.maxLevel and (not statistics.complete or statistics.unknownLevel > 0) then
-        levelNote = L("По доступным данным") .. "\n" .. levelNote
-    end
+    local partialLevels = statistics.maxLevel and (not statistics.complete or statistics.unknownLevel > 0)
+    local levelCoverage = partialLevels and L("По доступным данным") or ""
+    if partialLevels then levelNote = levelCoverage .. "\n" .. levelNote end
     frame.metrics[3].note:SetText(levelNote)
+    frame.metrics[4].value:SetText(statistics.averageLevel and ("%.1f"):format(statistics.averageLevel) or "—")
+    frame.metrics[4].note:SetText(levelCoverage)
     frame.empty:SetShown(not hasMembers)
     frame.classChart:SetShown(hasMembers)
     frame.levelChart:SetShown(hasMembers)
@@ -1413,8 +1415,9 @@ local function openClasses()
         button(frame, statisticsWidth - 44, -10, 28, "×", function() frame:Hide() end)
         frame.metrics = {
             metric(frame, 20, "Всего", { 0.95, 0.91, 0.82 }),
-            metric(frame, 293, "Онлайн", { 0.72, 0.83, 0.69 }),
-            metric(frame, 566, "Макс. уровень", { 0.92, 0.77, 0.52 }),
+            metric(frame, 222, "Онлайн", { 0.72, 0.83, 0.69 }),
+            metric(frame, 424, "Макс. уровень", { 0.92, 0.77, 0.52 }),
+            metric(frame, 626, "Средний уровень", { 0.95, 0.91, 0.82 }),
         }
         Window.Rule(frame, 20, 20, -129)
         frame.classChart = chartSection(frame, 20, -chartsTop, classChartWidth, 100)

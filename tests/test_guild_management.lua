@@ -1295,6 +1295,7 @@ do
     assert(stats.guildName.text == GetGuildInfo("player") and stats.summary.text == "")
     assert(stats.metrics[1].value.text == "4" and stats.metrics[2].value.text == "2")
     assert(stats.metrics[3].value.text == "60" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 1")
+    assert(stats.metrics[4].value.text == "48.7" and stats.metrics[4].note.text == "По доступным данным")
     local hunter, mage, unknown = unpack(stats.entries)
     assert(hunter.className.text == "Охотник" and hunter.total.text == "2" and hunter.online.text == "1")
     assert(hunter.percent.text == "50.0%" and hunter.icon.shown and hunter.icon.coords[2] == 0.25)
@@ -1346,6 +1347,7 @@ do
     member.level = 60
     emit("CLUB_MEMBER_UPDATED", clubId, 2)
     assert(cap.total.text == "2" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 2")
+    assert(stats.metrics[4].value.text == "49.3", "level changes refresh the average even for a partial roster")
     C_Club.GetClubInfo = function() return { memberCount = 3 } end
     click(panel.classes)
     assert(panel.subtitle.text:find("Загружено участников: 4", 1, true)
@@ -1361,6 +1363,7 @@ do
     click(panel.classes)
     assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown and not stats.levelChart.shown)
     assert(stats.empty.shown and stats.metrics[1].value.text == "—" and stats.metrics[3].value.text == "—")
+    assert(stats.metrics[4].value.text == "—" and stats.metrics[4].note.text == "")
     C_Club.GetClubInfo = getClubInfo
     C_Texture = nil
 end

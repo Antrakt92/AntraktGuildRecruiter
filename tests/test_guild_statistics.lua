@@ -16,6 +16,8 @@ end
 
 local empty = Statistics.Build(nil)
 assert(empty.loaded == 0 and not empty.total and not empty.complete and not empty.maxLevel)
+assert(empty.averageLevel == nil)
+assert(Statistics.Build({ rows = { row(1, 3, secret, false), row(2, 8, 61, true) } }).averageLevel == nil)
 assert(empty.online == 0 and empty.unknownPresence == 0 and empty.unknownLevel == 0 and empty.atCap == 0)
 assert(#empty.classes == 0 and #empty.levels == 7 and empty.levels[7].min == nil and empty.levels[7].max == nil)
 assert(Statistics.Build(secret).loaded == 0 and Statistics.Build({ rows = secret }).loaded == 0)
@@ -27,6 +29,7 @@ local complete = Statistics.Build({
 assert(complete.loaded == 4 and complete.total == 4 and complete.complete)
 assert(complete.online == 2 and complete.unknownPresence == 1 and complete.unknownLevel == 1)
 assert(complete.maxLevel == 60 and complete.atCap == 1)
+assert(complete.averageLevel == 169 / 3)
 assert(complete.classes[1].id == 3 and complete.classes[1].total == 2 and complete.classes[1].online == 2)
 assert(complete.classes[2].id == 8 and complete.classes[3].id == 0 and complete.classes[3].online == 0)
 assert(complete.levels[1].min == 60 and complete.levels[1].max == 60 and complete.levels[1].total == 1)
@@ -64,6 +67,7 @@ for _, source in ipairs({ duplicateRows, reversed }) do
     local classes = classCounts(dedup)
     assert(dedup.loaded == 2 and dedup.online == 1 and dedup.unknownPresence == 1)
     assert(dedup.maxLevel == 57 and dedup.atCap == 0 and dedup.unknownLevel == 1)
+    assert(dedup.averageLevel == 57)
     assert(classes[4] == 1 and classes[0] == 1 and not classes[1] and not classes[7])
     assert(dedup.classByGuid["player-1-0000000a"] == 4 and dedup.classByGuid["player-1-00000014"] == 0)
 end

@@ -288,6 +288,7 @@ local english = {
     ["Статистика гильдии"] = "Guild statistics",
     ["Уровни персонажей"] = "Character levels",
     ["Макс. уровень"] = "Highest level",
+    ["Средний уровень"] = "Average level",
     ["На уровне 60: %d"] = "At level 60: %d",
     ["Уровень %d"] = "Level %d",
     ["Уровень неизвестен"] = "Unknown level",
