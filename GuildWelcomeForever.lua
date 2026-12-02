@@ -152,8 +152,8 @@ local function readTemplate()
     return trim(panel.editor:GetText():gsub("[\r\n]", " "))
 end
 
-local function previewMessage()
-    return render(readTemplate(), queue[1] and queue[1].name or L("Арсений"), guild or L("Название гильдии"))
+local function previewMessage(template)
+    return render(template or readTemplate(), queue[1] and queue[1].name or L("Арсений"), guild or L("Название гильдии"))
 end
 
 local function plainMessage(text)
@@ -450,8 +450,9 @@ local function buildPanel()
         local locale = Locale.MessageLocale()
         local template = reset == true and model.GetDefaultWelcome() or readTemplate()
         if Locale.MessageLocale() ~= locale then return end
-        if not plainMessage(template) then
-            notice(#template > limit and L("Готовое сообщение длиннее 255 байт.")
+        local message = previewMessage(template)
+        if not plainMessage(template) or not plainMessage(message) then
+            notice((#template > limit or #message > limit) and L("Готовое сообщение длиннее 255 байт.")
                 or L("Введи обычный текст приветствия без команд и разметки."))
             return
         end

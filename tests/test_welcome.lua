@@ -667,7 +667,8 @@ event("PLAYER_GUILD_UPDATE")
 event("CHAT_MSG_SYSTEM", "Игрок Проверка Кодировки вступил в гильдию.")
 panel:Show()
 local originalTemplate = GuildWelcomeForeverDB.welcomeTemplates.ruRU
-for _, invalid in ipairs({ string.rep("界", 86), "Привет" .. string.char(240, 159), "Привет" .. string.char(194, 133) }) do
+for _, invalid in ipairs({ string.rep("界", 86), "Привет" .. string.char(240, 159),
+    "Привет" .. string.char(194, 133), string.rep("x", 247) .. " {guild}" }) do
     panel.editor:SetText(invalid)
     panel.editor:OnEnterPressed()
     equal(GuildWelcomeForeverDB.welcomeTemplates.ruRU, originalTemplate)
