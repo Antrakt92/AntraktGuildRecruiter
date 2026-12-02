@@ -1294,7 +1294,7 @@ do
     assert(stats:IsShown())
     assert(stats.guildName.text == GetGuildInfo("player") and stats.summary.text == "")
     assert(stats.metrics[1].value.text == "4" and stats.metrics[2].value.text == "2")
-    assert(stats.metrics[3].value.text == "60" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 1")
+    assert(stats.metrics[3].value.text == "≥ 1")
     assert(stats.metrics[4].value.text == "48.7" and stats.metrics[4].note.text == "По доступным данным")
     local hunter, mage, unknown = unpack(stats.entries)
     assert(hunter.className.text == "Охотник" and hunter.total.text == "2" and hunter.online.text == "1")
@@ -1303,15 +1303,20 @@ do
         and mage.icon.atlas == "classicon-mage")
     assert(unknown.className.text == "Неизвестно" and unknown.total.text == "1" and not unknown.icon.shown)
     local cap, experienced = unpack(stats.levelEntries)
-    local levelUnknown = stats.levelEntries[7]
     assert(cap.className.text == "60" and cap.total.text == "1" and cap.online.text == "1"
-        and cap.percent.text == "25.0%" and cap.bar.height > 0 and cap.bar.shown)
+        and not cap.percent.shown and cap.bar.height > 0 and cap.bar.shown)
     assert(experienced.className.text == "50–59" and experienced.total.text == "1" and experienced.online.text == "0")
-    assert(levelUnknown.className.text == "?" and levelUnknown.total.text == "1" and levelUnknown.online.text == "0")
+    assert(#stats.levelEntries == 6 and not stats.levelPercent.shown)
     assert(addon.Localization.Set("enUS"))
     assert(hunter.className.text == "Hunter" and mage.className.text == "Mage",
         "class labels follow the addon language instead of the native API returned names")
     assert(addon.Localization.Set("ruRU"))
+    unreadable.level = 1
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(stats.metrics[3].value.text == "1" and stats.metrics[4].note.text == "")
+    assert(cap.percent.shown and cap.percent.text == "25.0%" and stats.levelPercent.shown)
+    unreadable.level = secret
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
 
     local getWidth, getHeight = UIParent.GetWidth, UIParent.GetHeight
     UIParent.GetWidth, UIParent.GetHeight = function() return 480 end, function() return 800 end
@@ -1332,7 +1337,7 @@ do
     local getClubInfo = C_Club.GetClubInfo
     C_Club.GetClubInfo = function() return { memberCount = 5 } end
     click(panel.classes)
-    assert(stats.summary.text == "Загружено: 4 / 5 · онлайн: 2")
+    assert(stats.summary.text == "Загружено: 4 / 5")
     assert(stats.metrics[1].value.text == "5" and stats.metrics[2].value.text == "≥ 2")
     assert(panel.subtitle.text:find("Онлайн: ≥ 2", 1, true), "the roster also reports partial online counts as a lower bound")
     assert(hunter.percent.text == "—" and cap.percent.text == "—",
@@ -1342,11 +1347,11 @@ do
     offline = false
     dispatch("CLUB_MEMBER_PRESENCE_UPDATED", clubId, 2)
     advance(0.25)
-    assert(hunter.online.text == "2" and stats.summary.text == "Загружено: 4 / 5 · онлайн: 3")
+    assert(hunter.online.text == "2" and stats.summary.text == "Загружено: 4 / 5")
     assert(stats.metrics[2].value.text == "≥ 3" and stats.levelEntries[1] == cap)
     member.level = 60
     emit("CLUB_MEMBER_UPDATED", clubId, 2)
-    assert(cap.total.text == "2" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 2")
+    assert(cap.total.text == "2" and stats.metrics[3].value.text == "≥ 2")
     assert(stats.metrics[4].value.text == "49.3", "level changes refresh the average even for a partial roster")
     C_Club.GetClubInfo = function() return { memberCount = 3 } end
     click(panel.classes)
@@ -1362,7 +1367,7 @@ do
     locked = true
     click(panel.classes)
     assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown and not stats.levelChart.shown)
-    assert(stats.empty.shown and stats.metrics[1].value.text == "—" and stats.metrics[3].value.text == "—")
+    assert(stats.metrics[1].value.text == "—" and stats.metrics[3].value.text == "—")
     assert(stats.metrics[4].value.text == "—" and stats.metrics[4].note.text == "")
     C_Club.GetClubInfo = getClubInfo
     C_Texture = nil
@@ -1381,12 +1386,12 @@ do
     local stats = GuildRecruiterForeverClasses
     assert(stats.entries[1].classID == 3 and stats.entries[1].total.text == "2",
         "an unsupported alias cannot erase readable class evidence")
-    assert(stats.metrics[3].value.text == "50" and stats.metrics[3].note.text == "По доступным данным\nНа уровне 60: 0")
+    assert(stats.metrics[4].value.text == "45.0" and stats.metrics[3].value.text == "—")
     duplicate.classID, duplicate.level, duplicate.presence = 8, 60, Enum.ClubMemberPresence.Online
     emit("CLUB_MEMBER_UPDATED", clubId, 3)
     local unknown = stats.entries[2]
     assert(stats.entries[1].total.text == "1" and unknown.classID == 0 and unknown.total.text == "1")
-    assert(stats.levelEntries[7].total.text == "1" and stats.metrics[3].value.text == "40")
+    assert(stats.levelEntries[3].total.text == "1" and stats.metrics[4].value.text == "40.0")
     assert(stats.metrics[1].value.text == "3" and stats.metrics[2].value.text == "≥ 1")
     click(unknown)
     assert(rowFor(panel, member.name) and not rowFor(panel, self.name) and not rowFor(panel, duplicate.name),

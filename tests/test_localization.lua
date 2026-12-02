@@ -84,7 +84,7 @@ for _, key in ipairs(Locale.Options) do
             local stats = Locale.Text("Статистика гильдии")
             assert(stats ~= "Guild statistics" and stats ~= "Статистика гильдии", key .. " must localize guild statistics")
         end
-        assert(Locale.Text("На уровне 60: %d"):format(42):find("42", 1, true))
+        assert(Locale.Text("На 60-м уровне"):find("60", 1, true))
         assert(Locale.Text("Загружено участников: %d"):format(73):find("73", 1, true))
     end
 end
