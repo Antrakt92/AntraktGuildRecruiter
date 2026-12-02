@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.8.0 — 2026-12-02
+
+- See the player's level and class icon in **Replies** when WoW provides the details. Hover a row to read the full reply.
+- Switch between the roster, guild statistics, guild log, history, and rank rules in one window. The header stays in place. The roster shows levels and class icons, and hovering a member shows their available notes and character details.
+- **My stats** shows confirmed invites for the session and in total. Open the guild log from there, or return to **My stats** from the log.
+- **Template set** selects the saved text for whispers, General announcements, and welcomes. Each editor shows which set is active.
+- Recognize `газ` as a short Russian reply to an invitation. The recruiter window keeps its tabs in place when changing views.
+
 ## 1.7.0 — 2026-12-02
 
 - Play a sound when a new recruitment reply arrives. Toggle it under **Advanced → Notify on reply**. A repeated reply keeps its existing queue entry and stays quiet.
