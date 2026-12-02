@@ -520,6 +520,38 @@ do
     equal(announcements:RecordReply("Public Assent", "I'm in", now + 1, true), nil, "generic assent requires private context")
 end
 
+do
+    local config = {}
+    local replies = Model.New(config)
+    local messages = { "+", "ГОУ!", "приглашай", "инвайти", "+, гоу, приглашай, инвайти",
+        "привет гоу инвайти", "да, инвайтни меня" }
+    for index, message in ipairs(messages) do
+        local name = "Slang Reply " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1), message)
+        equal(response.message, message, "display the original phrasing")
+        equal(replies:RecordReply(name, message, now + 2), nil, "repeat consent cannot create another reply")
+    end
+    replies = Model.New(config)
+    equal(replies:GetReplyCount(now + 2), #messages, "each slang reply survives reload exactly once")
+    local _, withdrawn = replies:RecordReply("Slang Reply 4", "не инвайти", now + 2)
+    equal(withdrawn, "withdrawn", "a slang refusal removes consent")
+
+    local announcements = Model.New({})
+    assert(announcements:ReserveAnnouncement(now))
+    announcements:ConfirmAnnouncement(now, false)
+    equal(announcements:RecordReply("Unprompted Slang", "гоу", now + 1, true), nil, "bare slang still needs the public prompt")
+    assert(announcements:RecordReply("Slang Public", "+, гоу, приглашай, инвайти", now + 1, true))
+    announcements:ConfirmAnnouncement(now, true)
+    assert(announcements:RecordReply("Prompted Slang", "гоу!", now + 1, true))
+    announcements = Model.New(announcements.settings)
+    equal(announcements:GetReplyCount(now + 2), 2, "public slang replies survive reload")
+    assert(replies:RecordWhisper("Qualified Slang", now))
+    for _, message in ipairs({ "гоу завтра", "не инвайти", "гоу, но не приглашай", "+, гоу, приглашай, инвайти позже" }) do
+        equal(replies:RecordReply("Qualified Slang", message, now + 1), nil, message)
+    end
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
