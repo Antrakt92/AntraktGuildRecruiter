@@ -31,6 +31,7 @@ local function characterName(value)
 end
 
 local function joinPattern(format)
+    format = cleanString(format)
     if not format then return nil end
     local startAt, endAt = format:find("%%1%$s")
     if not startAt then startAt, endAt = format:find("%s", 1, true) end
@@ -44,6 +45,22 @@ end
 local guildJoin = joinPattern(ERR_GUILD_JOIN_S)
 local guildLeave = joinPattern(ERR_GUILD_LEAVE_S)
 local guildInvite = joinPattern(ERR_GUILD_INVITE_S)
+local guildPlayerNotFound = joinPattern(ERR_GUILD_PLAYER_NOT_FOUND_S)
+local playerAlreadyInGuild = joinPattern(ERR_ALREADY_IN_GUILD_S)
+
+local function reportInviteFailure(message, errorType)
+    if not addon.OnGuildInviteFailed then return end
+    local pattern
+    if errorType == nil then
+        -- A generic "player not found" chat line has no guild context.
+        pattern = playerAlreadyInGuild
+    elseif not isSecret(errorType) and type(errorType) == "number" then
+        if errorType == LE_GAME_ERR_GUILD_PLAYER_NOT_FOUND_S then pattern = guildPlayerNotFound
+        elseif errorType == LE_GAME_ERR_ALREADY_IN_GUILD_S then pattern = playerAlreadyInGuild end
+    end
+    local name = pattern and characterName(message:match(pattern))
+    if name then addon.OnGuildInviteFailed(name, message) end
+end
 
 local function guildMembership()
     if type(IsInGuild) ~= "function" then return nil, false end
@@ -508,6 +525,8 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("UI_SCALE_CHANGED")
 events:RegisterEvent("CHAT_MSG_SYSTEM")
+events:RegisterEvent("UI_ERROR_MESSAGE")
+events:RegisterEvent("UI_INFO_MESSAGE")
 events:RegisterEvent("CHAT_MSG_GUILD")
 if C_Club and C_Club.GetGuildClubId and C_Club.GetMemberInfo then
     events:RegisterEvent("CLUB_MEMBER_ADDED")
@@ -565,6 +584,9 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         refresh()
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         if panel and panel:IsShown() and addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
+    elseif event == "UI_ERROR_MESSAGE" or event == "UI_INFO_MESSAGE" then
+        local message = cleanString(second)
+        if message and type(first) == "number" and not isSecret(first) then reportInviteFailure(message, first) end
     elseif event == "CHAT_MSG_SYSTEM" then
         local message = cleanString(first)
         if not message then return end
@@ -575,9 +597,13 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         elseif left and currentGuild() then
             local name = characterName(left)
             discardDeparted(model and model.NameKey(name) or name)
-        elseif guildInvite and addon and addon.OnGuildInviteConfirmed then
-            local invited = characterName(message:match(guildInvite))
-            if invited then addon.OnGuildInviteConfirmed(invited, select(9, ...)) end
+        else
+            local invited = guildInvite and characterName(message:match(guildInvite))
+            if invited and addon.OnGuildInviteConfirmed then
+                addon.OnGuildInviteConfirmed(invited, select(9, ...))
+            else
+                reportInviteFailure(message)
+            end
         end
     elseif (event == "CLUB_MEMBER_ADDED" or event == "CLUB_MEMBER_REMOVED") and not isSecret(second) and second then
         local eventClub = addon.GuildIdentity.ClubKey(first)
