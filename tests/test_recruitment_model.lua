@@ -662,7 +662,7 @@ do
         "приветик, добавь в гильдию", "Да, давай, инв в ги",
         "Hi! Yeah, sure, guild inv please :)", "Hey, can I get a guild invite?",
         "okay, yeah, please add me to the guild", "hey, inv to guild, thx!",
-        "yup, could you send me an invite?", "hi, guild invite me pls",
+        "yup, could you send me a guild invite?", "hi, guild invite me pls",
     }
     for index, message in ipairs(requests) do
         local name = "Invite Combination " .. index
@@ -690,6 +690,22 @@ do
     assert(announcements:RecordReply("Public Combination", "Hi! Yeah, sure, guild inv please :)", now + 1, true))
     equal(announcements:RecordReply("Public Casual", "Hey, I'm up for it :)", now + 1, true), nil,
         "casual assent still requires a recent recruitment whisper")
+    for index, message in ipairs({ "Can I get an invite?", "Could you send me an invite?", "I'd like an invite" }) do
+        local recent, older = "Recent Invite " .. index, "Older Invite " .. index
+        assert(replies:RecordWhisper(recent, now))
+        assert(replies:RecordWhisper(older, now))
+        assert(replies:RecordReply(recent, message, now + 1), message)
+        equal(replies:RecordReply(older, message, now + 1900), nil, "generic invitation needs a recent whisper")
+        equal(announcements:RecordReply("Unknown Invite " .. index, message, now + 1, true), nil,
+            "generic invitation alone does not identify a guild request")
+    end
+    for index, message in ipairs({ "Нет, не приглашай.", "No, do not invite me.", "No thanks, I changed my mind." }) do
+        local candidate = "Withdraw Combination " .. index
+        assert(replies:RecordWhisper(candidate, now))
+        assert(replies:RecordReply(candidate, "да", now + 1))
+        local _, result = replies:RecordReply(candidate, message, now + 2)
+        equal(result, "withdrawn", "compound refusal withdraws the pending reply")
+    end
 end
 
 local directSettings = {}

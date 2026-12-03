@@ -636,7 +636,8 @@ local function importJournal()
             if kind == "remove" then key = secondKey end
             if key and age then
                 local previous = entries[key]
-                if not previous or age < previous.age or (age == previous.age and kind ~= "join") then
+                -- The newest row was read first when ages round to the same value.
+                if not previous or age < previous.age then
                     entries[key] = { age = age, joined = kind == "join" }
                 end
             end
@@ -1108,8 +1109,9 @@ local function label(parent, x, y, width, text, font)
     return item
 end
 
-local function button(parent, x, y, width, text, click, secure, danger)
-    local item = CreateFrame("Button", nil, parent, secure and "BackdropTemplate,SecureActionButtonTemplate" or "BackdropTemplate")
+local function button(parent, x, y, width, text, click, secureTemplate, danger)
+    local template = secureTemplate and "BackdropTemplate," .. secureTemplate or "BackdropTemplate"
+    local item = CreateFrame("Button", nil, parent, template)
     item:SetSize(width, 24)
     item:SetPoint("TOPLEFT", x, y)
     item:SetBackdrop(surface)
@@ -1176,15 +1178,16 @@ end
 
 local activityLabels = { remove = "Исключил", join = "Вступил", quit = "Вышел" }
 
-local function journalCharacter(member, appearances)
+local function journalCharacter(member, statistics, appearances)
     if not member then return end
-    local classID = member.classID
-    if classID ~= 0 and not appearances[classID] then
+    local key = member.nativeGuid:lower()
+    local classID = statistics.classByGuid[key]
+    if classID and classID ~= 0 and not appearances[classID] then
         local info = classInfo(classID)
         local atlas, coords = Window.ClassIconAppearance(info and info.token)
         appearances[classID] = { atlas, coords }
     end
-    return member.level, appearances[classID]
+    return statistics.levelByGuid[key], appearances[classID]
 end
 
 local function paintJournalCharacter(cell, level, appearance)
@@ -1230,6 +1233,7 @@ renderActivity = function()
         end)
     end
     local pages = math.max(1, math.ceil(#list / pageSize))
+    local statistics = #list > 0 and currentRoster and visibleData and rosterStatistics(currentRoster)
     frame.page = math.max(1, math.min(frame.page, pages))
     local summary = L("Ждём данные журнала WoW. При необходимости нажми «Обновить».")
     if visibleData then
@@ -1254,8 +1258,8 @@ renderActivity = function()
         local record = list[(frame.page - 1) * pageSize + index]
         local first = record and byName[record.key or record.firstKey]
         local second = record and byName[record.secondKey]
-        local firstLevel, firstAppearance = journalCharacter(first, appearances)
-        local secondLevel, secondAppearance = journalCharacter(second, appearances)
+        local firstLevel, firstAppearance = journalCharacter(first, statistics, appearances)
+        local secondLevel, secondAppearance = journalCharacter(second, statistics, appearances)
         if not ownsRender() then return end
         paintJournalCharacter(row.firstCharacter, firstLevel, firstAppearance)
         paintJournalCharacter(row.secondCharacter, secondLevel, secondAppearance)
@@ -1836,7 +1840,7 @@ showPage = function(page)
     return true
 end
 local function build()
-    local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate")
+    local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate,SecureHandlerBaseTemplate")
     frame:Hide()
     frame:SetSize(windowWidth, 466)
     frame.page = "roster"
@@ -1852,7 +1856,10 @@ local function build()
     label(header, 16, -10, 300, "Управление гильдией", "GameFontNormalLarge")
     frame.subtitle = label(header, 318, -11, windowWidth - 375)
     frame.subtitle:SetTextColor(0.73, 0.69, 0.61)
-    button(frame, windowWidth - 44, -9, 28, "×", function() if not inCombat() then frame:Hide() end end)
+    frame.close = button(frame, windowWidth - 44, -9, 28, "×", nil, "SecureHandlerClickTemplate")
+    frame.close:RegisterForClicks("LeftButtonUp")
+    frame.close:SetFrameRef("window", frame)
+    frame.close:SetAttribute("_onclick", [[ self:GetFrameRef("window"):Hide(true) ]])
     frame.refresh = button(frame, windowWidth - 116, -36, 100, "Обновить", function()
         if not inCombat() then
             requestRoster()
@@ -1990,7 +1997,8 @@ local function build()
         row.actionGroup:Hide()
         row.controls = {}
         for actionIndex, spec in ipairs({ { promote, "↑" }, { demote, "↓" }, { remove, "×" } }) do
-            local control = button(row.actionGroup, (actionIndex - 1) * 28, 0, 26, spec[2], nil, true, spec[1] == remove)
+            local control = button(row.actionGroup, (actionIndex - 1) * 28, 0, 26, spec[2], nil,
+                "SecureActionButtonTemplate", spec[1] == remove)
             control.action = spec[1]
             control:EnableMouseWheel(true)
             control:SetScript("OnMouseWheel", scrollWithWheel)
