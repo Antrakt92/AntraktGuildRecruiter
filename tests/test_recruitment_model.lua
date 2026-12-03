@@ -439,6 +439,27 @@ local _, withdrawal = receipts:RecordReply("Живой Контакт", "не п
 equal(withdrawal, "withdrawn", "a live pending reply can be withdrawn during rollback")
 equal(receipts:NextInviteName(now, 1800, 106), nil, "withdrawal clears the runtime reply index")
 
+do
+    local settings = {}
+    local model = Model.New(settings)
+    local jumpedAt = now + 45 * day
+    for _, name in ipairs({ "Clock Invited", "Clock Dismissed", "Clock Withdrawn" }) do
+        assert(model:RecordWhisper(name, now, 100))
+        assert(model:RecordReply(name, "да", now + 1, false, 101))
+    end
+    assert(model:MarkInvited("Clock Invited", jumpedAt, 102))
+    assert(model:Dismiss("Clock Dismissed", jumpedAt, 102))
+    local _, result = model:RecordReply("Clock Withdrawn", "не приглашай", jumpedAt, false, 102)
+    equal(result, "withdrawn", "the live clock keeps the original response eligible for withdrawal")
+
+    local reloaded = Model.New({ history = copySavedHistory(settings.history) })
+    for _, name in ipairs({ "Clock Invited", "Clock Dismissed", "Clock Withdrawn" }) do
+        equal(reloaded:RecordReply(name, "да", now + 3, false, 103), nil,
+            "a resolved reply remains closed across a wall-clock correction and reload")
+    end
+    equal(reloaded:GetReplyCount(now + 3, 103), 0, "the corrected wall clock cannot recreate replies")
+end
+
 assert(receipts:RecordWhisper("Просроченный Контакт", now, 200))
 equal(receipts:RecordReply("Просроченный Контакт", "+", now + 1, false, 2000), nil,
     "young-looking server timestamp cannot extend a witnessed private reply window")
@@ -837,7 +858,9 @@ do
         "sure, but after raid", "Привет, скинь инвайт позже", "Invite me later, please",
         "да, окей, но не сегодня", "Maybe later", "не кидай ги", "кидай ги позже", "я пока подумаю",
         "отпишусь после данжа", "я уже в ги", "give me a minute", "I'll get back to you", "already in a guild",
-        "Actually, please don't invite me.", "Нет, пока что не приглашай." }) do
+        "Actually, please don't invite me.", "Нет, пока что не приглашай.",
+        "Не против, но не сейчас", "Sounds good, but not now", "Привет. Да, давай завтра",
+        "Please don’t invite me to the guild.", "Не хочу в гильдию" }) do
         local name = "Deferred Audit " .. index
         assert(reopened:RecordWhisper(name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
@@ -846,6 +869,13 @@ do
         equal(result, "withdrawn", message)
     end
     equal(Model.New(settings):GetReplyCount(now + 1901), #casual + #explicit, "deferrals stay closed after reload")
+
+    local neutralFollowup = "Unrelated Followup"
+    assert(reopened:RecordWhisper(neutralFollowup, now))
+    assert(reopened:RecordReply(neutralFollowup, "да", now + 1))
+    local _, unrelated = reopened:RecordReply(neutralFollowup, "не против, но когда рейды?", now + 2)
+    equal(unrelated, nil, "a question after consent is not a withdrawal")
+    equal(reopened:GetReplyCount(now + 2), #casual + #explicit + 1, "an unrelated follow-up leaves consent intact")
 
     local announcement = Model.New({})
     assert(announcement:ReserveAnnouncement(now))
