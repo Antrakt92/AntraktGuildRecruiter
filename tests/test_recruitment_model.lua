@@ -708,6 +708,27 @@ do
     end
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    for index, message in ipairs({ "Привет, давй", "Хай, двай!", "Привет, даваи :)", "давайй" }) do
+        local name = "Davai Typo " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1), message)
+        equal(response.message, message, "display original reply with typo")
+    end
+    equal(Model.New(settings):GetReplyCount(now + 2), 4, "typo replies survive reload")
+    assert(replies:RecordWhisper("Davai Qualified", now))
+    for _, message in ipairs({ "давй потом", "не давй", "давй?", "давй завтра" }) do
+        equal(replies:RecordReply("Davai Qualified", message, now + 1), nil, message)
+    end
+    equal(replies:RecordReply("Davai Qualified", "давй", now + 1800), nil, "casual typo reply expires")
+    assert(replies:ReserveAnnouncement(now))
+    replies:ConfirmAnnouncement(now, true)
+    equal(replies:RecordReply("Davai Stranger", "Привет, давй", now + 1, true), nil,
+        "casual typo reply requires a recent recruitment whisper")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
