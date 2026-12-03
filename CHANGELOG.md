@@ -1,5 +1,11 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.11.0 — 2026-12-03
+
+- Replies recognizes more Russian slang and common typos, including `приглос`, `привет, зови)`, `привет, ну давай)` and `привет, давй`. Common transliterations such as `davai`, `privet, davay` and `priglos` also work after a recent recruitment whisper.
+- Recognizes more English requests and casual replies, such as `ginvite`, `invite me into your guild`, `I'm game` and `happy to join`. Smileys between words and combinations such as `Привет ) го)` and `+, кидай инвайт` now work.
+- Requests to wait, such as `да, но позже` and `invite me later, please`, remove a pending reply from the queue. Refusals such as `не зови` and `не кидай приглос` do the same.
+
 ## 1.10.0 — 2026-12-03
 
 - The close button in Guild Management works during combat. Rank changes and removals are still unavailable during combat.
