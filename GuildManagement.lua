@@ -43,7 +43,7 @@ local filterHints = {
 }
 local settingsRank, rankFilter, journalGuild, journalRequestedAt
 local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
-local journalActivity, activityWindow, journalReadRetried, journalNeedsRoster
+local journalActivity, activityWindow, journalReadRetried, journalNeedsRoster, renderActivity
 local badgeWantsJournal
 local historyIndex = 1
 local snapshotGeneration = 0
@@ -606,8 +606,9 @@ local function importJournal()
         kind = ok and readable(kind, "string")
         if kind and kind ~= "" then readAny = true else activity.unread = activity.unread + 1 end
         if kind == "invite" or kind == "join" or kind == "remove" or kind == "quit" then
-            local firstName = Model.DisplayName(readable(first, "string"))
-            local secondName = Model.DisplayName(readable(second, "string"))
+            first, second = readable(first, "string"), readable(second, "string")
+            local firstName, secondName = Model.DisplayName(first), Model.DisplayName(second)
+            local firstKey, secondKey = Model.NameKey(first), Model.NameKey(second)
             local age
             years, months, days, hours = integer(years, 0, 100), integer(months, 0, 12),
                 integer(days, 0, 31), integer(hours, 0, 24)
@@ -616,22 +617,21 @@ local function importJournal()
             end
             local directed = kind == "invite" or kind == "remove"
             if not firstName or not age or (directed and not secondName) then activity.unread = activity.unread + 1 end
-            activity.rows[#activity.rows + 1] = { kind = kind, first = firstName, second = secondName, age = age }
-            if directed then
-                local actorKey = Model.NameKey(readable(first, "string"))
-                if actorKey then
-                    local actor = activity.actors[actorKey] or { name = firstName, invite = 0, remove = 0 }
-                    actor[kind] = actor[kind] + 1
-                    activity.actors[actorKey] = actor
-                    if kind == "invite" and actorKey == activity.selfKey then
-                        local targetKey = Model.NameKey(readable(second, "string"))
-                        if targetKey then inviteTargets[targetKey] = (inviteTargets[targetKey] or 0) + 1 end
-                    end
+            activity.rows[#activity.rows + 1] = {
+                kind = kind, first = firstName, second = secondName, age = age,
+                firstKey = firstKey, secondKey = directed and secondKey or nil,
+            }
+            if directed and firstKey then
+                local actor = activity.actors[firstKey] or { name = firstName, key = firstKey, invite = 0, remove = 0 }
+                actor[kind] = actor[kind] + 1
+                activity.actors[firstKey] = actor
+                if kind == "invite" and firstKey == activity.selfKey and secondKey then
+                    inviteTargets[secondKey] = (inviteTargets[secondKey] or 0) + 1
                 end
             end
             local key
-            if kind == "join" or kind == "quit" then key = Model.NameKey(readable(first, "string")) end
-            if kind == "remove" then key = Model.NameKey(readable(second, "string")) end
+            if kind == "join" or kind == "quit" then key = firstKey end
+            if kind == "remove" then key = secondKey end
             if key and age then
                 local previous = entries[key]
                 if not previous or age < previous.age or (age == previous.age and kind ~= "join") then
@@ -1045,6 +1045,7 @@ end
 local function refresh()
     snapshot()
     render()
+    renderActivity()
     if renderClasses then renderClasses() end
 end
 
@@ -1173,18 +1174,50 @@ end
 
 local activityLabels = { invite = "Пригласил", remove = "Исключил", join = "Вступил", quit = "Вышел" }
 
-local function renderActivity()
+local function journalCharacter(member, appearances)
+    if not member then return end
+    local classID = member.classID
+    if classID ~= 0 and not appearances[classID] then
+        local info = classInfo(classID)
+        local atlas, coords = Window.ClassIconAppearance(info and info.token)
+        appearances[classID] = { atlas, coords }
+    end
+    return member.level, appearances[classID]
+end
+
+local function paintJournalCharacter(cell, level, appearance)
+    local atlas, coords
+    if appearance then atlas, coords = unpack(appearance, 1, 2) end
+    Window.PaintClassIcon(cell.icon, atlas, coords)
+    local iconWidth = (atlas or coords) and 20 or 0
+    local inset = iconWidth + (level and 22 or 0)
+    cell.level:SetText(level and tostring(level) or "")
+    cell.level:ClearAllPoints()
+    cell.level:SetPoint("TOPLEFT", cell.x + iconWidth, -3)
+    cell.name:ClearAllPoints()
+    cell.name:SetPoint("TOPLEFT", cell.x + inset, -3)
+    cell.name:SetWidth(cell.width - inset)
+end
+
+renderActivity = function()
     local frame = activityWindow
     if not frame or not frame:IsShown() then return end
-    local owner, data = guild, journalActivity
+    frame.revision = frame.revision + 1
+    local revision, owner, data, currentRoster = frame.revision, guild, journalActivity, roster
+    local function ownsRender()
+        return frame.revision == revision and guild == owner and journalActivity == data
+            and roster == currentRoster and frame:IsShown()
+    end
     local current = owner and guildContext()
-    if guild ~= owner or journalActivity ~= data or not frame:IsShown() then return end
-    if not owner or current ~= owner then data = nil end
-    local list = data and data.rows or {}
+    if not ownsRender() then return end
+    local visibleData = owner and current == owner and data
+    local byName = visibleData and currentRoster and currentRoster.byName or {}
+    local appearances = {}
+    local list = visibleData and visibleData.rows or {}
     local rankBy = frame.rankBy
     if rankBy then
         list = {}
-        for _, actor in pairs(data and data.actors or {}) do
+        for _, actor in pairs(visibleData and visibleData.actors or {}) do
             if actor[rankBy] > 0 then list[#list + 1] = actor end
         end
         local other = rankBy == "invite" and "remove" or "invite"
@@ -1197,15 +1230,15 @@ local function renderActivity()
     local pages = math.max(1, math.ceil(#list / pageSize))
     frame.page = math.max(1, math.min(frame.page, pages))
     local summary = L("Ждём данные журнала WoW. При необходимости нажми «Обновить».")
-    if data then
+    if visibleData then
         summary = #list == 0 and L("В доступном журнале нет таких записей") or
             (L("%d %s · доступный журнал WoW")):format(#list, rankBy and L("участников") or L("событий"))
-        if rankBy or data.total ~= #list then summary = summary .. L(" · записей получено: %d"):format(data.total) end
-        if data.unread > 0 then summary = summary .. L(" · часть данных недоступна") end
+        if rankBy or visibleData.total ~= #list then summary = summary .. L(" · записей получено: %d"):format(visibleData.total) end
+        if visibleData.unread > 0 then summary = summary .. L(" · часть данных недоступна") end
     end
     frame.summary:SetText(summary)
-    local selfActor = data and data.selfKey and data.actors[data.selfKey]
-    frame.personal:SetText(data and data.selfKey and (L("Твои записи в журнале · приглашения %d · исключения %d"))
+    local selfActor = visibleData and visibleData.selfKey and visibleData.actors[visibleData.selfKey]
+    frame.personal:SetText(visibleData and visibleData.selfKey and (L("Твои записи в журнале · приглашения %d · исключения %d"))
         :format(selfActor and selfActor.invite or 0, selfActor and selfActor.remove or 0) or "")
     frame.eventsTab:SetEnabled(not not rankBy)
     frame.invitesTab:SetEnabled(rankBy ~= "invite")
@@ -1217,6 +1250,13 @@ local function renderActivity()
     local visible = 0
     for index, row in ipairs(frame.entries) do
         local record = list[(frame.page - 1) * pageSize + index]
+        local first = record and byName[record.key or record.firstKey]
+        local second = record and byName[record.secondKey]
+        local firstLevel, firstAppearance = journalCharacter(first, appearances)
+        local secondLevel, secondAppearance = journalCharacter(second, appearances)
+        if not ownsRender() then return end
+        paintJournalCharacter(row.firstCharacter, firstLevel, firstAppearance)
+        paintJournalCharacter(row.secondCharacter, secondLevel, secondAppearance)
         row:SetShown(record ~= nil)
         if record then
             visible = visible + 1
@@ -1258,7 +1298,7 @@ local function buildActivity()
                 if not inCombat() then addon.OpenRecruitment("statistics", panel) end
             end)
         end
-        frame.headings, frame.entries, frame.page = {}, {}, 1
+        frame.headings, frame.entries, frame.page, frame.revision = {}, {}, 1, 0
         local left = { 16, 301, 464, 762 }
         local widths = { 279, 157, 292, 165 }
         for column, x in ipairs(left) do frame.headings[column] = label(frame, x, -56, widths[column], "", "GameFontNormal") end
@@ -1271,6 +1311,17 @@ local function buildActivity()
             Window.RowTint(background, index)
             row.columns = {}
             for column, x in ipairs(left) do row.columns[column] = label(row, x - 16, -3, widths[column]) end
+            for _, column in ipairs({ 1, 3 }) do
+                local x = left[column] - 16
+                local icon = row:CreateTexture(nil, "ARTWORK")
+                icon:SetPoint("LEFT", x, 0)
+                icon:SetSize(16, 16)
+                icon:Hide()
+                local level = label(row, x, -3, 19, "", "GameFontNormal")
+                row[column == 1 and "firstCharacter" or "secondCharacter"] = {
+                    icon = icon, level = level, name = row.columns[column], x = x, width = widths[column],
+                }
+            end
             frame.entries[index] = row
         end
         frame.paging = label(frame, 592, 0, 50)
@@ -2105,7 +2156,6 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         snapshot()
         importJournal()
         refresh()
-        renderActivity()
         return
     end
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
@@ -2129,7 +2179,6 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         elseif guildContext() ~= eventClub then return end
     elseif event == "PLAYER_GUILD_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "INITIAL_CLUBS_LOADED" then
         refresh()
-        renderActivity()
         if event ~= "PLAYER_GUILD_UPDATE" then requestRoster() end
     end
     if not queued then
