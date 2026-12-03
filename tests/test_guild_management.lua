@@ -1958,4 +1958,52 @@ do
     member.guid = originalGuid
 end
 
+do
+    clubId, locked, combat, members = 21103, false, false, { self, member }
+    log = { { "join", member.name, nil, nil, 0, 0, 8, 0 } }
+    assert(addon.OpenGuildManagement(nil, "journal"))
+    local journal = GuildRecruiterForeverActivity
+    click(journal.eventsTab)
+    advance(25)
+    click(panel.tabs.journal)
+    emit("GUILD_EVENT_LOG_UPDATE")
+    advance(4)
+    local attempts, query = 0, QueryGuildEventLog
+    QueryGuildEventLog = function()
+        attempts = attempts + 1
+        if attempts == 1 then error("temporarily unavailable") end
+        query()
+    end
+    click(panel.refresh)
+    assert(attempts == 1)
+    advance(20)
+    assert(attempts == 1, "an uncertain dispatch must preserve the outgoing reply window")
+    advance(1)
+    assert(attempts == 2, "one authorized refresh can recover after a transient client failure")
+    emit("GUILD_EVENT_LOG_UPDATE")
+    advance(4)
+
+    attempts = 0
+    QueryGuildEventLog = function()
+        attempts = attempts + 1
+        error("throws after dispatch")
+    end
+    click(panel.refresh)
+    log = { { "quit", member.name, nil, nil, 0, 0, 0, 2 } }
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(journal.entries[1].columns[2].text == "Вышел")
+    advance(25)
+    assert(attempts == 1, "the reply to a failed call suppresses its retry")
+
+    attempts = 0
+    click(panel.refresh)
+    click(panel.refresh)
+    advance(22)
+    assert(attempts == 2, "a persistently failing dispatch receives one retry")
+    advance(22)
+    emit("GUILD_ROSTER_UPDATE")
+    assert(attempts == 2, "the dispatch retry cannot turn into periodic polling")
+    QueryGuildEventLog = query
+end
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")
