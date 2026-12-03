@@ -482,7 +482,8 @@ local affirmativeReplies = {
     ["ok"] = true, ["okay"] = true, ["sure"] = true, ["yup"] = true,
 }
 local privateReplies = {
-    ["да да"] = true, ["дада"] = true, ["yes yes"] = true, ["хм да можно"] = true,
+    ["да да"] = true, ["дада"] = true, ["yes yes"] = true,
+    ["да можно"] = true, ["хм да можно"] = true,
     ["не против"] = true,
     ["ес"] = true, ["йес"] = true, ["ec"] = true,
     ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
