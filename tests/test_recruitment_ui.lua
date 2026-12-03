@@ -1121,6 +1121,25 @@ if fullRuntime then
         emit("CHAT_MSG_WHISPER", "Hey there, can I join please?", mutedName)
         equal(mutedProfile.history[mutedKey].status, "pending")
         equal(replySounds, 1, "disabling reply notifications mutes new replies")
+        guild = "Гильдия для ручной проверки"
+        local reviewName = "Вечерний Игрок"
+        GuildWelcomeForeverDB.recruitment[guild] = { announcementEnabled = false, history = {
+            [addon.RecruitmentModel.NameKey(reviewName)] = { name = reviewName, contactedAt = clock },
+        } }
+        emit("PLAYER_GUILD_UPDATE")
+        emit("CHAT_MSG_WHISPER", "А вы по вечерам играете?", reviewName)
+        equal(badge.quickReplies.text, "Другие · 1")
+        equal(replySounds, 1, "an unreviewed message does not play an invite alert")
+        click(badge.quickReplies)
+        equal(panel.otherReplies.text, "К приглашению")
+        equal(panel.rows[1].entry.message, "А вы по вечерам играете?")
+        assert(not panel.command:IsShown(), "other replies cannot expose an invite command")
+        local inviteCount = #invites
+        click(panel.primary)
+        equal(panel.rows[1].entry.name, reviewName)
+        equal(panel.primary.text, "Выделить команду")
+        equal(panel.command:GetText(), "/ginvite " .. reviewName)
+        equal(#invites, inviteCount, "manual selection only prepares the invite")
         io.write("GuildWelcomeForever: Forever reply queue and manual invite command passed\n")
         return
     end
@@ -3579,5 +3598,27 @@ do
             assert(profile.history[addon.RecruitmentModel.NameKey(name)], "candidate refresh must preserve an in-flight outgoing receipt")
         end
     end
+end
+do
+    local name = "Review Candidate"
+    guild, clubID, guildMembership = "Guild for Other Replies", 12097, true
+    byClub[tostring(clubID)] = { history = { [addon.RecruitmentModel.NameKey(name)] = { name = name, contactedAt = clock } } }
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.navigation.replies)
+    emit("CHAT_MSG_WHISPER", "Do you play in the evenings?", name)
+    local L = addon.Localization.Text
+    equal(panel.otherReplies.text, L("Другие ответы (%d)"):format(1))
+    equal(panel.navigation.replies.text, L("Ответы (%d)"):format(0))
+    assert(not panel.rows[1]:IsShown(), "other replies do not appear in the invite list")
+    click(panel.otherReplies)
+    equal(panel.rows[1].entry.message, "Do you play in the evenings?")
+    equal(panel.primary.text, L("Добавить к инвайтам"))
+    assert(not panel.command:IsShown(), "review does not prepare an invite command")
+    local before = #invites
+    click(panel.primary)
+    equal(#invites, before, "approval does not itself send an invitation")
+    equal(panel.navigation.replies.text, L("Ответы (%d)"):format(1))
+    equal(panel.otherReplies.text, L("Другие ответы (%d)"):format(0))
+    equal(panel.rows[1].entry.name, name)
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
