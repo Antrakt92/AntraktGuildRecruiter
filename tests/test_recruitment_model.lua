@@ -473,7 +473,7 @@ for index, message in ipairs({ "go", "да GO!", "Погнали, go", "go, го
     assert(combinations:RecordReply(name, message, now + 1), message)
 end
 assert(combinations:RecordWhisper("Без Согласия", now))
-for _, message in ipairs({ "не go", "да go завтра", "погнали, go, но потом", "go?", "да, да", "go go go go go" }) do
+for _, message in ipairs({ "не go", "да go завтра", "погнали, go, но потом", "go?", "да, да, потом", "go go go go go" }) do
     equal(combinations:RecordReply("Без Согласия", message, now + 1), nil, message)
 end
 equal(combinations:RecordReply("Без Согласия", "да go", now + 1800), nil, "short combination expires")
@@ -809,7 +809,8 @@ do
         "ok, happy to join", "hi, i'm down to join", "+, давай попробуем", "ЕС)", "EC)", "Привет, йес!",
         "прив, хз можн посмотреть", "Прив! Можно посмотреть)", "хз, можно глянуть",
         "Привет, я бы вступил", "давай, гляну", "privet, kin inv", "davai, zovi", "hochu v gi", "mozhno k vam?",
-        "I'm still keen to join", "I'd be up for joining", "I'll join if you've got room", "inv when you can" }
+        "I'm still keen to join", "I'd be up for joining", "I'll join if you've got room", "inv when you can",
+        "ДА ДА", "да, да", "дада", "yes yes" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
         "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз",
@@ -826,7 +827,8 @@ do
     for index, message in ipairs({ "Да, но позже", "го, но не приглашай", "go, don't invite me yet",
         "sure, but after raid", "Привет, скинь инвайт позже", "Invite me later, please",
         "да, окей, но не сегодня", "Maybe later", "не кидай ги", "кидай ги позже", "я пока подумаю",
-        "отпишусь после данжа", "я уже в ги", "give me a minute", "I'll get back to you", "already in a guild" }) do
+        "отпишусь после данжа", "я уже в ги", "give me a minute", "I'll get back to you", "already in a guild",
+        "Actually, please don't invite me.", "Нет, пока что не приглашай." }) do
         local name = "Deferred Audit " .. index
         assert(reopened:RecordWhisper(name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
@@ -881,17 +883,32 @@ do
     local _, withdrawn = replies:RecordReply(second, "я уже в ги", now + 4, false, 105)
     equal(withdrawn, "withdrawn", "a known refusal clears a review item")
     equal(#replies:GetOtherReplies(now + 4, 105), 1, "other review items stay available")
-    assert(replies:RemoveOtherReply(name, now + 4, 105, true))
+    assert(replies:RemoveOtherReply(replies:GetOtherReplies(now + 4, 105)[1], now + 4, 105, true))
     equal(#replies:GetOtherReplies(now + 4, 105), 0, "promotion removes the review item")
     equal(replies:GetReplies(now + 4, 105)[1].message, message, "manual promotion preserves the text")
     equal(Model.New(settings):GetReplies(now + 4)[1].name, name, "a manually approved invite survives reload")
     assert(replies:RecordWhisper("Expired Review", now, 100))
     replies:RecordReply("Expired Review", message, now + 3, false, 104)
-    equal(replies:RemoveOtherReply("Expired Review", now + 4, 1900, true), nil, "manual approval cannot use a stale review")
+    local expiring = replies:GetOtherReplies(now + 3, 104)[1]
+    equal(replies:RemoveOtherReply(expiring, now + 4, 1900, true), nil, "manual approval cannot use a stale review")
     assert(replies:RecordWhisper("Recognized Later", now, 100))
     replies:RecordReply("Recognized Later", message, now + 3, false, 104)
     assert(replies:RecordReply("Recognized Later", "го к вам", now + 4, false, 105))
     equal(#replies:GetOtherReplies(now + 4, 105), 0, "later consent supersedes the older question")
+
+    local clocked = Model.New({})
+    for index = 1, 51 do
+        local candidate = "Review Clock " .. index
+        local time = index < 50 and now + index or now - 900
+        assert(clocked:RecordWhisper(candidate, time, 200 + index * 2))
+        local _, added = clocked:RecordReply(candidate, message, time, false, 201 + index * 2)
+        equal(added, "review", "eligible review survives a wall-clock correction")
+    end
+    local list = clocked:GetOtherReplies(now - 900, 305)
+    equal(#list, 50, "review list has a bounded size")
+    equal(list[1].name, "Review Clock 51", "newest review goes first even within one wall-clock second")
+    equal(list[2].name, "Review Clock 50", "a newer review survives a clock rollback")
+    equal(list[#list].name, "Review Clock 2", "only the oldest review is evicted")
 end
 
 local directSettings = {}

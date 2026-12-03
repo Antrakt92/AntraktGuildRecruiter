@@ -217,7 +217,8 @@ function Model.New(settings)
         settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
     end
     if type(settings.history) ~= "table" then settings.history = {} end
-    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {}, otherReplies = {} }, Model)
+    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {},
+        otherReplies = {}, otherReplySequence = 0 }, Model)
 end
 
 function Model:GetContactInterval()
@@ -481,6 +482,7 @@ local affirmativeReplies = {
     ["ok"] = true, ["okay"] = true, ["sure"] = true, ["yup"] = true,
 }
 local privateReplies = {
+    ["да да"] = true, ["дада"] = true, ["yes yes"] = true,
     ["ес"] = true, ["йес"] = true, ["ec"] = true,
     ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
     ["приглос"] = true, ["приглас"] = true, ["приглосик"] = true,
@@ -574,6 +576,7 @@ local explicitInviteReplies = {
 local withdrawnReplies = {
     ["нет"] = true, ["нет спасибо"] = true,
     ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
+    ["пока что не приглашай"] = true, ["пока не приглашай"] = true,
     ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
     ["не кидай ги"] = true, ["кидай ги позже"] = true,
     ["не кидай приглос"] = true, ["не надо приглос"] = true,
@@ -587,6 +590,7 @@ local withdrawnReplies = {
     ["ne seichas"] = true, ["ne priglashai"] = true, ["davai pozhe"] = true,
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
+    ["actually please don't invite me"] = true, ["actually please do not invite me"] = true,
     ["don't invite"] = true, ["do not invite"] = true,
     ["don't invite me yet"] = true, ["do not invite me yet"] = true,
     ["don't send an invite"] = true, ["do not send an invite"] = true,
@@ -963,10 +967,11 @@ function Model:RecordWhisper(name, now, elapsed, character)
 end
 
 local function finishReply(self, key, entry, now, status, elapsed)
-    entry.status, entry.message, entry.time = status, nil, math.max(entry.time, now)
+    entry.status, entry.message, entry.time = status, nil, math.max(entry.time or entry.contactedAt, now)
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
     entry.shortAnnouncementConsent, entry.manualReply = nil, nil
     self.replies[key] = nil
+    self.otherReplies[key] = nil
     if timestamp(elapsed) then
         replyReceiptClocks[entry] = elapsed
         self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
@@ -1001,19 +1006,15 @@ function Model:GetOtherReplies(now, elapsed)
             self.otherReplies[key] = nil
         end
     end
-    table.sort(list, function(a, b)
-        if a.time == b.time then return a.name < b.name end
-        return a.time > b.time
-    end)
+    table.sort(list, function(a, b) return a.sequence > b.sequence end)
     return list
 end
 
-function Model:RemoveOtherReply(name, now, elapsed, promote)
-    local key = Model.NameKey(name)
+function Model:RemoveOtherReply(record, now, elapsed, promote)
+    local key = record and Model.NameKey(record.name)
     if not key or not timestamp(now) then return end
     self:Prune(now, elapsed)
-    local record = self.otherReplies[key]
-    if not record then return end
+    if self.otherReplies[key] ~= record then return end
     self.otherReplies[key] = nil
     local entry = self.settings.history[key]
     if entry ~= record.contact or not recentReviewContact(entry, now, elapsed) then return end
@@ -1041,8 +1042,9 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
             if #list >= OTHER_REPLY_LIMIT and not self.otherReplies[key] then
                 self.otherReplies[Model.NameKey(list[#list].name)] = nil
             end
+            self.otherReplySequence = self.otherReplySequence + 1
             self.otherReplies[key] = { name = entry.name, contact = entry, message = preview,
-                time = now, character = characterSnapshot(entry.character) }
+                sequence = self.otherReplySequence, character = characterSnapshot(entry.character) }
             return nil, "review"
         end
         return nil
@@ -1053,7 +1055,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
             finishReply(self, key, entry, now, "dismissed", elapsed)
             return nil, "withdrawn"
         end
-        if self:RemoveOtherReply(name, now, elapsed) then return nil, "withdrawn" end
+        if self:RemoveOtherReply(self.otherReplies[key], now, elapsed) then return nil, "withdrawn" end
         return nil
     end
     if entry and (entry.status or entry.awaitingEcho) then return nil end
@@ -1153,7 +1155,11 @@ local function resolveReply(self, name, now, status, elapsed)
     if not key or not timestamp(now) then return nil, L("Ответ уже отсутствует.") end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
-    if not entry or entry.status ~= "pending" then return nil, L("Ответ уже отсутствует.") end
+    local review = status == "invited" and self.otherReplies[key]
+    if not entry or (entry.status ~= "pending"
+        and not (review and review.contact == entry and recentReviewContact(entry, now, elapsed))) then
+        return nil, L("Ответ уже отсутствует.")
+    end
     finishReply(self, key, entry, now, status, elapsed)
     return true
 end

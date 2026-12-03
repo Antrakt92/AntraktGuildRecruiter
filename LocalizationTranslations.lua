@@ -35,7 +35,7 @@ add("deDE", {
     ["Другие ответы (%d)"] = "Weitere Antworten (%d)",
     ["Другие · %d"] = "Weitere · %d",
     ["К приглашению"] = "Einladungsbereit",
-    ["Добавить к инвайтам"] = "Zur Einladung vormerken",
+    ["Добавить к инвайтам"] = "Einladung vormerken",
     ["Нет других ответов на недавние лички."] = "Keine weiteren Antworten auf kürzliche Flüsternachrichten.",
     ["Далее %d–%d"] = "Nächster Bereich: %d–%d",
     ["Поиск /who"] = "Mit /who suchen",

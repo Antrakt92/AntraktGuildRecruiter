@@ -462,7 +462,7 @@ local function paintPreview(control, message, reason, revision)
     return state.refreshRevision == revision
 end
 
-local function refresh()
+local function refresh(focusName)
     if not panel or not state.model then return end
     local revision = (state.refreshRevision or 0) + 1
     state.refreshRevision = revision
@@ -475,6 +475,14 @@ local function refresh()
     local columns = isCandidate and candidateColumns or 1
     local pageSize = isCandidate and candidatePageSize or detailRowsPerPage
     local pages = math.max(1, math.ceil(#list / pageSize))
+    if focusName then
+        for index, entry in ipairs(list) do
+            if entry.name == focusName then
+                state.page, state.selection = math.ceil(index / pageSize), focusName
+                break
+            end
+        end
+    end
     state.page = math.min(state.page, pages)
     local first = (state.page - 1) * pageSize + 1
     local last = math.min(first + pageSize - 1, #list)
@@ -488,6 +496,7 @@ local function refresh()
         selected = list[first]
         state.selection = selected and selected.name
     end
+    state.otherSelection = isOther and selected or nil
 
     panel.pages:SetText(("%d / %d"):format(state.page, pages))
     panel.previous:SetEnabled(state.page > 1)
@@ -624,22 +633,23 @@ local function refresh()
     if paintSession then paintSession() end
 end
 
-local function setTab(tab)
+local function setTab(tab, focusName)
     state.tab, state.page, state.selection = tab, 1, nil
-    refresh()
+    refresh(focusName)
 end
 
 local function handleOtherReply(promote)
     local model = state.model
-    local name, guildKey = state.selection, state.guildKey
+    local record, guildKey = state.otherSelection, state.guildKey
     local function ownsSelection()
-        return state.model == model and state.tab == "otherReplies" and state.selection == name
+        return state.model == model and state.tab == "otherReplies"
+            and state.otherSelection == record and state.selection == record.name
     end
-    if not name or not syncGuild() or not ownsSelection() or not ownsGuild(guildKey) then return end
+    if not record or not syncGuild() or not ownsSelection() or not ownsGuild(guildKey) then return end
     local timestamp, elapsed = now(), runtimeClock()
     if not ownsSelection() then return end
-    if model:RemoveOtherReply(name, timestamp, elapsed, promote) then
-        if promote then setTab("replies") return end
+    if model:RemoveOtherReply(record, timestamp, elapsed, promote) then
+        if promote then setTab("replies", record.name) return end
         state.selection = nil
     end
     refresh()
@@ -2504,8 +2514,10 @@ local function build()
     panel.nativeWho = button(details, "Открыть Who", 86, 122, -101, openNativeWho)
     panel.import = button(details, "Импорт Who", 86, 214, -101, importWho)
     panel.otherReplies = button(details, "", 195, 207, -101, function()
+        local request = beginNavigation()
+        local view = state.tab == "otherReplies" and "replies" or "otherReplies"
         panel.command:ClearFocus()
-        setTab(state.tab == "otherReplies" and "replies" or "otherReplies")
+        if state.navigation == request then showView(view, request) end
     end)
     local function changePage(step)
         local arrow = step < 0 and panel.previous or panel.next
