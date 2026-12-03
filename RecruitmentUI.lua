@@ -462,27 +462,16 @@ local function paintPreview(control, message, reason, revision)
     return state.refreshRevision == revision
 end
 
-local function refresh(focusName)
+local function refresh()
     if not panel or not state.model then return end
     local revision = (state.refreshRevision or 0) + 1
     state.refreshRevision = revision
     local isCandidate = state.tab == "candidates"
-    local isOther = state.tab == "otherReplies"
     local timestamp, elapsed = now(), runtimeClock()
-    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed)
-        or (isOther and state.model:GetOtherReplies(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed))
-    if isOther then state.otherCount = #list end
+    local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
     local columns = isCandidate and candidateColumns or 1
     local pageSize = isCandidate and candidatePageSize or detailRowsPerPage
     local pages = math.max(1, math.ceil(#list / pageSize))
-    if focusName then
-        for index, entry in ipairs(list) do
-            if entry.name == focusName then
-                state.page, state.selection = math.ceil(index / pageSize), focusName
-                break
-            end
-        end
-    end
     state.page = math.min(state.page, pages)
     local first = (state.page - 1) * pageSize + 1
     local last = math.min(first + pageSize - 1, #list)
@@ -496,7 +485,6 @@ local function refresh(focusName)
         selected = list[first]
         state.selection = selected and selected.name
     end
-    state.otherSelection = isOther and selected or nil
 
     panel.pages:SetText(("%d / %d"):format(state.page, pages))
     panel.previous:SetEnabled(state.page > 1)
@@ -508,15 +496,12 @@ local function refresh(focusName)
     panel.search:SetShown(isCandidate)
     panel.nativeWho:SetShown(isCandidate)
     panel.import:SetShown(isCandidate)
-    panel.otherReplies:SetShown(not isCandidate)
     local nextRange = state.scan and candidateScopeMatches() and state.scan:Next()
     panel.search:SetText(nextRange and (L("Далее %d–%d")):format(nextRange.low, nextRange.high) or L("Поиск /who"))
     panel.empty:SetShown(#list == 0)
     if isCandidate then
         panel.empty:SetText(state.candidateScope and L("Нет кандидатов, которым можно написать.")
             or L("Нажми «Поиск /who», чтобы найти игроков без гильдии."))
-    elseif isOther then
-        panel.empty:SetText(L("Нет других ответов на недавние лички."))
     else
         panel.empty:SetText(L("Согласия от тех, кому ты написал, появятся здесь."))
     end
@@ -618,7 +603,7 @@ local function refresh(focusName)
     if selected and selected.inviteAttempted then
         inviteText = selected.inviteAttemptUncertain and L("Инвайт не подтверждён") or L("Запрос отправлен")
     end
-    panel.primary:SetText(isOther and L("Добавить к инвайтам") or isCandidate and L("Подготовить личку")
+    panel.primary:SetText(isCandidate and L("Подготовить личку")
         or (forever and L("Выделить команду") or (directInvite and inviteText or L("Подготовить инвайт"))))
     panel.primary:SetEnabled(state.guild ~= nil and selected ~= nil and
         ((not isCandidate and (forever or not selected.inviteAttempted))
@@ -627,31 +612,14 @@ local function refresh(focusName)
     panel.finish:SetEnabled(selected ~= nil and (not isCandidate or isAvailable(selected)))
     panel.primary:SetShown(selected ~= nil)
     panel.finish:SetShown(selected ~= nil)
-    local command = not isCandidate and not isOther and selected and not directInvite and ("/ginvite " .. selected.name) or ""
+    local command = not isCandidate and selected and not directInvite and ("/ginvite " .. selected.name) or ""
     if panel.command:GetText() ~= command then panel.command:SetText(command) end
     panel.command:SetShown(command ~= "")
     if paintSession then paintSession() end
 end
 
-local function setTab(tab, focusName)
+local function setTab(tab)
     state.tab, state.page, state.selection = tab, 1, nil
-    refresh(focusName)
-end
-
-local function handleOtherReply(promote)
-    local model = state.model
-    local record, guildKey = state.otherSelection, state.guildKey
-    local function ownsSelection()
-        return state.model == model and state.tab == "otherReplies"
-            and state.otherSelection == record and state.selection == record.name
-    end
-    if not record or not syncGuild() or not ownsSelection() or not ownsGuild(guildKey) then return end
-    local timestamp, elapsed = now(), runtimeClock()
-    if not ownsSelection() then return end
-    if model:RemoveOtherReply(record, timestamp, elapsed, promote) then
-        if promote then setTab("replies", record.name) return end
-        state.selection = nil
-    end
     refresh()
 end
 
@@ -1047,7 +1015,6 @@ local function prepare()
 end
 
 local function finish()
-    if state.tab == "otherReplies" then handleOtherReply(false) return end
     local guild, name = actionSelection()
     if not guild or not name then return end
     if state.tab == "replies" then
@@ -1221,7 +1188,6 @@ local function sendInvite(name)
 end
 
 local function primaryAction()
-    if state.tab == "otherReplies" then handleOtherReply(true) return end
     if forever and state.tab == "replies" then
         local guild, name = actionSelection()
         if not guild or not name then return end
@@ -1385,7 +1351,6 @@ paintSession = function(compactOnly)
     local inviteTotal = stats and tostring(state.model:GetGuildInviteTotal(stats, inviteFloor, inviteTargets)) or "—"
     local whisperTotal = stats and stats.whispers + stats.recoveredWhispers or 0
     local replyCount = state.model:GetReplyCount(timestamp, elapsed)
-    local otherCount = #state.model:GetOtherReplies(timestamp, elapsed)
     local labelText = state.guild and actionLabel(action, data) or L("Ты пока не состоишь в гильдии")
     panel.sessionStatus:SetText(labelText)
     panel.sessionDot:SetColorTexture(0.40, session.running and 0.85 or 0.49,
@@ -1395,8 +1360,6 @@ paintSession = function(compactOnly)
     panel.sessionMetrics[3]:SetText(L(sessionMetricFormats[3]):format(session.searched))
     paintSessionToggle(panel.sessionToggle, session.running, state.guild ~= nil)
     panel.navigation.replies:SetText((L("Ответы (%d)")):format(replyCount))
-    panel.otherReplies:SetText(state.tab == "otherReplies" and L("К приглашению")
-        or (L("Другие ответы (%d)")):format(otherCount))
     if not compactOnly and stats and panel:IsShown() and panel.statisticsView:IsShown() then
         local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
         local values = {
@@ -1482,8 +1445,7 @@ paintSession = function(compactOnly)
         compact.invites:SetText((L("Инвайты %d/%s")):format(session.invited, inviteTotal))
         compact.greet:SetEnabled(state.guild ~= nil)
         local replies, attention = compact.quickReplies, replyCount > 0
-        replies:SetText(replyCount == 0 and otherCount > 0 and (L("Другие · %d")):format(otherCount)
-            or (L("Ответы · %d")):format(replyCount))
+        replies:SetText((L("Ответы · %d")):format(replyCount))
         if replies.attention ~= attention then
             replies.attention = attention
             tintButton(replies, false)
@@ -1782,11 +1744,6 @@ local function updateVisibleStatus(self, elapsed)
     self.elapsed = (self.elapsed or 0) + elapsed
     if self.elapsed < 0.5 then return end
     self.elapsed = 0
-    if self == panel and panel.detailsView:IsShown() and state.tab == "otherReplies"
-        and #state.model:GetOtherReplies(now(), runtimeClock()) ~= state.otherCount then
-        refresh()
-        return
-    end
     if self == panel and panel.detailsView:IsShown() and state.tab == "candidates" and state.session then
         local timestamp = runtimeClock()
         for _, row in ipairs(panel.rows) do
@@ -1925,7 +1882,7 @@ local function showView(tab, request)
     request = request or beginNavigation()
     if state.navigation ~= request then return false end
     if tab == "settings" then tab = nil end
-    local isDetails = tab == "candidates" or tab == "replies" or tab == "otherReplies"
+    local isDetails = tab == "candidates" or tab == "replies"
     if not clearViewFocus(request, not isDetails) then return false end
     for _, view in ipairs({
         { panel.settingsView, tab == nil }, { panel.detailsView, isDetails },
@@ -1935,7 +1892,7 @@ local function showView(tab, request)
         view[1]:SetShown(view[2])
         if state.navigation ~= request then return false end
     end
-    local active = tab == "otherReplies" and "replies" or ((isDetails or tab == "statistics") and tab or "settings")
+    local active = (isDetails or tab == "statistics") and tab or "settings"
     for name, control in pairs(panel.navigation) do
         control.selected = name == active
         tintButton(control, false)
@@ -2052,11 +2009,6 @@ local function activateCompact(request)
             bar.quickReplies:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         end
         bar.quickReplies:SetScript("OnClick", function(_, mouseButton)
-            if state.model and state.model:GetReplyCount(now(), runtimeClock()) == 0
-                and #state.model:GetOtherReplies(now(), runtimeClock()) > 0 then
-                addon.OpenRecruitment("otherReplies")
-                return
-            end
             if forever and mouseButton ~= "RightButton" then
                 local model = state.model
                 if not syncGuild() or model ~= state.model then closeCompactCommand() return end
@@ -2520,12 +2472,6 @@ local function build()
     panel.search = button(details, "Поиск /who", 96, 306, -101, search, true)
     panel.nativeWho = button(details, "Открыть Who", 86, 122, -101, openNativeWho)
     panel.import = button(details, "Импорт Who", 86, 214, -101, importWho)
-    panel.otherReplies = button(details, "", 195, 207, -101, function()
-        local request = beginNavigation()
-        local view = state.tab == "otherReplies" and "replies" or "otherReplies"
-        panel.command:ClearFocus()
-        if state.navigation == request then showView(view, request) end
-    end)
     local function changePage(step)
         local arrow = step < 0 and panel.previous or panel.next
         if not arrow:IsEnabled() then return end
@@ -2571,12 +2517,10 @@ local function build()
         row.replyLevel:SetTextColor(0.95, 0.81, 0.57)
         row.replyClass:SetTextColor(0.73, 0.69, 0.61)
         row.hideTooltip = tooltip(row, function()
-            if row.entry then return row.label:GetText() end
+            if row.entry and row.layout ~= "reply" then return row.label:GetText() end
         end, function()
             local entry = row.entry
-            if not entry then return end
             local character = row.layout == "candidate" and entry or entry.character
-            if not character then return (row.detail:GetText():gsub("|", "||")) end
             local level = character.level and tostring(character.level) or ""
             local class = character.class or ""
             local identity = level ~= "" and class ~= "" and (level .. " · " .. class) or level .. class
@@ -2958,8 +2902,6 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
             refresh()
         elseif result == "withdrawn" then
             display(forever and L("Отклик отозван.") or L("Отклик отозван. Автоинвайт пропущен."))
-            refresh()
-        elseif result == "review" then
             refresh()
         end
     end

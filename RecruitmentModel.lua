@@ -69,7 +69,6 @@ local REPLY_WINDOW = 7 * DAY
 local HISTORY_LIFETIME = 30 * DAY
 local contactIntervals = { day = DAY, threeDays = 3 * DAY, week = 7 * DAY, month = 30 * DAY, never = math.huge }
 local CANDIDATE_LIMIT = 200
-local OTHER_REPLY_LIMIT = 50
 Model.CandidateLimit = CANDIDATE_LIMIT
 
 local isSecret = issecretvalue or function() return false end
@@ -217,8 +216,7 @@ function Model.New(settings)
         settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
     end
     if type(settings.history) ~= "table" then settings.history = {} end
-    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {},
-        otherReplies = {}, otherReplySequence = 0 }, Model)
+    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {} }, Model)
 end
 
 function Model:GetContactInterval()
@@ -576,7 +574,7 @@ local explicitInviteReplies = {
 }
 
 local withdrawnReplies = {
-    ["нет"] = true, ["нет спасибо"] = true,
+    ["нет"] = true, ["нет спасибо"] = true, ["не хочу"] = true,
     ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
     ["пока что не приглашай"] = true, ["пока не приглашай"] = true,
     ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
@@ -669,13 +667,6 @@ local function normalizedReply(value)
     return message
 end
 
-local function reviewText(value)
-    local message = cleanString(value)
-    if not message or #message > MESSAGE_LIMIT or message:find("[%c|]") or not validUTF8(message) then return end
-    message = trim(message)
-    if message ~= "" then return message end
-end
-
 local function clearReply(entry)
     entry.status, entry.message, entry.time = nil, nil, nil
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
@@ -684,25 +675,30 @@ local function clearReply(entry)
 end
 
 local function discardInvalidResponse(entry, oldKey, key, now)
+    local manuallyQueued = entry.manualReply == true
+    entry.manualReply = nil
     local validTime = timestamp(entry.time) and entry.time >= entry.contactedAt
         and (entry.time <= now + HISTORY_LIFETIME or replyReceiptClocks[entry] ~= nil)
     local sameIdentity = oldKey == key or (type(oldKey) == "string" and foldName(oldKey) == key)
     if sameIdentity and validTime then
         if entry.status == "dismissed" or entry.status == "invited" then
             entry.message, entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil, nil
-            entry.manualReply = nil
             return
         end
         if entry.status == "pending" and entry.time - entry.contactedAt < REPLY_WINDOW then
             local message, token = normalizedReply(entry.message)
             local publicConsent = explicitInviteReplies[token]
                 or (shortAnnouncementReplies[token] and entry.shortAnnouncementConsent == true)
-            local manual = entry.manualReply == true and entry.source ~= "announcement" and reviewText(entry.message)
-            if manual or (isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true)) then
-                entry.manualReply = manual and true or nil
+            if isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true) then
                 entry.message = message
                 entry.inviteAttempted = entry.inviteAttempted == true and true or nil
                 entry.inviteAttemptUncertain = entry.inviteAttempted and entry.inviteAttemptUncertain == true or nil
+                return
+            end
+            -- Keep an already attempted legacy invite closed when its review text is no longer eligible.
+            if manuallyQueued and entry.inviteAttempted == true then
+                entry.status, entry.message = "dismissed", nil
+                entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
                 return
             end
         end
@@ -969,25 +965,17 @@ function Model:RecordWhisper(name, now, elapsed, character)
 end
 
 local function finishReply(self, key, entry, now, status, elapsed)
-    entry.status, entry.message, entry.time = status, nil, math.max(entry.time or entry.contactedAt, now)
+    entry.status, entry.message, entry.time = status, nil, math.max(entry.time, now)
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
-    entry.shortAnnouncementConsent, entry.manualReply = nil, nil
+    entry.shortAnnouncementConsent = nil
     self.replies[key] = nil
-    self.otherReplies[key] = nil
     if timestamp(elapsed) then
         replyReceiptClocks[entry] = elapsed
         self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
     end
 end
 
-local function recentReviewContact(entry, now, elapsed)
-    if not entry or entry.status or entry.awaitingEcho or entry.source == "announcement" then return false end
-    local age = receiptAge(now, entry.contactedAt, elapsed, whisperReceiptClocks[entry])
-    return age >= 0 and age < SHORT_WHISPER_REPLY_WINDOW
-end
-
 local function queueReply(self, key, entry, message, now, elapsed)
-    self.otherReplies[key] = nil
     entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
     entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
     if timestamp(elapsed) then
@@ -998,66 +986,18 @@ local function queueReply(self, key, entry, message, now, elapsed)
     return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
 end
 
-function Model:GetOtherReplies(now, elapsed)
-    local list = {}
-    if not timestamp(now) then return list end
-    for key, record in pairs(self.otherReplies) do
-        if self.settings.history[key] == record.contact and recentReviewContact(record.contact, now, elapsed) then
-            list[#list + 1] = record
-        else
-            self.otherReplies[key] = nil
-        end
-    end
-    table.sort(list, function(a, b) return a.sequence > b.sequence end)
-    return list
-end
-
-function Model:RemoveOtherReply(record, now, elapsed, promote)
-    local key = record and Model.NameKey(record.name)
-    if not key or not timestamp(now) then return end
-    self:Prune(now, elapsed)
-    if self.otherReplies[key] ~= record then return end
-    self.otherReplies[key] = nil
-    local entry = self.settings.history[key]
-    if entry ~= record.contact or not recentReviewContact(entry, now, elapsed) then return end
-    if promote then
-        entry.manualReply = true
-        local age = receiptAge(now, entry.contactedAt, elapsed, whisperReceiptClocks[entry])
-        queueReply(self, key, entry, record.message, entry.contactedAt + math.floor(age), elapsed)
-    end
-    return true
-end
-
 function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
     local key = Model.NameKey(name)
     local message, replyKey = normalizedReply(text)
-    if not key or not message or not timestamp(now) then return nil end
-    if not replyKey and not self.settings.history[key] then return nil end
+    if not key or not replyKey or not timestamp(now) then return nil end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
-    if not replyKey then
-        local preview = recentReviewContact(entry, now, elapsed) and reviewText(message)
-        if preview then
-            local old = self.otherReplies[key]
-            if old and old.contact == entry and old.message == preview then return nil end
-            local list = self:GetOtherReplies(now, elapsed)
-            if #list >= OTHER_REPLY_LIMIT and not self.otherReplies[key] then
-                self.otherReplies[Model.NameKey(list[#list].name)] = nil
-            end
-            self.otherReplySequence = self.otherReplySequence + 1
-            self.otherReplies[key] = { name = entry.name, contact = entry, message = preview,
-                sequence = self.otherReplySequence, character = characterSnapshot(entry.character) }
-            return nil, "review"
-        end
-        return nil
-    end
     if withdrawnReplies[replyKey] then
         if entry and entry.status == "pending" and not entry.inviteAttempted
             and receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry]) >= 0 then
             finishReply(self, key, entry, now, "dismissed", elapsed)
             return nil, "withdrawn"
         end
-        if self:RemoveOtherReply(self.otherReplies[key], now, elapsed) then return nil, "withdrawn" end
         return nil
     end
     if entry and (entry.status or entry.awaitingEcho) then return nil end
@@ -1157,11 +1097,7 @@ local function resolveReply(self, name, now, status, elapsed)
     if not key or not timestamp(now) then return nil, L("Ответ уже отсутствует.") end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
-    local review = status == "invited" and self.otherReplies[key]
-    if not entry or (entry.status ~= "pending"
-        and not (review and review.contact == entry and recentReviewContact(entry, now, elapsed))) then
-        return nil, L("Ответ уже отсутствует.")
-    end
+    if not entry or entry.status ~= "pending" then return nil, L("Ответ уже отсутствует.") end
     finishReply(self, key, entry, now, status, elapsed)
     return true
 end

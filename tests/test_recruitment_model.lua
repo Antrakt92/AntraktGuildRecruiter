@@ -869,55 +869,42 @@ do
 end
 
 do
-    local settings = {}
-    local replies = Model.New(settings)
-    local name, second = "Manual Review", "Second Review"
-    local message = "а вы по вечерам играете?"
-    equal(replies:RecordReply("Stranger Review", message, now + 1), nil, "stranger whispers cannot enter review")
-    local attempt = assert(replies:BeginWhisper(name, now, 100))
-    replies:RecordReply(name, message, now + 1, false, 101)
-    equal(#replies:GetOtherReplies(now + 1, 101), 0, "an unconfirmed send cannot enter review")
-    assert(replies:ResolveWhisper(attempt, true, 102))
-    local reply, result = replies:RecordReply(name, message, now + 2, false, 103)
-    equal(reply, nil, "unrecognized text cannot enter the invite queue")
-    equal(result, "review", "confirmed recruitment contact enters review")
-    equal(replies:GetReplyCount(now + 2, 103), 0, "review does not count as a pending invitation")
-    equal(replies:NextInviteName(now + 2, 1800, 103), nil, "review cannot initiate an invite")
-    equal(replies:GetOtherReplies(now + 2, 103)[1].message, message, "original question stays visible")
-    equal(#Model.New(settings):GetOtherReplies(now + 2), 0, "unreviewed private messages are session-only")
-    local _, repeated = replies:RecordReply(name, message, now + 3, false, 104)
-    equal(repeated, nil, "identical review text is deduplicated")
-    assert(replies:RecordWhisper(second, now, 100))
-    replies:RecordReply(second, message, now + 3, false, 104)
-    local _, withdrawn = replies:RecordReply(second, "я уже в ги", now + 4, false, 105)
-    equal(withdrawn, "withdrawn", "a known refusal clears a review item")
-    equal(#replies:GetOtherReplies(now + 4, 105), 1, "other review items stay available")
-    assert(replies:RemoveOtherReply(replies:GetOtherReplies(now + 4, 105)[1], now + 4, 105, true))
-    equal(#replies:GetOtherReplies(now + 4, 105), 0, "promotion removes the review item")
-    equal(replies:GetReplies(now + 4, 105)[1].message, message, "manual promotion preserves the text")
-    equal(Model.New(settings):GetReplies(now + 4)[1].name, name, "a manually approved invite survives reload")
-    assert(replies:RecordWhisper("Expired Review", now, 100))
-    replies:RecordReply("Expired Review", message, now + 3, false, 104)
-    local expiring = replies:GetOtherReplies(now + 3, 104)[1]
-    equal(replies:RemoveOtherReply(expiring, now + 4, 1900, true), nil, "manual approval cannot use a stale review")
-    assert(replies:RecordWhisper("Recognized Later", now, 100))
-    replies:RecordReply("Recognized Later", message, now + 3, false, 104)
-    assert(replies:RecordReply("Recognized Later", "го к вам", now + 4, false, 105))
-    equal(#replies:GetOtherReplies(now + 4, 105), 0, "later consent supersedes the older question")
-
-    local clocked = Model.New({})
-    for index = 1, 51 do
-        local candidate = "Review Clock " .. index
-        local time = index < 50 and now + index or now - 900
-        assert(clocked:RecordWhisper(candidate, time, 200 + index * 2))
-        local _, added = clocked:RecordReply(candidate, message, time, false, 201 + index * 2)
-        equal(added, "review", "eligible review survives a wall-clock correction")
+    local name, message = "Indecisive Applicant", "а вы по вечерам играете?"
+    local replies = Model.New({})
+    assert(replies:RecordWhisper(name, now))
+    for _, text in ipairs({ message, "нет, не хочу)" }) do
+        local reply, result = replies:RecordReply(name, text, now + 1)
+        equal(reply, nil, "unrecognized text cannot enter the invite queue")
+        equal(result, nil, "unrecognized text does not produce a notification")
     end
-    local list = clocked:GetOtherReplies(now - 900, 305)
-    equal(#list, 50, "review list has a bounded size")
-    equal(list[1].name, "Review Clock 51", "newest review goes first even within one wall-clock second")
-    equal(list[2].name, "Review Clock 50", "a newer review survives a clock rollback")
-    equal(list[#list].name, "Review Clock 2", "only the oldest review is evicted")
+    equal(replies:GetReplyCount(now + 2), 0, "questions and refusals do not count as replies")
+    assert(replies:RecordReply(name, "да можно", now + 3), "later consent still enters the invite queue")
+    local _, withdrawal = replies:RecordReply(name, "нет, не хочу)", now + 4)
+    equal(withdrawal, "withdrawn", "an explicit refusal clears an active reply")
+
+    local settings = { history = {} }
+    for _, fixture in ipairs({
+        { name = "Legacy Question", text = message },
+        { name = "Legacy Attempted", text = message, attempted = true },
+        { name = "Legacy Consent", text = "да можно" },
+    }) do
+        settings.history[Model.NameKey(fixture.name)] = {
+            name = fixture.name, contactedAt = now, time = now + 1, status = "pending",
+            message = fixture.text, manualReply = true, inviteAttempted = fixture.attempted,
+        }
+    end
+    local reopened = Model.New(settings)
+    local pending = reopened:GetReplies(now + 2)
+    equal(#pending, 1, "only recognized legacy consent is kept")
+    equal(pending[1].name, "Legacy Consent", "recognized legacy consent keeps its recipient")
+    local question = settings.history[Model.NameKey("Legacy Question")]
+    equal(question.contactedAt, now, "the old contact still counts toward the cooldown")
+    equal(question.message, nil, "the old unmatched message is discarded")
+    equal(question.manualReply, nil, "retired review metadata is removed")
+    local attempted = settings.history[Model.NameKey("Legacy Attempted")]
+    equal(attempted.status, "dismissed", "an already attempted invitation remains closed")
+    equal(reopened:RecordReply(attempted.name, "да можно", now + 3), nil, "a closed invite cannot requeue")
+    assert(reopened:RecordReply(question.name, "да можно", now + 3), "the previous question does not suppress later consent")
 end
 
 local directSettings = {}
