@@ -1,5 +1,11 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.12.0 — 2026-12-03
+
+- **Other replies** shows unmatched messages from players you whispered in the last 30 minutes. Review a message and move it to the invitation list or dismiss it.
+- Added more Russian and English reply variants, including `ДА ДА`, `да, да`, `ЕС)`, `кидай ги`, `прив, хз можн посмотреть` and `yes yes`.
+- More requests to hold off, including “Нет, пока что не приглашай” and “Actually, please don't invite me”, clear the pending reply.
+
 ## 1.11.0 — 2026-12-03
 
 - Replies recognizes more Russian slang and common typos, including `приглос`, `привет, зови)`, `привет, ну давай)` and `привет, давй`. Common transliterations such as `davai`, `privet, davay` and `priglos` also work after a recent recruitment whisper.
