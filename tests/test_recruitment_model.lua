@@ -748,6 +748,28 @@ do
     equal(withdrawn, "withdrawn", "a smiley does not swallow a refusal after the greeting")
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    local messages = { "Привет, ну давай)", "Ну, давай!", "ладно, давай", "Хорошо, давай :)", "окей давай", "ну го", "ну погнали" }
+    for index, message in ipairs(messages) do
+        local name = "Casual Davai " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1), message)
+        equal(response.message, message, "display original casual assent")
+    end
+    equal(Model.New(settings):GetReplyCount(now + 2), #messages, "casual assents survive reload")
+    assert(replies:RecordWhisper("Casual Davai Qualified", now))
+    for _, message in ipairs({ "ну давай позже", "ладно давай завтра", "не ну давай", "ну давай?" }) do
+        equal(replies:RecordReply("Casual Davai Qualified", message, now + 1), nil, message)
+    end
+    equal(replies:RecordReply("Casual Davai Qualified", "ну давай", now + 1800), nil, "casual assent expires")
+    assert(replies:ReserveAnnouncement(now))
+    replies:ConfirmAnnouncement(now, true)
+    equal(replies:RecordReply("Casual Davai Stranger", messages[1], now + 1, true), nil,
+        "casual assent requires a recent recruitment whisper")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
