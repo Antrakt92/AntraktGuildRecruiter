@@ -797,6 +797,7 @@ if fullRuntime then
     if foreverInvite and arg[3] == "offline" then consent = "Привет, ну давай)" end
     if foreverInvite and arg[3] == "declined" then consent = "приглос" end
     if foreverInvite and arg[3] == "already-invited" then consent = "привет, зови)" end
+    if foreverInvite and arg[3] == "already-in-guild" then consent = "davai" end
     emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
     equal(#notices, 0)
     equal(replySounds, 0)

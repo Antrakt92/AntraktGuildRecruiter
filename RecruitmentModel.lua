@@ -484,6 +484,8 @@ local privateReplies = {
     ["приглос"] = true, ["приглас"] = true, ["приглосик"] = true,
     ["зови"] = true, ["позови"] = true, ["зови меня"] = true, ["позови меня"] = true,
     ["давй"] = true, ["двай"] = true, ["даваи"] = true, ["давайй"] = true,
+    ["davai"] = true, ["davay"] = true, ["davaj"] = true,
+    ["nu davai"] = true, ["nu davay"] = true, ["nu davaj"] = true,
     ["ну давай"] = true, ["ладно давай"] = true, ["хорошо давай"] = true,
     ["ок давай"] = true, ["окей давай"] = true, ["ну го"] = true, ["ну гоу"] = true, ["ну погнали"] = true,
     ["попробуем"] = true, ["ну попробуем"] = true, ["давай попробуем"] = true,
@@ -572,6 +574,7 @@ local withdrawnReplies = {
 
 local greetings = {
     ["привет"] = true, ["здравствуй"] = true, ["здравствуйте"] = true,
+    ["privet"] = true,
     ["хай"] = true, ["приветствую"] = true, ["добрый день"] = true, ["добрый вечер"] = true,
     ["доброе утро"] = true, ["приветик"] = true,
     ["hi"] = true, ["hey"] = true, ["hello"] = true, ["yo"] = true,
