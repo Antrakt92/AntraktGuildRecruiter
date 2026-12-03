@@ -670,6 +670,12 @@ if fullRuntime then
     click(badge.greet)
     equal(greetingClicks, 1)
     addon.DraftQuickGuildGreeting = originalGreeting
+    local originalEcho, observedEdit = addon.TrackQuickGreetingEcho
+    addon.TrackQuickGreetingEcho = function(edit) observedEdit = edit end
+    local sampleEdit = {}
+    preSendChat(preSendOwner, sampleEdit)
+    equal(observedEdit, sampleEdit)
+    addon.TrackQuickGreetingEcho = originalEcho
     equal(badge.quickReplies.attention, false)
     if not resumeAfterRelog then equal(badge.detail.text, "Остановлен") end
     equal(badge.invites.text, resumeAfterRelog and "Инвайты 0/7" or "Инвайты 0/0")

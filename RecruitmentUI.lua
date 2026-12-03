@@ -387,6 +387,7 @@ end
 local manualPreSend
 if EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
     manualPreSend = pcall(EventRegistry.RegisterCallback, EventRegistry, "ChatFrame.OnEditBoxPreSendText", function(_, edit)
+        if addon.TrackQuickGreetingEcho then addon.TrackQuickGreetingEcho(edit) end
         local record = state.manualEdit
         if not record or not record.pending or record.detached or isSecret(edit) or record.edit ~= edit then return end
         local getActive = Draft.GetActiveReader()

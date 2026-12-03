@@ -5,6 +5,7 @@ local Draft = addon.ChatDraft
 local model = addon and addon.RecruitmentModel
 local limit = 255
 local echoWait = 10
+local quickEchoLimit = 32
 local panelWidth, panelHeight = 460, 225
 local joinRetryDelays = { 1, 2, 4 }
 local quickGreetings = {
@@ -21,6 +22,7 @@ local quickGreetings = {
 }
 local queue, recent = {}, {}
 local retiredGreetings = {}
+local quickGreetingEchoUntil = {}
 local pendingClubEvents = {}
 local clearingDrafts = {}
 local guild, draft, deferredClear, db, panel
@@ -116,6 +118,38 @@ local function holdGreeting(record, now)
     if now < record.waitUntil then retiredGreetings[record.message] = record end
 end
 
+local function holdQuickGreeting(message)
+    local now, count, oldest, earliest = GetTime(), 0, nil, math.huge
+    for text, expires in pairs(quickGreetingEchoUntil) do
+        if expires <= now or text == message then
+            quickGreetingEchoUntil[text] = nil
+        else
+            count = count + 1
+            if expires < earliest then oldest, earliest = text, expires end
+        end
+    end
+    if count >= quickEchoLimit then quickGreetingEchoUntil[oldest] = nil end
+    quickGreetingEchoUntil[message] = now + echoWait
+end
+
+function addon.TrackQuickGreetingEcho(edit)
+    local record = quickDraft
+    if not record or not record.attemptedWrite or record.detached or isSecret(edit) or record.edit ~= edit then return end
+    local getActive = Draft.GetActiveReader()
+    if not getActive then return end
+    local ok, message = pcall(function()
+        if not Draft.Owns(record, getActive) then return end
+        local text = cleanString(edit:GetText())
+        local substitute = ChatFrameUtil and ChatFrameUtil.SubstituteChatMessageBeforeSend
+        if text and substitute then text = cleanString(substitute(text)) end
+        if model.IsPlainMessage(text) and Draft.Owns(record, getActive) then return text end
+    end)
+    if ok and message and quickDraft == record then
+        record.sentMessage = message
+        holdQuickGreeting(message)
+    end
+end
+
 if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(hooksecurefunc) == "function" then
     pcall(hooksecurefunc, ChatFrameUtil, "DeactivateChat", function(edit)
         if isSecret(edit) then return end
@@ -125,8 +159,10 @@ if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(h
             draft.waitUntil = draft.waitUntil or GetTime() + echoWait
         end
         if quickDraft and quickDraft.edit == edit then
-            quickDraft.detached = true
+            local record = quickDraft
             quickDraft = nil
+            record.detached = true
+            if record.attemptedWrite and not record.sentMessage then holdQuickGreeting(record.message) end
         end
         if deferredClear and deferredClear.edit == edit then deferredClear.detached = true end
         for record in pairs(clearingDrafts) do
@@ -167,7 +203,9 @@ end
 local function cancelQuickDraft()
     local record = quickDraft
     quickDraft = nil
-    if record then clearOwnedDraft(record, false) end
+    if record and record.attemptedWrite and not clearOwnedDraft(record, false) and not record.sentMessage then
+        holdQuickGreeting(record.message)
+    end
 end
 
 local function currentGuild()
@@ -386,12 +424,24 @@ function addon.DraftQuickGuildGreeting()
     end
     local locale = Locale.MessageLocale()
     local choices = quickGreetings[locale == "esMX" and "esES" or locale] or quickGreetings.enUS
-    local message = choices[math.random(#choices)]
     local readable, active = pcall(getActive)
     if not readable or isSecret(active) or active then
         notice(L("Сначала закрой текущий ввод в чате."))
         return false
     end
+    local now, available = GetTime(), {}
+    -- Both buttons send through the same chat box. A matching echo has no draft identifier.
+    for _, choice in ipairs(choices) do
+        if not (draft and draft.message == choice and (not draft.waitUntil or now < draft.waitUntil))
+            and not heldGreeting(choice, now) then
+            available[#available + 1] = choice
+        end
+    end
+    if #available == 0 then
+        notice(L("Ждём подтверждение предыдущего приветствия."))
+        return false
+    end
+    local message = available[math.random(#available)]
     if guildRevision ~= revision then return false end
     local edit = openGuildEditor(openChat, getActive)
     if not edit or not currentGuild() or guildRevision ~= revision then return false end
@@ -408,11 +458,14 @@ function addon.DraftQuickGuildGreeting()
         end
         return actual == message
     end)
-    if ok and verified and currentGuild() and quickDraft == record then
-        if edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
-        return quickDraft == record
+    if ok and verified and quickDraft == record and edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
+    if ok and verified and currentGuild() and quickDraft == record then return true end
+    if quickDraft == record then
+        cancelQuickDraft()
+    elseif not quickDraft and not draft then
+        -- Revocation can run before the client's SetText has finished writing.
+        clearOwnedDraft(record, false)
     end
-    if quickDraft == record then cancelQuickDraft() end
     notice(L("Не удалось подтвердить черновик. Проверь текст и канал чата."))
     return false
 end
@@ -436,7 +489,8 @@ local function prepare()
     local previous = draft
     if previous and not previous.attemptedWrite then return end
     if previous then holdGreeting(previous, now) end
-    if (previous and now < previous.waitUntil) or heldGreeting(message, now) then
+    if (previous and now < previous.waitUntil) or heldGreeting(message, now)
+        or (quickGreetingEchoUntil[message] or 0) > now then
         notice(L("Ждём подтверждение предыдущего приветствия."))
         return
     end
@@ -729,7 +783,8 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         local playerGUID = ok and cleanString(identity)
         local receivedAt = GetTime()
         if senderGUID and playerGUID and senderGUID == playerGUID and draft == record and ownsGreeting(record)
-            and draft == record and (not record.waitUntil or receivedAt < record.waitUntil) then
+            and draft == record and (not record.waitUntil or receivedAt < record.waitUntil)
+            and (quickGreetingEchoUntil[record.message] or 0) <= receivedAt then
             removeFirst(record.entry, record)
         end
     end

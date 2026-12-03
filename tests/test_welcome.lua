@@ -1362,4 +1362,88 @@ do
     math.random, C_ChatInfo, SendChatMessage = originalRandom, originalChatInfo, originalSend
 end
 
+do
+    local originalRandom = math.random
+    math.random = function() return 1 end
+    guild, guildClubID, activeChat = "Greeting Echo Isolation", 985, nil
+    event("PLAYER_GUILD_UPDATE")
+    assert(addon.Localization.SetMessageLanguage("ruRU"))
+    assert(addon.DraftQuickGuildGreeting())
+    local quickText = activeChat:GetText()
+    ChatFrameUtil.DeactivateChat(activeChat)
+    event("CHAT_MSG_SYSTEM", "Игрок Новичок вступил в гильдию.")
+    panel.editor:SetText(quickText)
+    panel.prepare:OnClick()
+    equal(activeChat, nil)
+    guildMessage(quickText, "Player-mine")
+    equal(panel.prepare.enabled, true)
+    now = now + 10
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), quickText)
+    ChatFrameUtil.DeactivateChat(activeChat)
+    assert(addon.DraftQuickGuildGreeting())
+    local nextQuickText = activeChat:GetText()
+    assert(nextQuickText ~= quickText, "a quick greeting must not match an outstanding welcome")
+    guildMessage(nextQuickText, "Player-mine")
+    equal(panel.prepare.enabled, true)
+    guildMessage(quickText, "Player-mine")
+    equal(panel.prepare.enabled, false)
+    math.random = originalRandom
+end
+
+do
+    local originalOpen = ChatFrameUtil.OpenChat
+    for _, phase in ipairs({ "write", "header" }) do
+        guild, guildClubID, activeChat = "Quick Draft Guild Switch", 986, nil
+        event("PLAYER_GUILD_UPDATE")
+        ChatFrameUtil.OpenChat = function(...)
+            local edit = originalOpen(...)
+            if phase == "write" then
+                local write = edit.SetText
+                function edit:SetText(text)
+                    if text ~= "" then
+                        guildClubID = 987
+                        event("PLAYER_GUILD_UPDATE")
+                    end
+                    write(self, text)
+                end
+            else
+                function edit:UpdateHeader()
+                    guildClubID = 987
+                end
+            end
+            return edit
+        end
+        assert(not addon.DraftQuickGuildGreeting())
+        equal(activeChat:GetText(), "")
+    end
+    ChatFrameUtil.OpenChat = originalOpen
+end
+
+do
+    guild, guildClubID, activeChat = "Edited Greeting Echo", 988, nil
+    event("PLAYER_GUILD_UPDATE")
+    assert(addon.DraftQuickGuildGreeting())
+    local edited = "Рад видеть вас в нашей гильдии!"
+    activeChat:SetText(edited)
+    if addon.TrackQuickGreetingEcho then addon.TrackQuickGreetingEcho(activeChat) end
+    ChatFrameUtil.DeactivateChat(activeChat)
+    event("CHAT_MSG_SYSTEM", "Игрок Участник Очереди вступил в гильдию.")
+    panel.editor:SetText(edited)
+    panel.prepare:OnClick()
+    equal(activeChat, nil)
+    guildMessage(edited, "Player-mine")
+    equal(panel.prepare.enabled, true)
+    now = now + 10
+    panel.prepare:OnClick()
+    equal(activeChat:GetText(), edited)
+    ChatFrameUtil.DeactivateChat(activeChat)
+    assert(addon.DraftQuickGuildGreeting())
+    activeChat:SetText(edited)
+    if addon.TrackQuickGreetingEcho then addon.TrackQuickGreetingEcho(activeChat) end
+    ChatFrameUtil.DeactivateChat(activeChat)
+    guildMessage(edited, "Player-mine")
+    equal(panel.prepare.enabled, true)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")
