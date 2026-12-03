@@ -12,8 +12,6 @@ Open **Guild statistics** in Guild Management to see the roster size, online cou
 
 **My stats** in the recruiter and `/grecruit stats` show your personal totals, including confirmed invites. Open **Guild Log** from there to see joins, departures, and removals, plus separate invitation and removal leaderboards. Rows show a class icon and level when the current roster has matching details. In **Advanced**, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, with or without commas.
 
-Open **Other replies** inside **Replies** to read messages that need a closer look. It shows the latest unmatched reply from each player you whispered within the last 30 minutes. **Queue for invite** moves the selected reply to the invitation list. The review list is cleared when you reload or switch guilds.
-
 In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
 
 ## Руководство на русском
@@ -35,8 +33,6 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 3. Нажми **Старт**. Готовое объявление уходит в «Общий» по этой кнопке. Если объявление ещё на паузе или канал недоступен, «Старт» сразу запускает поиск. Обычные нажатия клавиш и клики в мире продолжают поиск и обслуживают очередь. В обычном бою можно писать игрокам из готовой очереди и публиковать объявления, если WoW разрешает отправку. Новый поиск `/who` ждёт выхода из боя. На арене, на поле боя и при вводе текста сессия ждёт.
 4. Явные ответы в личку, например **+**, **go**, **да go**, **погнали, go**, **кидай**, **ну, попробуем** и **ginv**, появляются в **Ответах**. WoW Forever запрещает аддонам отправлять гильдейские приглашения. Выбери отклик, нажми **Выделить команду**, скопируй её и отправь в обычном игровом чате. Отклик исчезает из списка при отправке приглашения через WoW. Если старый отклик ещё висит, выбери **Закрыть отклик**.
 5. Нажми **Стоп**, чтобы закончить. Сворачивание сохраняет текущую сессию. После входа или `/reload` запущенная сессия продолжится при следующем подходящем игровом действии. Выбранный **Стоп** сохраняется до нового запуска.
-
-Кнопка **Другие ответы** внутри вкладки **Ответы** показывает последние нераспознанные сообщения от игроков, которым ты писал в последние 30 минут. Чтобы перенести отклик в очередь, выбери игрока и нажми **Добавить к инвайтам**. Список для просмотра очищается после перезагрузки интерфейса или смены гильдии.
 
 Если клиент не подтвердил личку, рекрутер делает паузу перед следующей отправкой. Для этого адресата действует выбранный срок повтора. Счётчик «Отправлено» увеличивается после подтверждения клиентом. Повторные сбои `/who` увеличивают паузу между запросами.
 
