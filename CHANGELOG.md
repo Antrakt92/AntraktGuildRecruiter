@@ -1,5 +1,14 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.9.0 — 2026-12-03
+
+- Recruit higher-level players first. As new search results arrive, eligible players move into level order, highest first.
+- See candidates in two columns, with each player's level and class icon. Hover for the class name and other available details.
+- In Guild statistics, see how many members match the selected level range, how many are online, and what share of the guild they represent.
+- Check guild activity over the last 1, 2, 7, or 30 days, or enter any period from 1 to 365 days. The summary distinguishes active members, inactive members, and members whose activity is unknown. Offline estimates use the finer time information WoW provides.
+- Candidate rows update as eligibility changes. Guild class rows show when opening the filtered roster is unavailable during combat.
+- If WoW blocks a guild invitation, the reply remains available to retry.
+
 ## 1.8.1 — 2026-12-02
 
 - Sending the prepared `/ginvite` command in WoW Forever closes that player's reply immediately. Copying the command keeps the reply open. On the compact panel, left-click **Replies** to select the command or right-click to open the list.
