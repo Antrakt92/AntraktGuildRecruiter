@@ -829,6 +829,7 @@ function Model:GetCandidates(now, elapsed)
                 name = candidate.name,
                 level = candidate.level,
                 class = candidate.class,
+                classFile = candidate.classFile,
             }
         end
     end

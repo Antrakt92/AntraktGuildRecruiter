@@ -3096,8 +3096,15 @@ do
         local name = ("Wheel Reply %02d"):format(index)
         local profile = namedProfile(name, 5)
         for key, entry in pairs(profile.history) do history[key] = entry end
-        candidates[index] = { name = ("Wheel Candidate %02d"):format(index), guild = "", level = 15 }
     end
+    for index = 1, 25 do
+        candidates[index] = {
+            name = ("Wheel Candidate %02d"):format(index), guild = "", level = 15,
+            class = "Друид", classFile = index == 2 and "DRUID" or nil,
+        }
+    end
+    local savedTexture = C_Texture
+    C_Texture = { GetAtlasInfo = function(atlas) return atlas == "classicon-druid" and {} or nil end }
     byClub["730"] = { announcementEnabled = false, history = history }
     guild, clubID, activeEdit = "Wheel Guild", 730, nil
     emit("PLAYER_GUILD_UPDATE")
@@ -3108,19 +3115,44 @@ do
         assert(frame.mouseWheelEnabled and frame.scripts.OnMouseWheel)
         frame.scripts.OnMouseWheel(frame, delta)
     end
-    local first = panel.rows[1]
+    local first, second, third = panel.rows[1], panel.rows[2], panel.rows[3]
+    equal(first.point[3], second.point[3], "two candidates share one line")
+    assert(first.point[2] + first.width < second.point[2], "candidate cells leave a visible gutter")
+    equal(first.point[2], third.point[2], "the third candidate starts the next line")
+    assert(first.point[3] > third.point[3])
+    equal(panel.rows[12].entry.name, "Wheel Candidate 12")
+    equal(first.classIcon.shown, false, "missing class data has no misleading icon")
+    equal(second.classIcon.shown, true)
+    equal(second.classIcon.atlas, "classicon-druid")
+    equal(second.replyLevel.text, "15")
+    equal(second.detail.shown, false)
+    equal(second.replyClass.shown, false)
+    second.scripts.OnEnter(second)
+    equal(GuildRecruiterForeverTooltip.text, "Wheel Candidate 02")
+    equal(GuildRecruiterForeverTooltip.tooltipLine, "15 · Друид")
+    click(second)
+    click(panel.primary)
+    local rightDraft = assert(activeEdit)
+    equal(rightDraft.target, "Wheel Candidate 02")
+    ChatFrameUtil.DeactivateChat(rightDraft)
     wheel(first, 1)
     equal(panel.pages.text, "1 / 3")
-    wheel(first, -1)
-    equal(first.entry.name, "Wheel Candidate 07")
-    click(panel.next)
+    wheel(second, -1)
     equal(first.entry.name, "Wheel Candidate 13")
+    equal(GuildRecruiterForeverTooltip.shown, false, "paging clears the recycled cell's tooltip")
+    click(panel.next)
+    equal(first.entry.name, "Wheel Candidate 25")
+    equal(second:IsShown(), false, "the odd final candidate has no phantom neighbor")
+    assert(panel.preview.point[3] < first.point[3] - first.height)
     wheel(first, -1)
     equal(panel.pages.text, "3 / 3")
     wheel(first, 1)
     equal(panel.pages.text, "2 / 3")
     click(panel.navigation.replies)
     equal(panel.pages.text, "1 / 3")
+    equal(first.width, 384, "replies remain a single full-width list")
+    equal(first.point[2], second.point[2])
+    equal(panel.rows[7]:IsShown(), false, "replies retain the six-row page size")
     wheel(panel.detailsView, -1)
     equal(panel.pages.text, "2 / 3")
     equal(first.entry.name, "Wheel Reply 07")
@@ -3131,11 +3163,12 @@ do
     equal(sent.target, "Wheel Candidate 01")
     ChatFrameUtil.DeactivateChat(sent)
     wheel(first, -1)
-    equal(first.entry.name, "Wheel Candidate 07")
+    equal(first.entry.name, "Wheel Candidate 13")
     emit("CHAT_MSG_WHISPER_INFORM", sent.text, sent.target)
-    equal(first.entry.name, "Wheel Candidate 08")
+    equal(first.entry.name, "Wheel Candidate 14")
     click(panel.primary)
     equal(activeEdit.target, first.entry.name)
+    C_Texture = savedTexture
 end
 do
     local profile = { recruitmentActive = true, announcementTemplate = string.rep("a", 245) .. "{guild}" }
