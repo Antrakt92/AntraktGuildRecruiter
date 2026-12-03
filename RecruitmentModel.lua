@@ -481,9 +481,15 @@ local affirmativeReplies = {
 }
 local privateReplies = {
     ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
+    ["попробуем"] = true, ["ну попробуем"] = true, ["давай попробуем"] = true,
+    ["ну давай попробуем"] = true, ["давайте попробуем"] = true, ["можно попробовать"] = true,
+    ["давай попробую"] = true, ["я попробую"] = true, ["кидай попробуем"] = true,
     ["i'm in"] = true, ["im in"] = true, ["i am in"] = true,
     ["i'm down"] = true, ["im down"] = true, ["sounds good"] = true,
     ["go ahead"] = true, ["go for it"] = true, ["let's go"] = true, ["lets go"] = true, ["let's do it"] = true,
+    ["let's try"] = true, ["lets try"] = true, ["well let's try"] = true, ["let's try it"] = true,
+    ["let's give it a try"] = true, ["lets give it a try"] = true, ["i'll give it a try"] = true,
+    ["let's give it a shot"] = true, ["i'll give it a shot"] = true,
 }
 
 local shortAnnouncementReplies = {
