@@ -819,7 +819,7 @@ do
         "да можно", "Привет, да, можно!)", "го потраим)", "Привет, ГО, ПОТРАИМ!",
         "ну я не отказался бы от ги)", "Привет, ну, я не отказалась бы от ги!",
         "я бы не отказался от ги", "я бы не отказалась от ги",
-        "привет, а давай", "Привет! А ДАВАЙ)", "а давай" }
+        "привет, а давай", "Привет! А ДАВАЙ)", "а давай", "Привет. Да, давай", "ДА ДАВАЙ!)" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
         "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз",
@@ -866,6 +866,8 @@ do
         "indirect assent needs a recent whisper")
     equal(announcement:RecordReply("Public Casual Offer", "привет, а давай", now + 1, true), nil,
         "casual assent with a greeting needs a recent whisper")
+    equal(announcement:RecordReply("Public Repeated Assent", "Привет. Да, давай", now + 1, true), nil,
+        "repeated casual assent needs a recent whisper")
     equal(announcement:RecordReply("Public No Objection", "Привет, не против", now + 1, true), nil,
         "no objection without an explicit request needs a recent whisper")
     assert(announcement:RecordReply("Public Explicit Reply", "+, кинь инвайт", now + 1, true))
@@ -877,7 +879,8 @@ do
         "не против завтра", "не против, но не сейчас", "не против?", "да можно позже", "да можно?",
         "го потраим потом", "го потраим?", "не го потраим", "потраим",
         "ну я не отказался бы от ги позже", "я бы не отказался от пати", "ну я отказался бы от ги",
-        "а давай потом", "привет, а давай?", "привет, а давай в пати" }) do
+        "а давай потом", "привет, а давай?", "привет, а давай в пати",
+        "привет. да, давай завтра", "да, давай?", "да, давай в пати" }) do
         local name = "Other Context Audit " .. index
         assert(replies:RecordWhisper(name, now))
         equal(replies:RecordReply(name, message, now + 1), nil, message)
