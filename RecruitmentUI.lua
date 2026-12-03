@@ -470,6 +470,8 @@ local function refresh()
     local isCandidate = state.tab == "candidates"
     local timestamp, elapsed = now(), runtimeClock()
     local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
+    if state.refreshRevision ~= revision then return end
+    if not isCandidate then state.displayedReplyCount = #list end
     local columns = isCandidate and candidateColumns or 1
     local pageSize = isCandidate and candidatePageSize or detailRowsPerPage
     local pages = math.max(1, math.ceil(#list / pageSize))
@@ -477,6 +479,7 @@ local function refresh()
     local first = (state.page - 1) * pageSize + 1
     local last = math.min(first + pageSize - 1, #list)
     resizePanel(math.ceil((last - first + 1) / columns), isCandidate)
+    if state.refreshRevision ~= revision then return end
     local selected
     for index = first, last do
         local entry = list[index]
@@ -865,7 +868,9 @@ local function search(automated)
                 refresh()
                 return
             end
-            local candidates, note = scan:Accept(range, rows, total, observedAt or elapsed)
+            local candidates, note = scan:Accept(range, rows, total, observedAt or elapsed, function(name)
+                return model:CanContact(name, timestamp, elapsed)
+            end)
             if state.search ~= ticket then return end
             state.search = nil
             if ticket.cancelled or state.session ~= ticket.owner then refresh() return end
@@ -1341,7 +1346,7 @@ local function paintSessionToggle(control, running, available)
     if changed then tintButton(control, false) end
 end
 
-paintSession = function(compactOnly)
+paintSession = function(compactOnly, replyCount)
     if not panel or not state.session then return end
     local action, data, available = sessionView()
     local session = state.session
@@ -1351,7 +1356,7 @@ paintSession = function(compactOnly)
     local inviteTargets = addon.GetPersonalGuildInviteTargets and addon.GetPersonalGuildInviteTargets(state.guildKey)
     local inviteTotal = stats and tostring(state.model:GetGuildInviteTotal(stats, inviteFloor, inviteTargets)) or "—"
     local whisperTotal = stats and stats.whispers + stats.recoveredWhispers or 0
-    local replyCount = state.model:GetReplyCount(timestamp, elapsed)
+    replyCount = replyCount or state.model:GetReplyCount(timestamp, elapsed)
     local labelText = state.guild and actionLabel(action, data) or L("Ты пока не состоишь в гильдии")
     panel.sessionStatus:SetText(labelText)
     panel.sessionDot:SetColorTexture(0.40, session.running and 0.85 or 0.49,
@@ -1730,7 +1735,7 @@ resizePanel = function(rowCount, candidateView)
     if panel.currentHeight == height then return end
     panel.currentHeight = height
     panel:SetSize(panelWidth, height)
-    if not listBottom then return end
+    if not listBottom or panel.currentHeight ~= height then return end
     for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.command }) do
         item:ClearAllPoints()
     end
@@ -1745,16 +1750,21 @@ local function updateVisibleStatus(self, elapsed)
     self.elapsed = (self.elapsed or 0) + elapsed
     if self.elapsed < 0.5 then return end
     self.elapsed = 0
-    if self == panel and panel.detailsView:IsShown() and state.tab == "candidates" and state.session then
-        local timestamp = runtimeClock()
-        for _, row in ipairs(panel.rows) do
-            if row.entry and row.candidateStatus ~= candidateRowStatus(row.entry.name, timestamp) then
-                refresh()
-                return
+    local replyCount
+    if self == panel and panel.detailsView:IsShown() and state.session then
+        if state.tab == "replies" then
+            replyCount = state.model:GetReplyCount(now(), runtimeClock())
+            if replyCount ~= state.displayedReplyCount then return refresh() end
+        elseif state.tab == "candidates" then
+            local timestamp = runtimeClock()
+            for _, row in ipairs(panel.rows) do
+                if row.entry and row.candidateStatus ~= candidateRowStatus(row.entry.name, timestamp) then
+                    return refresh()
+                end
             end
         end
     end
-    paintSession()
+    paintSession(nil, replyCount)
 end
 
 local recruiterTooltip

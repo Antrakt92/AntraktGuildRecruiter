@@ -3613,4 +3613,66 @@ do
         end
     end
 end
+do
+    clock = 7000000
+    local name = "Expired Reply Applicant"
+    guild, clubID, guildMembership = "Guild for Aged Replies", 12098, true
+    local model = addon.RecruitmentModel
+    local recordedAt = GetServerTime() - (30 * 86400) + 1
+    byClub[tostring(clubID)] = { history = {
+        [model.NameKey(name)] = { name = name, contactedAt = recordedAt, time = recordedAt,
+            status = "pending", message = "yes" },
+    } }
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("replies"))
+    local replyCount = addon.Localization.Text("Ответы (%d)")
+    equal(panel.navigation.replies.text, replyCount:format(1))
+    equal(panel.rows[1].entry.name, name)
+    clock = clock + 2
+    panel.scripts.OnUpdate(panel, 0.6)
+    equal(panel.navigation.replies.text, replyCount:format(0))
+    assert(not panel.rows[1]:IsShown() and not panel.primary:IsShown() and not panel.command:IsShown(),
+        "expired replies and their actions disappear when the visible count changes")
+end
+do
+    local highName, lowName = "Recently Contacted", "Uncontacted Candidate"
+    guild, clubID, guildMembership = "Guild for Capped Searches", 12099, true
+    local model = addon.RecruitmentModel
+    byClub[tostring(clubID)] = { minimum = 1, maximum = 2, history = {
+        [model.NameKey(highName)] = { name = highName, contactedAt = GetServerTime() - 10 },
+    } }
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    local newScan = addon.RecruitmentScan.New
+    addon.RecruitmentScan.New = function(signature, low, high, suffix)
+        return newScan(signature, low, high, suffix, { pageLimit = 2, candidateLimit = 1 })
+    end
+    click(panel.search)
+    addon.RecruitmentScan.New = newScan
+    equal(searchFilter, "1-2")
+    searchCallback({ { name = highName, guild = "", level = 2 } }, nil, 2)
+    assert(not panel.rows[1]:IsShown(), "recently contacted player stays off the list")
+    advance(1)
+    click(panel.search)
+    equal(searchFilter, "1-1")
+    searchCallback({ { name = lowName, guild = "", level = 1 } }, nil, 1)
+    assert(panel.rows[1]:IsShown(), "eligible candidate survives a capped search despite blocked higher levels")
+    equal(panel.rows[1].entry.name, lowName)
+    assert(panel.primary:IsEnabled(), "the eligible candidate can be contacted")
+
+    emit("CHAT_MSG_WHISPER", "yes", highName)
+    equal(panel.navigation.replies.text, addon.Localization.Text("Ответы (%d)"):format(1))
+    local oldHeight, oldButtonY = panel.height, panel.primary.point[3]
+    local nativeSize = panel.SetSize
+    panel.SetSize = function(self, width, height)
+        self.SetSize = nativeSize
+        nativeSize(self, width, height)
+        assert(addon.OpenRecruitment("candidates"))
+    end
+    assert(not addon.OpenRecruitment("replies"), "a newer navigation request supersedes Replies")
+    assert(panel.navigation.candidates.selected and panel.height == oldHeight)
+    equal(panel.rows[1].entry.name, lowName, "superseded Replies paint cannot overwrite the Candidates row")
+    equal(panel.primary.text, addon.Localization.Text("Подготовить личку"))
+    equal(panel.primary.point[3], oldButtonY, "the newer view keeps its button anchor")
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

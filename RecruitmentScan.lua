@@ -126,12 +126,19 @@ local function byLevel(a, b)
     return Model.CandidateBefore(a.row, b.row)
 end
 
-local function candidateList(scan)
+local function candidateList(scan, canContact)
     local records = {}
     for _, entry in pairs(scan.candidates) do records[#records + 1] = entry end
     local capped = #records > scan.candidateLimit
     if capped then
+        local eligible = {}
+        if canContact then
+            for _, entry in ipairs(records) do
+                eligible[entry] = canContact(entry.row.name) == true
+            end
+        end
         table.sort(records, function(a, b)
+            if eligible[a] ~= eligible[b] then return eligible[a] end
             if a.row.level == b.row.level and a.at ~= b.at then return a.at > b.at end
             return byLevel(a, b)
         end)
@@ -146,7 +153,7 @@ local function candidateList(scan)
     return result, capped
 end
 
-function Scan:Accept(range, rows, total, now)
+function Scan:Accept(range, rows, total, now, canContact)
     if not range or range ~= self:Next() or not timestamp(now)
         or (self.lastAt and now < self.lastAt) then
         return nil, L("Этот ответ /who устарел. Повтори текущий диапазон.")
@@ -188,7 +195,7 @@ function Scan:Accept(range, rows, total, now)
         self.unreadRows = self.unreadRows or (incomplete and not capped)
     end
 
-    local result, listCapped = candidateList(self)
+    local result, listCapped = candidateList(self, canContact)
     local note, nextRange = "", self:Next()
     if nextRange then
         note = (L(" Следующий диапазон: %d–%d.")):format(nextRange.low, nextRange.high)
