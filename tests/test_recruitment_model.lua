@@ -809,7 +809,7 @@ do
         "ok, happy to join", "hi, i'm down to join", "+, давай попробуем", "ЕС)", "EC)", "Привет, йес!" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
-        "well, invite me into your guild" }
+        "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз" }
     for _, group in ipairs({ { casual, "Casual Audit ", now + 1 }, { explicit, "Explicit Audit ", now + 1900 } }) do
         for index, message in ipairs(group[1]) do
             local name = group[2] .. index
@@ -821,7 +821,7 @@ do
     equal(reopened:GetReplyCount(now + 1901), #casual + #explicit, "both groups survive reload")
     for index, message in ipairs({ "Да, но позже", "го, но не приглашай", "go, don't invite me yet",
         "sure, but after raid", "Привет, скинь инвайт позже", "Invite me later, please",
-        "да, окей, но не сегодня", "Maybe later" }) do
+        "да, окей, но не сегодня", "Maybe later", "не кидай ги", "кидай ги позже" }) do
         local name = "Deferred Audit " .. index
         assert(reopened:RecordWhisper(name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
@@ -839,9 +839,10 @@ do
     equal(announcement:RecordReply("Public Cyrillic Yes", "ЕС)", now + 1, true), nil, "Cyrillic spelling needs a recent whisper")
     equal(announcement:RecordReply("Public Latin Yes", "EC)", now + 1, true), nil, "Latin spelling needs a recent whisper")
     assert(announcement:RecordReply("Public Explicit Reply", "+, кинь инвайт", now + 1, true))
+    assert(announcement:RecordReply("Public Guild Slang", "кидай ги", now + 1, true))
     for index, message in ipairs({ "го, пригласи друга", "+, invite my friend", "sure, but invite me tomorrow",
         "да, но позже, кидай инвайт", "привет, можно в гильдию после рейда?", "no, +, send me an invite",
-        "ес потом", "EC?", "не йес" }) do
+        "ес потом", "EC?", "не йес", "кидай ги завтра" }) do
         local name = "Other Context Audit " .. index
         assert(replies:RecordWhisper(name, now))
         equal(replies:RecordReply(name, message, now + 1), nil, message)
