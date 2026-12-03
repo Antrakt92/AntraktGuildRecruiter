@@ -807,10 +807,13 @@ do
     local replies = Model.New(settings)
     local casual = { "Привет, я в деле", "принимай)", "хай, zovi", "privet, priglos", "hey, I'm game",
         "ok, happy to join", "hi, i'm down to join", "+, давай попробуем", "ЕС)", "EC)", "Привет, йес!",
-        "прив, хз можн посмотреть", "Прив! Можно посмотреть)", "хз, можно глянуть" }
+        "прив, хз можн посмотреть", "Прив! Можно посмотреть)", "хз, можно глянуть",
+        "Привет, я бы вступил", "давай, гляну", "privet, kin inv", "davai, zovi", "hochu v gi", "mozhno k vam?",
+        "I'm still keen to join", "I'd be up for joining", "I'll join if you've got room", "inv when you can" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
-        "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз" }
+        "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз",
+        "если есть место, кидай инвайт", "принимайте в ги", "го к вам", "could you add me to the guild?" }
     for _, group in ipairs({ { casual, "Casual Audit ", now + 1 }, { explicit, "Explicit Audit ", now + 1900 } }) do
         for index, message in ipairs(group[1]) do
             local name = group[2] .. index
@@ -822,7 +825,8 @@ do
     equal(reopened:GetReplyCount(now + 1901), #casual + #explicit, "both groups survive reload")
     for index, message in ipairs({ "Да, но позже", "го, но не приглашай", "go, don't invite me yet",
         "sure, but after raid", "Привет, скинь инвайт позже", "Invite me later, please",
-        "да, окей, но не сегодня", "Maybe later", "не кидай ги", "кидай ги позже" }) do
+        "да, окей, но не сегодня", "Maybe later", "не кидай ги", "кидай ги позже", "я пока подумаю",
+        "отпишусь после данжа", "я уже в ги", "give me a minute", "I'll get back to you", "already in a guild" }) do
         local name = "Deferred Audit " .. index
         assert(reopened:RecordWhisper(name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
@@ -851,6 +855,43 @@ do
         assert(replies:RecordWhisper(name, now))
         equal(replies:RecordReply(name, message, now + 1), nil, message)
     end
+end
+
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    local name, second = "Manual Review", "Second Review"
+    local message = "а вы по вечерам играете?"
+    equal(replies:RecordReply("Stranger Review", message, now + 1), nil, "stranger whispers cannot enter review")
+    local attempt = assert(replies:BeginWhisper(name, now, 100))
+    replies:RecordReply(name, message, now + 1, false, 101)
+    equal(#replies:GetOtherReplies(now + 1, 101), 0, "an unconfirmed send cannot enter review")
+    assert(replies:ResolveWhisper(attempt, true, 102))
+    local reply, result = replies:RecordReply(name, message, now + 2, false, 103)
+    equal(reply, nil, "unrecognized text cannot enter the invite queue")
+    equal(result, "review", "confirmed recruitment contact enters review")
+    equal(replies:GetReplyCount(now + 2, 103), 0, "review does not count as a pending invitation")
+    equal(replies:NextInviteName(now + 2, 1800, 103), nil, "review cannot initiate an invite")
+    equal(replies:GetOtherReplies(now + 2, 103)[1].message, message, "original question stays visible")
+    equal(#Model.New(settings):GetOtherReplies(now + 2), 0, "unreviewed private messages are session-only")
+    local _, repeated = replies:RecordReply(name, message, now + 3, false, 104)
+    equal(repeated, nil, "identical review text is deduplicated")
+    assert(replies:RecordWhisper(second, now, 100))
+    replies:RecordReply(second, message, now + 3, false, 104)
+    local _, withdrawn = replies:RecordReply(second, "я уже в ги", now + 4, false, 105)
+    equal(withdrawn, "withdrawn", "a known refusal clears a review item")
+    equal(#replies:GetOtherReplies(now + 4, 105), 1, "other review items stay available")
+    assert(replies:RemoveOtherReply(name, now + 4, 105, true))
+    equal(#replies:GetOtherReplies(now + 4, 105), 0, "promotion removes the review item")
+    equal(replies:GetReplies(now + 4, 105)[1].message, message, "manual promotion preserves the text")
+    equal(Model.New(settings):GetReplies(now + 4)[1].name, name, "a manually approved invite survives reload")
+    assert(replies:RecordWhisper("Expired Review", now, 100))
+    replies:RecordReply("Expired Review", message, now + 3, false, 104)
+    equal(replies:RemoveOtherReply("Expired Review", now + 4, 1900, true), nil, "manual approval cannot use a stale review")
+    assert(replies:RecordWhisper("Recognized Later", now, 100))
+    replies:RecordReply("Recognized Later", message, now + 3, false, 104)
+    assert(replies:RecordReply("Recognized Later", "го к вам", now + 4, false, 105))
+    equal(#replies:GetOtherReplies(now + 4, 105), 0, "later consent supersedes the older question")
 end
 
 local directSettings = {}

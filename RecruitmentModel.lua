@@ -69,6 +69,7 @@ local REPLY_WINDOW = 7 * DAY
 local HISTORY_LIFETIME = 30 * DAY
 local contactIntervals = { day = DAY, threeDays = 3 * DAY, week = 7 * DAY, month = 30 * DAY, never = math.huge }
 local CANDIDATE_LIMIT = 200
+local OTHER_REPLY_LIMIT = 50
 Model.CandidateLimit = CANDIDATE_LIMIT
 
 local isSecret = issecretvalue or function() return false end
@@ -216,7 +217,7 @@ function Model.New(settings)
         settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
     end
     if type(settings.history) ~= "table" then settings.history = {} end
-    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {} }, Model)
+    return setmetatable({ settings = settings, candidates = {}, candidatesByKey = {}, otherReplies = {} }, Model)
 end
 
 function Model:GetContactInterval()
@@ -485,10 +486,12 @@ local privateReplies = {
     ["приглос"] = true, ["приглас"] = true, ["приглосик"] = true,
     ["зови"] = true, ["позови"] = true, ["зови меня"] = true, ["позови меня"] = true,
     ["принимай"] = true, ["забирай"] = true, ["я в деле"] = true,
+    ["я бы вступил"] = true, ["я бы вступила"] = true, ["давай гляну"] = true,
     ["zovi"] = true, ["pozovi"] = true, ["priglos"] = true, ["priglasi"] = true,
     ["давй"] = true, ["двай"] = true, ["даваи"] = true, ["давайй"] = true,
     ["davai"] = true, ["davay"] = true, ["davaj"] = true,
     ["nu davai"] = true, ["nu davay"] = true, ["nu davaj"] = true,
+    ["kin inv"] = true, ["davai zovi"] = true, ["hochu v gi"] = true, ["mozhno k vam?"] = true,
     ["ну давай"] = true, ["ладно давай"] = true, ["хорошо давай"] = true,
     ["ок давай"] = true, ["окей давай"] = true, ["ну го"] = true, ["ну гоу"] = true, ["ну погнали"] = true,
     ["попробуем"] = true, ["ну попробуем"] = true, ["давай попробуем"] = true,
@@ -507,6 +510,8 @@ local privateReplies = {
     ["i'm up for it"] = true, ["im up for it"] = true, ["sure thing"] = true, ["i'm interested"] = true,
     ["i'm game"] = true, ["im game"] = true, ["happy to join"] = true,
     ["i'm down to join"] = true, ["im down to join"] = true,
+    ["i'm still keen to join"] = true, ["i'd be up for joining"] = true,
+    ["i'll join if you've got room"] = true, ["inv when you can"] = true,
     ["could you send me an invite"] = true, ["could you send me an invite?"] = true,
     ["can i get an invite"] = true, ["can i get an invite?"] = true, ["i'd like an invite"] = true,
 }
@@ -531,6 +536,7 @@ local explicitInviteReplies = {
     ["можно к вам в гильдию"] = true, ["можно к вам в гильдию?"] = true,
     ["зови в гильдию"] = true, ["прими в гильдию"] = true, ["возьмёте в гильдию?"] = true,
     ["зови в ги"] = true, ["позови в гильдию"] = true, ["позови в ги"] = true,
+    ["принимайте в ги"] = true, ["го к вам"] = true, ["если есть место кидай инвайт"] = true,
     ["возьмете в гильдию?"] = true,
     ["скинь инвайт"] = true, ["скинь инв"] = true, ["скидывай инвайт"] = true, ["киньте инвайт"] = true,
     ["кинь приглос"] = true, ["кидай приглос"] = true, ["скинь приглос"] = true,
@@ -560,6 +566,7 @@ local explicitInviteReplies = {
     ["guild invite me"] = true, ["inv to guild"] = true, ["guild inv to me"] = true,
     ["ginvite me"] = true, ["invite me into your guild"] = true,
     ["add me to the guild"] = true, ["add me to your guild"] = true,
+    ["could you add me to the guild?"] = true, ["could you add me to the guild"] = true,
     ["can i get a guild invite"] = true, ["can i get a guild invite?"] = true,
     ["could you send me a guild invite"] = true, ["could you send me a guild invite?"] = true,
 }
@@ -576,6 +583,7 @@ local withdrawnReplies = {
     ["передумал"] = true, ["передумала"] = true, ["не сейчас"] = true, ["пока не надо"] = true,
     ["позже"] = true, ["потом"] = true, ["не сегодня"] = true, ["после рейда"] = true,
     ["давай позже"] = true, ["давай потом"] = true, ["пригласи позже"] = true, ["скинь инвайт позже"] = true,
+    ["я пока подумаю"] = true, ["отпишусь после данжа"] = true, ["я уже в ги"] = true, ["я уже в гильдии"] = true,
     ["ne seichas"] = true, ["ne priglashai"] = true, ["davai pozhe"] = true,
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
@@ -584,6 +592,7 @@ local withdrawnReplies = {
     ["don't send an invite"] = true, ["do not send an invite"] = true,
     ["not yet"] = true, ["not now"] = true, ["hold off"] = true,
     ["later"] = true, ["maybe later"] = true, ["not today"] = true, ["after raid"] = true,
+    ["give me a minute"] = true, ["i'll get back to you"] = true, ["already in a guild"] = true,
     ["invite me later"] = true, ["send me an invite later"] = true, ["can you invite me later?"] = true,
     ["changed my mind"] = true, ["i changed my mind"] = true,
 }
@@ -654,10 +663,17 @@ local function normalizedReply(value)
     return message
 end
 
+local function reviewText(value)
+    local message = cleanString(value)
+    if not message or #message > MESSAGE_LIMIT or message:find("[%c|]") or not validUTF8(message) then return end
+    message = trim(message)
+    if message ~= "" then return message end
+end
+
 local function clearReply(entry)
     entry.status, entry.message, entry.time = nil, nil, nil
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
-    entry.shortAnnouncementConsent = nil
+    entry.shortAnnouncementConsent, entry.manualReply = nil, nil
     replyReceiptClocks[entry] = nil
 end
 
@@ -668,13 +684,16 @@ local function discardInvalidResponse(entry, oldKey, key, now)
     if sameIdentity and validTime then
         if entry.status == "dismissed" or entry.status == "invited" then
             entry.message, entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil, nil
+            entry.manualReply = nil
             return
         end
         if entry.status == "pending" and entry.time - entry.contactedAt < REPLY_WINDOW then
             local message, token = normalizedReply(entry.message)
             local publicConsent = explicitInviteReplies[token]
                 or (shortAnnouncementReplies[token] and entry.shortAnnouncementConsent == true)
-            if isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true) then
+            local manual = entry.manualReply == true and entry.source ~= "announcement" and reviewText(entry.message)
+            if manual or (isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true)) then
+                entry.manualReply = manual and true or nil
                 entry.message = message
                 entry.inviteAttempted = entry.inviteAttempted == true and true or nil
                 entry.inviteAttemptUncertain = entry.inviteAttempted and entry.inviteAttemptUncertain == true or nil
@@ -946,7 +965,7 @@ end
 local function finishReply(self, key, entry, now, status, elapsed)
     entry.status, entry.message, entry.time = status, nil, math.max(entry.time, now)
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
-    entry.shortAnnouncementConsent = nil
+    entry.shortAnnouncementConsent, entry.manualReply = nil, nil
     self.replies[key] = nil
     if timestamp(elapsed) then
         replyReceiptClocks[entry] = elapsed
@@ -954,18 +973,87 @@ local function finishReply(self, key, entry, now, status, elapsed)
     end
 end
 
+local function recentReviewContact(entry, now, elapsed)
+    if not entry or entry.status or entry.awaitingEcho or entry.source == "announcement" then return false end
+    local age = receiptAge(now, entry.contactedAt, elapsed, whisperReceiptClocks[entry])
+    return age >= 0 and age < SHORT_WHISPER_REPLY_WINDOW
+end
+
+local function queueReply(self, key, entry, message, now, elapsed)
+    self.otherReplies[key] = nil
+    entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
+    entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
+    if timestamp(elapsed) then
+        replyReceiptClocks[entry] = elapsed
+        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
+    end
+    self.replies[key] = entry
+    return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
+end
+
+function Model:GetOtherReplies(now, elapsed)
+    local list = {}
+    if not timestamp(now) then return list end
+    for key, record in pairs(self.otherReplies) do
+        if self.settings.history[key] == record.contact and recentReviewContact(record.contact, now, elapsed) then
+            list[#list + 1] = record
+        else
+            self.otherReplies[key] = nil
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.time == b.time then return a.name < b.name end
+        return a.time > b.time
+    end)
+    return list
+end
+
+function Model:RemoveOtherReply(name, now, elapsed, promote)
+    local key = Model.NameKey(name)
+    if not key or not timestamp(now) then return end
+    self:Prune(now, elapsed)
+    local record = self.otherReplies[key]
+    if not record then return end
+    self.otherReplies[key] = nil
+    local entry = self.settings.history[key]
+    if entry ~= record.contact or not recentReviewContact(entry, now, elapsed) then return end
+    if promote then
+        entry.manualReply = true
+        local age = receiptAge(now, entry.contactedAt, elapsed, whisperReceiptClocks[entry])
+        queueReply(self, key, entry, record.message, entry.contactedAt + math.floor(age), elapsed)
+    end
+    return true
+end
+
 function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
     local key = Model.NameKey(name)
     local message, replyKey = normalizedReply(text)
-    if not key or not timestamp(now) or not (isAffirmativeReply(replyKey) or withdrawnReplies[replyKey]) then return nil end
+    if not key or not message or not timestamp(now) then return nil end
+    if not replyKey and not self.settings.history[key] then return nil end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
+    if not replyKey then
+        local preview = recentReviewContact(entry, now, elapsed) and reviewText(message)
+        if preview then
+            local old = self.otherReplies[key]
+            if old and old.contact == entry and old.message == preview then return nil end
+            local list = self:GetOtherReplies(now, elapsed)
+            if #list >= OTHER_REPLY_LIMIT and not self.otherReplies[key] then
+                self.otherReplies[Model.NameKey(list[#list].name)] = nil
+            end
+            self.otherReplies[key] = { name = entry.name, contact = entry, message = preview,
+                time = now, character = characterSnapshot(entry.character) }
+            return nil, "review"
+        end
+        return nil
+    end
     if withdrawnReplies[replyKey] then
         if entry and entry.status == "pending" and not entry.inviteAttempted
             and receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry]) >= 0 then
             finishReply(self, key, entry, now, "dismissed", elapsed)
             return nil, "withdrawn"
         end
+        if self:RemoveOtherReply(name, now, elapsed) then return nil, "withdrawn" end
         return nil
     end
     if entry and (entry.status or entry.awaitingEcho) then return nil end
@@ -995,14 +1083,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
         -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
         now = entry.contactedAt + math.floor(privateAge)
     end
-    entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
-    entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
-    if timestamp(elapsed) then
-        replyReceiptClocks[entry] = elapsed
-        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
-    end
-    self.replies[key] = entry
-    return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
+    return queueReply(self, key, entry, message, now, elapsed)
 end
 
 function Model:UpdateReplyCharacter(entry, character)
