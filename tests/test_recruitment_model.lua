@@ -624,6 +624,35 @@ do
     equal(declined, "withdrawn", "shorthand refusals withdraw consent")
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    local trialReplies = {
+        "Ну, попробуем!", "ну давай попробуем", "привет, давай попробуем",
+        "да, попробуем", "давайте попробуем", "можно попробовать", "кидай, попробуем",
+        "sure, let’s give it a try!", "Well, let's try.", "I'll give it a shot",
+    }
+    for index, message in ipairs(trialReplies) do
+        local name = "Trial Reply " .. index
+        assert(replies:RecordWhisper(name, now))
+        equal(assert(replies:RecordReply(name, message, now + 1), message).message, message, "display original reply")
+    end
+    replies = Model.New(settings)
+    equal(replies:GetReplyCount(now + 2), #trialReplies, "trial replies survive reload")
+    assert(replies:RecordWhisper("Trial Qualified", now))
+    for _, message in ipairs({ "ну попробуем завтра", "давай попробуем?", "не давай попробуем",
+        "ну попробуем потом", "кидай, попробуем после рейда", "let's try later",
+        "let's give it a shot tomorrow", "don't give it a try" }) do
+        equal(replies:RecordReply("Trial Qualified", message, now + 1), nil, message)
+    end
+    equal(replies:RecordReply("Trial Qualified", "ну попробуем", now + 1800), nil, "casual trial replies expire")
+    local announcements = Model.New({})
+    assert(announcements:ReserveAnnouncement(now))
+    announcements:ConfirmAnnouncement(now, true)
+    equal(announcements:RecordReply("Trial Stranger", "ну попробуем", now + 1, true), nil,
+        "casual trial replies require a recent whisper")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do

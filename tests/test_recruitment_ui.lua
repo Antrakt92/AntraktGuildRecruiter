@@ -790,7 +790,7 @@ if fullRuntime then
             replySounds = replySounds + 1
         end
     end
-    local consent = foreverInvite and "+, гоу, приглашай, инвайти" or "да"
+    local consent = foreverInvite and "Ну, попробуем!" or "да"
     emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
     equal(#notices, 0)
     equal(replySounds, 0)
