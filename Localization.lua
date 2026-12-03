@@ -253,7 +253,6 @@ local english = {
     ["История"] = "History",
     ["Правила"] = "Rules",
     ["Игра не подтвердила действие: "] = "Game did not confirm the action: ",
-    ["Пригласил"] = "Invited",
     ["Исключил"] = "Removed",
     ["Вступил"] = "Joined",
     ["Вышел"] = "Left",

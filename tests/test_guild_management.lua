@@ -23,6 +23,8 @@ function methods:HookScript(event, handler)
     end
 end
 function methods:SetAttribute(key, value) self.attributes[key] = value end
+function methods:SetFrameRef(key, value) self.frameRefs[key] = value end
+function methods:GetFrameRef(key) return self.frameRefs[key] end
 function methods:RegisterEvent(event) self.events[event] = true end
 function methods:SetEnabled(value) self.enabled = value end
 function methods:IsEnabled() return self.enabled ~= false end
@@ -73,8 +75,9 @@ function methods:HighlightText() self.highlight = true end
 function methods:GetName() return self.frameName end
 function methods:GetFrameLevel() return 1 end
 
-function CreateFrame(_, name, parent)
-    local frame = setmetatable({ frameName = name, parent = parent, shown = true, scripts = {}, events = {}, attributes = {} },
+function CreateFrame(_, name, parent, template)
+    local frame = setmetatable({ frameName = name, parent = parent, template = template, shown = true,
+        scripts = {}, events = {}, attributes = {}, frameRefs = {} },
         { __index = function(_, key) return methods[key] or (key:match("^%u") and noop or nil) end })
     frame.CreateFontString = function() return CreateFrame("FontString") end
     frame.CreateTexture = function() return CreateFrame("Texture") end
@@ -568,9 +571,13 @@ assert(not GuildWelcomeForeverDB.guildManagement["402"].members[newcomer.guid].j
 now = now + 21
 advance(21)
 assert(logRequests == duringOldJournal + 1, "the current guild must request its own journal after the fence")
-log = { { "join", newcomer.name, nil, nil, 0, 0, 2, 0 } }
+log = {
+    { "quit", newcomer.name, nil, nil, 0, 0, 2, 0 },
+    { "join", newcomer.name, nil, nil, 0, 0, 2, 0 },
+}
 emit("GUILD_EVENT_LOG_UPDATE")
-assert(GuildWelcomeForeverDB.guildManagement["402"].members[newcomer.guid].journalJoined == now - 2 * 86400)
+assert(GuildWelcomeForeverDB.guildManagement["402"].members[newcomer.guid].journalJoined == now - 2 * 86400,
+    "the newest journal row wins when membership events share a rounded age")
 
 local fitsBeforeCombat = panel.fits
 combat = true
@@ -886,6 +893,10 @@ do
     emit("GUILD_ROSTER_UPDATE")
     assert(join.columns[1].text == newcomer.name and not join.firstCharacter.icon.shown
         and join.firstCharacter.level.text == "", "ambiguous names cannot borrow character details")
+    members[4].guid = newcomer.guid
+    emit("GUILD_ROSTER_UPDATE")
+    assert(not join.firstCharacter.icon.shown and join.firstCharacter.level.text == "",
+        "conflicting roster details for the same GUID are unknown")
     members[4], newcomer.level = nil, secret
     emit("GUILD_ROSTER_UPDATE")
     assert(join.firstCharacter.level.text == "" and join.firstCharacter.icon.shown,
@@ -1686,7 +1697,31 @@ do
     combat = true
     assert(not addon.HideGuildManagement())
     assert(panel:IsShown() and stats:IsShown(), "a blocked transition keeps the current windows open")
-    combat = false
+    local close = assert(panel.close)
+    assert(close.template:find("SecureHandlerClickTemplate", 1, true))
+    assert(panel.template:find("SecureHandlerBaseTemplate", 1, true))
+    assert(not close.scripts.OnClick and close:GetFrameRef("window") == panel)
+    local clickSnippet = assert(loadstring(assert(close.attributes._onclick)))
+    setfenv(clickSnippet, { self = close })
+    for _, page in ipairs({ "statistics", "journal", "roster" }) do
+        combat = false
+        click(panel.tabs[page])
+        assert(panel:IsShown())
+        combat = true
+        driveVisibility()
+        clickSnippet()
+        assert(not panel:IsShown() and not stats:IsShown() and not GuildRecruiterForeverActivity:IsShown(),
+            "the secure close click hides guild management in combat on the " .. page .. " page")
+        for _, row in ipairs(panel.rows) do
+            for _, control in ipairs(row.controls) do
+                assert(not control:IsVisible(), "closing never reveals a protected action")
+            end
+        end
+        combat = false
+        driveVisibility()
+        assert(addon.OpenGuildManagement() and panel:IsShown(), "closing in combat allows reopening after combat")
+    end
+    click(panel.tabs.statistics)
     local hide = panel.Hide
     panel.Hide = function() end
     assert(not addon.HideGuildManagement() and panel:IsShown(), "the transition requires a successful hide")
