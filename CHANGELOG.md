@@ -1,5 +1,12 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.13.0 — 2026-12-03
+
+- **Greet**, beside **Replies**, picks a short greeting in your message language and puts it in guild chat. Press Enter to send it when you want to say hello.
+- **Replies** stays visible and shows recognized invitation replies. Removed **Other replies** and its separate review list. Previously reviewed messages remain eligible only when they match a supported invitation reply.
+- Replies recognizes more Russian phrases, including `хм, да можно`, `привет, не против`, `да можно`, `го потраим)`, `инвайть!`, `ну я не отказался бы от ги)`, `привет, а давай` and `Привет. Да, давай`.
+- Follow-up refusals such as `нет, не хочу)` and `не инвайть` clear pending replies.
+
 ## 1.12.0 — 2026-12-03
 
 - **Other replies** shows unmatched messages from players you whispered in the last 30 minutes. Review a message and move it to the invitation list or dismiss it.

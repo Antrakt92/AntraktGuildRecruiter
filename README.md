@@ -12,6 +12,8 @@ Open **Guild statistics** in Guild Management to see the roster size, online cou
 
 **My stats** in the recruiter and `/grecruit stats` show your personal totals, including confirmed invites. Open **Guild Log** from there to see joins, departures, and removals, plus separate invitation and removal leaderboards. Rows show a class icon and level when the current roster has matching details. In **Advanced**, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, with or without commas.
 
+On the compact badge, click **Greet** next to **Replies** to draft a short guild greeting in your message language. Press **Enter** to send it.
+
 In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
 
 ## Руководство на русском
@@ -27,6 +29,8 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 **Язык интерфейса** меняет меню. **Набор шаблонов** выбирает сохранённые тексты лички, объявления и приветствия. Активный набор виден в каждом редакторе. Если своего текста в нём ещё нет, подставляется стандартный шаблон. В режиме **Авто** набор следует за языком интерфейса. Выбери набор вручную, если хочешь менять язык меню и продолжать отправлять тот же текст.
 
 При входе появится маленькая плашка со статусом, числом доступных кандидатов в очереди, отправленными личками и ответами. Перетащи её за заголовок. Кнопка **»** открывает настройки, **«** сворачивает их обратно. Строка состояния показывает следующий шаг или причину ожидания. При отклике кнопка **Ответы** подсвечивается, а маленький индикатор мигает. Левый клик выделяет команду приглашения прямо на плашке, правый открывает список откликов. После **Ctrl+C** поле закрывается. Нажми **Enter**, вставь команду через **Ctrl+V** и отправь её через **Enter**.
+
+Кнопка **Привет** рядом с «Ответами» подставляет короткое приветствие в чат гильдии на языке выбранного набора шаблонов. Нажми **Enter**, чтобы отправить его.
 
 1. В настройках задай диапазон уровней (1–60) и зону. В разделе **Дополнительно** можно изменить число личек за раунд (1–5), задержку (5–60 секунд), уведомления и языки. Корректные значения сохраняются при завершении редактирования или выходе из игры. Кнопки **Текст лички** и **Общий чат** открывают редакторы с предпросмотром и сохранением.
 2. Выбери срок повторного контакта. Доступны **1 день**, **3 дня**, **7 дней**, **30 дней** и **Никогда**. По умолчанию стоят **30 дней**. «Никогда» учитывает сохранённую историю. Сведения, которые старая версия уже удалила, восстановить нельзя.
