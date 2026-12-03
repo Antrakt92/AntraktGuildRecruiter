@@ -3601,24 +3601,65 @@ do
 end
 do
     local name = "Review Candidate"
+    local older = "Older Invite Applicant"
+    local manual = "Manual Review Applicant"
     guild, clubID, guildMembership = "Guild for Other Replies", 12097, true
-    byClub[tostring(clubID)] = { history = { [addon.RecruitmentModel.NameKey(name)] = { name = name, contactedAt = clock } } }
+    local model = addon.RecruitmentModel
+    local timestamp = GetServerTime()
+    byClub[tostring(clubID)] = { history = {
+        [model.NameKey(name)] = { name = name, contactedAt = timestamp },
+        [model.NameKey(older)] = { name = older, contactedAt = timestamp - 60, time = timestamp - 50,
+            status = "pending", message = "yes" },
+        [model.NameKey(manual)] = { name = manual, contactedAt = timestamp },
+    } }
     emit("PLAYER_GUILD_UPDATE")
     click(panel.navigation.replies)
     emit("CHAT_MSG_WHISPER", "Do you play in the evenings?", name)
     local L = addon.Localization.Text
     equal(panel.otherReplies.text, L("Другие ответы (%d)"):format(1))
-    equal(panel.navigation.replies.text, L("Ответы (%d)"):format(0))
-    assert(not panel.rows[1]:IsShown(), "other replies do not appear in the invite list")
+    equal(panel.navigation.replies.text, L("Ответы (%d)"):format(1))
+    equal(panel.rows[1].entry.name, older, "other replies do not appear in the invite list")
+    local clearFocus = panel.command.ClearFocus
+    panel.command.ClearFocus = function(control)
+        control.ClearFocus = clearFocus
+        clearFocus(control)
+        assert(addon.OpenRecruitment("candidates"))
+    end
+    click(panel.otherReplies)
+    assert(panel.navigation.candidates.selected and not panel.otherReplies:IsShown(),
+        "navigation triggered during focus cleanup takes priority over the older toggle")
+    click(panel.navigation.replies)
     click(panel.otherReplies)
     equal(panel.rows[1].entry.message, "Do you play in the evenings?")
     equal(panel.primary.text, L("Добавить к инвайтам"))
     assert(not panel.command:IsShown(), "review does not prepare an invite command")
     local before = #invites
+    local readClock = GetServerTime
+    GetServerTime = function()
+        GetServerTime = readClock
+        emit("CHAT_MSG_WHISPER", "What about weekend raids?", name)
+        return readClock()
+    end
     click(panel.primary)
-    equal(#invites, before, "approval does not itself send an invitation")
     equal(panel.navigation.replies.text, L("Ответы (%d)"):format(1))
+    equal(panel.rows[1].entry.message, "What about weekend raids?")
+    local rowTint = addon.RecruitmentWindow.RowTint
+    local selectedBackground
+    addon.RecruitmentWindow.RowTint = function(background, index, selected)
+        if selected then selectedBackground = background end
+        rowTint(background, index, selected)
+    end
+    click(panel.primary)
+    addon.RecruitmentWindow.RowTint = rowTint
+    equal(#invites, before, "approval does not itself send an invitation")
+    equal(panel.navigation.replies.text, L("Ответы (%d)"):format(2))
     equal(panel.otherReplies.text, L("Другие ответы (%d)"):format(0))
-    equal(panel.rows[1].entry.name, name)
+    equal(panel.rows[2].entry.name, name)
+    equal(selectedBackground, panel.rows[2].background, "queued review must retain the selected invitee")
+    emit("CHAT_MSG_WHISPER", "When are your raids?", manual)
+    equal(panel.otherReplies.text, L("Другие ответы (%d)"):format(1))
+    clock = clock + 10
+    addon.OnGuildInviteConfirmed(manual, 912097)
+    equal(panel.otherReplies.text, L("Другие ответы (%d)"):format(0))
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
