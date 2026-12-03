@@ -1,5 +1,14 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.10.0 — 2026-12-03
+
+- The close button in Guild Management works during combat. Rank changes and removals are still unavailable during combat.
+- Guild Log events show joins, departures, and removals. Invitations count toward the separate leaderboard and personal totals.
+- The journal and its leaderboards show class icons and levels when they can be matched to the current roster. Conflicting roster details are left blank.
+- Recent guild joins and departures keep their order in tenure estimates even when WoW shows the same rounded time for both.
+- More Russian and English recruitment replies appear in Replies, including “Ну, попробуем”, “Можно к вам в ги?” and “Yeah, sure, guild inv please”. Greetings and smileys are accepted in common combinations.
+- A reply such as “Нет, не приглашай” or “No thanks, I changed my mind” withdraws a pending reply. Generic English requests such as “Can I get an invite?” require a recent recruitment whisper.
+
 ## 1.9.0 — 2026-12-03
 
 - Recruit higher-level players first. As new search results arrive, eligible players move into level order, highest first.
