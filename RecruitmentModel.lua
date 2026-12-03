@@ -722,15 +722,15 @@ local function normalizedReply(value)
     local count, explicit, short = 0, nil, nil
     for word in reply:gmatch("%S+") do
         count = count + 1
-        if count > 4 or not isAffirmativeReply(word) then return message end
+        if count > 4 or not isAffirmativeReply(word) then return end
         if explicitInviteReplies[word] then
             explicit = word
         elseif shortAnnouncementReplies[word] then
             short = word
         end
     end
-    if count >= 2 then return message, explicit or short end
-    return message
+    local combined = explicit or short
+    if count >= 2 and combined then return message, combined end
 end
 
 local function clearReply(entry)
@@ -982,15 +982,19 @@ function Model:GetCandidates(now, elapsed)
     return candidates
 end
 
+local function setHistoryReceipt(self, clocks, entry, elapsed)
+    if not timestamp(elapsed) then return false end
+    clocks[entry] = elapsed
+    self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
+    return true
+end
+
 local function storeContact(self, key, name, now, awaitingEcho, elapsed, character)
     local history = self.settings.history
     local previous = history[key]
     local entry = { name = normalizedName(name), contactedAt = now, awaitingEcho = awaitingEcho,
         character = characterSnapshot(character or self.candidatesByKey[key]) }
-    if timestamp(elapsed) then
-        contactClocks[entry] = elapsed
-        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
-    else
+    if not setHistoryReceipt(self, contactClocks, entry, elapsed) then
         self.nextExpiry = math.min(self.nextExpiry or math.huge, now + HISTORY_LIFETIME)
     end
     history[key] = entry
@@ -1040,21 +1044,7 @@ local function finishReply(self, key, entry, now, status, elapsed)
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
     entry.shortAnnouncementConsent = nil
     self.replies[key] = nil
-    if timestamp(elapsed) then
-        replyReceiptClocks[entry] = elapsed
-        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
-    end
-end
-
-local function queueReply(self, key, entry, message, now, elapsed)
-    entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
-    entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
-    if timestamp(elapsed) then
-        replyReceiptClocks[entry] = elapsed
-        self.nextElapsedExpiry = math.min(self.nextElapsedExpiry or math.huge, elapsed + HISTORY_LIFETIME)
-    end
-    self.replies[key] = entry
-    return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
+    setHistoryReceipt(self, replyReceiptClocks, entry, elapsed)
 end
 
 function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
@@ -1094,7 +1084,11 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
         -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
         now = entry.contactedAt + math.floor(privateAge)
     end
-    return queueReply(self, key, entry, message, now, elapsed)
+    entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
+    entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
+    setHistoryReceipt(self, replyReceiptClocks, entry, elapsed)
+    self.replies[key] = entry
+    return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
 end
 
 function Model:UpdateReplyCharacter(entry, character)

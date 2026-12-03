@@ -382,6 +382,19 @@ local function ownsGreeting(record)
     return currentGuild() == record.guild and guildClub == record.club and queue[1] == record.entry
 end
 
+local function idleChatForGreeting()
+    if Draft.IsChatLocked() then
+        notice(L("Чат сейчас ограничен. Попробуй позже."))
+        return
+    end
+    local openChat, getActive, reason = Draft.GetIdleChat()
+    if reason then
+        notice(reason == "busy" and L("Сначала закрой текущий ввод в чате.")
+            or L("Не удалось открыть игровой чат."))
+    end
+    return openChat, getActive
+end
+
 local function openGuildEditor(openChat, getActive)
     local ok, edit = pcall(openChat, nil, DEFAULT_CHAT_FRAME)
     if not ok or isSecret(edit) or not edit then
@@ -412,23 +425,10 @@ end
 function addon.DraftQuickGuildGreeting()
     if not currentGuild() then return false end
     local revision = guildRevision
-    if Draft.IsChatLocked() then
-        notice(L("Чат сейчас ограничен. Попробуй позже."))
-        return false
-    end
-    local openChat = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
-    local getActive = Draft.GetActiveReader()
-    if not openChat or not getActive then
-        notice(L("Не удалось открыть игровой чат."))
-        return false
-    end
+    local openChat, getActive = idleChatForGreeting()
+    if not openChat then return false end
     local locale = Locale.MessageLocale()
     local choices = quickGreetings[locale == "esMX" and "esES" or locale] or quickGreetings.enUS
-    local readable, active = pcall(getActive)
-    if not readable or isSecret(active) or active then
-        notice(L("Сначала закрой текущий ввод в чате."))
-        return false
-    end
     local now, available = GetTime(), {}
     -- Both buttons send through the same chat box. A matching echo has no draft identifier.
     for _, choice in ipairs(choices) do
@@ -476,15 +476,8 @@ local function prepare()
     local message = render(readTemplate(), record.entry.name, record.guild)
     if not model.IsPlainMessage(message) or not ownsGreeting(record) then return end
     record.message = message
-    if Draft.IsChatLocked() then
-        notice(L("Чат сейчас ограничен. Попробуй позже."))
-        return
-    end
-    local openChat = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
-    local getActive = Draft.GetActiveReader()
-    if not openChat or not getActive then notice(L("Не удалось открыть игровой чат.")) return end
-    local readable, active = pcall(getActive)
-    if not readable or isSecret(active) or active then notice(L("Сначала закрой текущий ввод в чате.")) return end
+    local openChat, getActive = idleChatForGreeting()
+    if not openChat then return end
     local now = GetTime()
     local previous = draft
     if previous and not previous.attemptedWrite then return end
@@ -496,8 +489,7 @@ local function prepare()
     end
     panel.editor:ClearFocus()
     if draft ~= previous or not ownsGreeting(record) then refresh() return end
-    readable, active = pcall(getActive)
-    if not readable or isSecret(active) or active then notice(L("Сначала закрой текущий ввод в чате.")) return end
+    if not Draft.IsIdle(getActive) then notice(L("Сначала закрой текущий ввод в чате.")) return end
     if draft ~= previous then return end
     draft, deferredClear = nil, nil
     local edit = openGuildEditor(openChat, getActive)

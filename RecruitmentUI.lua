@@ -925,12 +925,10 @@ local function prepare()
     local function stillSelected()
         return ownsGuild(guildKey) and selectionIsCurrent()
     end
-    local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
-    local active = Draft.GetActiveReader()
-    if not open or not active then display(L("Игровое поле чата недоступно.")) return end
-    local readable, activeEdit = pcall(active)
-    if not readable or isSecret(activeEdit) or activeEdit then
-        display(L("Сначала закрой текущий ввод в чате."))
+    local open, active, chatReason = Draft.GetIdleChat()
+    if not open then
+        display(chatReason == "busy" and L("Сначала закрой текущий ввод в чате.")
+            or L("Игровое поле чата недоступно."))
         return
     end
 
