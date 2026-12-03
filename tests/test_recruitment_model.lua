@@ -770,6 +770,29 @@ do
         "casual assent requires a recent recruitment whisper")
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    for index, message in ipairs({ "приглос", "Привет, приглос)", "приглас", "приглосик плиз" }) do
+        local name = "Slang Invitation " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1), message)
+        equal(response.message, message, "display original invite slang")
+    end
+    equal(Model.New(settings):GetReplyCount(now + 2), 4, "slang replies survive reload")
+    assert(replies:ReserveAnnouncement(now))
+    replies:ConfirmAnnouncement(now, false)
+    for index, message in ipairs({ "кинь приглос", "скинь приглос", "можно приглос?", "приглос в ги" }) do
+        assert(replies:RecordReply("Public Slang " .. index, message, now + 1, true), message)
+    end
+    equal(replies:RecordReply("Public Bare Slang", "приглос", now + 1, true), nil,
+        "bare invite slang requires a recent recruitment whisper")
+    assert(replies:RecordWhisper("Slang Qualified", now))
+    equal(replies:RecordReply("Slang Qualified", "скинь приглос завтра", now + 1), nil, "deferral stays out of the queue")
+    local _, withdrawn = replies:RecordReply("Slang Invitation 1", "не кидай приглос", now + 2)
+    equal(withdrawn, "withdrawn", "declined slang invite is removed from the queue")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
