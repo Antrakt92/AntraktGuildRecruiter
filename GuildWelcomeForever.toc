@@ -4,7 +4,7 @@
 ## Notes: Guild recruitment, roster management and welcome drafts for World of Warcraft: Forever.
 ## Notes-ruRU: Рекрутинг, управление составом и приветствия в World of Warcraft: Forever.
 ## Author: Antrakt
-## Version: 1.13.0
+## Version: 1.13.1
 ## IconTexture: Interface\AddOns\GuildWelcomeForever\Media\Icon.tga
 ## X-License: Custom (see LICENSE)
 ## X-Website: https://github.com/Antrakt92/AntraktGuildRecruiter
