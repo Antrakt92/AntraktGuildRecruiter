@@ -320,6 +320,73 @@ assert(changedClock:RecordReply("До Порога", "+", now - 600, true, 299))
 equal(changedClock:RecordReply("После Порога", "+", now + 50, true, 300), nil, "elapsed receipt age wins over server time")
 equal(changedClock:RecordReply("Поиск Остановлен", "+", now - 600, false, 20), nil, "elapsed age does not bypass the session guard")
 
+do
+    for _, offset in ipairs({ -3600, 3600 }) do
+        local settings = {}
+        local sender = Model.New(settings)
+        assert(sender:ReserveAnnouncement(now, 100))
+        sender:ConfirmAnnouncement(now + offset, true, 101)
+        equal(settings.lastConfirmedAnnouncementAt, now + 1, "save the confirmation delay from the matching attempt")
+        local saved = Model.New({
+            lastAnnouncementAt = settings.lastAnnouncementAt,
+            lastConfirmedAnnouncementAt = settings.lastConfirmedAnnouncementAt,
+            lastAnnouncementAcceptsShortReplies = settings.lastAnnouncementAcceptsShortReplies,
+        })
+        assert(saved:RecordReply("Post Relog Plus", "+", now + 3, true, 5),
+            "a confirmation persists through a server-clock correction and reload")
+        assert(saved:RecordReply("Post Relog Last Second", "+", now + 300, true, 302),
+            "a corrected confirmation remains valid through its last full second")
+        equal(saved:RecordReply("Post Relog Expired", "+", now + 301, true, 303), nil,
+            "a corrected confirmation still expires exactly after five minutes")
+    end
+end
+
+do
+    local originalTime = time
+    for _, offset in ipairs({ -3600, 3600 }) do
+        local localNow = now + 28800
+        time = function() return localNow end
+        local settings = {}
+        local sender = Model.New(settings)
+        assert(sender:ReserveAnnouncement(now, 100))
+        localNow = localNow + 1
+        sender:ConfirmAnnouncement(now + offset, true, 101)
+        local persisted = {}
+        for key, value in pairs(settings) do persisted[key] = value end
+        local reloaded = Model.New(persisted)
+        localNow = localNow + 2
+        equal(reloaded:AnnouncementRemaining(now + offset + 2, 5), 1797,
+            "reload preserves the cooldown when the server clock is still shifted")
+        assert(reloaded:RecordReply("Persistent Shift Plus", "+", now + offset + 2, true, 5),
+            "a confirmation remains valid when the server clock is still shifted")
+        localNow = localNow + 298
+        equal(reloaded:RecordReply("Persistent Shift Expired", "+", now + offset + 300, true, 303), nil,
+            "the persisted confirmation expires after five minutes despite the shift")
+    end
+    local localNow = now + 28800
+    time = function() return localNow end
+    local settings = {}
+    assert(Model.New(settings):ReserveAnnouncement(now, 100))
+    localNow = localNow + 3600
+    local reloaded = Model.New({ lastAnnouncementAt = settings.lastAnnouncementAt,
+        lastAnnouncementLocalAt = settings.lastAnnouncementLocalAt })
+    equal(reloaded:AnnouncementRemaining(now + 2, 5), 1798,
+        "a local clock jump cannot shorten a healthy server cooldown")
+    localNow = now + 28800
+    settings = {}
+    local sender = Model.New(settings)
+    assert(sender:ReserveAnnouncement(now, 100))
+    localNow = localNow + 1
+    sender:ConfirmAnnouncement(now + 1, true, 101)
+    local persisted = {}
+    for key, value in pairs(settings) do persisted[key] = value end
+    localNow = localNow + 2
+    local expired = Model.New(persisted)
+    equal(expired:RecordReply("Expired On Server", "+", now + 3601, true, 5), nil,
+        "a local clock rollback cannot reopen expired public consent")
+    time = originalTime
+end
+
 local queue = Model.New({})
 do
     local profile = { contactInterval = "day" }

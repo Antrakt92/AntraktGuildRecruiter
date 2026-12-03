@@ -1096,7 +1096,6 @@ local function sendAnnouncement(channel)
 
     local receipt = {
         message = message, channel = channel, model = model, guildKey = guildKey,
-        attemptedAt = timestamp,
         expires = elapsed + chatEchoLifetime,
         acceptsShortReplies = Model.AnnouncementRequestsPlus(model:GetAnnouncementTemplate()),
     }
@@ -2844,7 +2843,7 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
         local ok, rawPlayerGUID = pcall(UnitGUID, "player")
         local playerGUID = ok and cleanString(rawPlayerGUID)
         if not isSecret(channel) and channel == receipt.channel and playerGUID and guid == playerGUID then
-            local confirmedAt = math.max(now(), receipt.attemptedAt)
+            local confirmedAt = now()
             if not ownsGuild(receipt.guildKey) or state.model ~= receipt.model
                 or state.lastUnconfirmedPost ~= receipt then return end
             if state.publicSend == receipt then state.publicSend = nil end

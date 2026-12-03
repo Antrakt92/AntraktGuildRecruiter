@@ -1636,7 +1636,7 @@ advance(11) -- Current-profile confirmations can arrive after the initial waitin
 serverOffset = -600
 publicEcho(UnitGUID("player"), 7)
 assert(panel.generalNotice.text:find("опубликовано", 1, true))
-equal(profile.lastConfirmedAnnouncementAt, profile.lastAnnouncementAt)
+equal(profile.lastConfirmedAnnouncementAt, profile.lastAnnouncementAt + 11, "elapsed delay survives a server clock rollback")
 emit("CHAT_MSG_WHISPER", "+", "Первый Отклик")
 assert(profile.history[addon.RecruitmentModel.NameKey("Первый Отклик")])
 serverOffset = 0
