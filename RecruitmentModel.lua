@@ -483,6 +483,8 @@ local privateReplies = {
     ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
     ["приглос"] = true, ["приглас"] = true, ["приглосик"] = true,
     ["зови"] = true, ["позови"] = true, ["зови меня"] = true, ["позови меня"] = true,
+    ["принимай"] = true, ["забирай"] = true, ["я в деле"] = true,
+    ["zovi"] = true, ["pozovi"] = true, ["priglos"] = true, ["priglasi"] = true,
     ["давй"] = true, ["двай"] = true, ["даваи"] = true, ["давайй"] = true,
     ["davai"] = true, ["davay"] = true, ["davaj"] = true,
     ["nu davai"] = true, ["nu davay"] = true, ["nu davaj"] = true,
@@ -500,6 +502,8 @@ local privateReplies = {
     ["let's give it a try"] = true, ["lets give it a try"] = true, ["i'll give it a try"] = true,
     ["let's give it a shot"] = true, ["i'll give it a shot"] = true,
     ["i'm up for it"] = true, ["im up for it"] = true, ["sure thing"] = true, ["i'm interested"] = true,
+    ["i'm game"] = true, ["im game"] = true, ["happy to join"] = true,
+    ["i'm down to join"] = true, ["im down to join"] = true,
     ["could you send me an invite"] = true, ["could you send me an invite?"] = true,
     ["can i get an invite"] = true, ["can i get an invite?"] = true, ["i'd like an invite"] = true,
 }
@@ -509,7 +513,7 @@ local shortAnnouncementReplies = {
     ["го"] = true, ["гоу"] = true, ["газ"] = true, ["go"] = true,
 }
 local explicitInviteReplies = {
-    ["ginv"] = true, ["приглашай"] = true, ["приглашайте"] = true, ["пригласи"] = true,
+    ["ginv"] = true, ["ginvite"] = true, ["приглашай"] = true, ["приглашайте"] = true, ["пригласи"] = true,
     ["инвайти"] = true, ["инвайти меня"] = true, ["инвайтни"] = true, ["инвайтни меня"] = true,
     ["пригласи меня"] = true, ["приглашай в гильдию"] = true, ["пригласи в гильдию"] = true,
     ["хочу вступить"] = true, ["хочу в гильдию"] = true, ["вступлю"] = true,
@@ -517,6 +521,7 @@ local explicitInviteReplies = {
     ["можешь пригласить"] = true, ["можете пригласить"] = true,
     ["можешь пригласить?"] = true, ["можете пригласить?"] = true,
     ["кинь инв"] = true, ["кидай инв"] = true, ["кинь приглашение"] = true,
+    ["кинь гинв"] = true, ["кидай гинв"] = true, ["можно гинв"] = true, ["можно гинв?"] = true,
     ["дай инвайт"] = true, ["можно инвайт"] = true, ["можно инвайт?"] = true,
     ["можно к вам"] = true, ["можно к вам?"] = true, ["можно в гильдию"] = true, ["можно в гильдию?"] = true,
     ["можно к вам в гильдию"] = true, ["можно к вам в гильдию?"] = true,
@@ -549,6 +554,7 @@ local explicitInviteReplies = {
     ["could i join your guild?"] = true, ["can i join your guild"] = true, ["can i join your guild?"] = true,
     ["i'd like a guild invite"] = true, ["i'd like to join your guild"] = true,
     ["guild invite me"] = true, ["inv to guild"] = true, ["guild inv to me"] = true,
+    ["ginvite me"] = true, ["invite me into your guild"] = true,
     ["add me to the guild"] = true, ["add me to your guild"] = true,
     ["can i get a guild invite"] = true, ["can i get a guild invite?"] = true,
     ["could you send me a guild invite"] = true, ["could you send me a guild invite?"] = true,
@@ -563,12 +569,17 @@ local withdrawnReplies = {
     ["не инвайти"] = true, ["не инвайти меня"] = true, ["не инвайтни"] = true,
     ["не го"] = true, ["не гоу"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
     ["передумал"] = true, ["передумала"] = true, ["не сейчас"] = true, ["пока не надо"] = true,
+    ["позже"] = true, ["потом"] = true, ["не сегодня"] = true, ["после рейда"] = true,
+    ["давай позже"] = true, ["давай потом"] = true, ["пригласи позже"] = true, ["скинь инвайт позже"] = true,
+    ["ne seichas"] = true, ["ne priglashai"] = true, ["davai pozhe"] = true,
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
     ["don't invite"] = true, ["do not invite"] = true,
     ["don't invite me yet"] = true, ["do not invite me yet"] = true,
     ["don't send an invite"] = true, ["do not send an invite"] = true,
     ["not yet"] = true, ["not now"] = true, ["hold off"] = true,
+    ["later"] = true, ["maybe later"] = true, ["not today"] = true, ["after raid"] = true,
+    ["invite me later"] = true, ["send me an invite later"] = true, ["can you invite me later?"] = true,
     ["changed my mind"] = true, ["i changed my mind"] = true,
 }
 
@@ -613,10 +624,13 @@ local function normalizedReply(value)
     local request = reply
     for _ = 1, 2 do
         first, rest = request:match("^(%S+) (.+)$")
-        if not rest or not (affirmativeReplies[first] or privateReplies[first] or first == "ну" or first == "well") then break end
+        if not rest or not (isAffirmativeReply(first) or first == "ну" or first == "well") then break end
         request = rest
         local polite, bodyAfterCourtesy = request:match("^(%S+) (.+)$")
         local candidate = courtesy[polite] and bodyAfterCourtesy or request
+        local conjunction, qualification = candidate:match("^(%S+) (.+)$")
+        local refusal = (conjunction == "но" or conjunction == "but") and qualification or candidate
+        if withdrawnReplies[refusal] then return message, refusal end
         if explicitInviteReplies[candidate] or privateReplies[candidate] then return message, candidate end
     end
 
