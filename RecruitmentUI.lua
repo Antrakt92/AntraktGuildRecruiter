@@ -434,6 +434,12 @@ local function isAvailable(candidate)
         and not state.session:IsSkipped(key, timestamp)
 end
 
+local function candidateRowStatus(name, elapsed)
+    if not hasFreshCandidates(name) then return L("Нужен свежий поиск") end
+    if state.session:IsSkipped(Model.NameKey(name), elapsed) then return L("Пропущен") end
+    return ""
+end
+
 local function playerKeys()
     local fullName, realm
     if UnitFullName then fullName, realm = UnitFullName("player") end
@@ -507,7 +513,13 @@ local function refresh()
         local entry = index <= pageSize and list[first + index - 1] or nil
         local character = entry and (isCandidate and entry or entry.character)
         local layout = isCandidate and "candidate" or (character and "replyCharacter" or "reply")
-        if row.entry and (not entry or row.entry.name ~= entry.name or row.layout ~= layout) then
+        local status = entry and isCandidate and candidateRowStatus(entry.name, elapsed) or ""
+        local previous = row.entry
+        local previousCharacter = previous and (row.layout == "candidate" and previous or previous.character)
+        if previous and (not entry or previous.name ~= entry.name or row.layout ~= layout
+            or row.candidateStatus ~= status or previous.message ~= entry.message or previous.source ~= entry.source
+            or (previousCharacter and previousCharacter.level) ~= (character and character.level)
+            or (previousCharacter and previousCharacter.class) ~= (character and character.class)) then
             row.hideTooltip(row)
         end
         row.entry = entry
@@ -543,17 +555,11 @@ local function refresh()
             Window.PaintClassIcon(row.classIcon, icon and icon[1], icon and icon[2])
             Window.RowTint(row.background, line, entry == selected)
             row.label:SetText(entry.name)
-            row.candidateStatus = ""
+            row.candidateStatus = status
             if character then
                 row.replyLevel:SetText(character.level and tostring(character.level) or "")
             end
-            if isCandidate then
-                if not hasFreshCandidates(entry.name) then
-                    row.candidateStatus = L("Нужен свежий поиск")
-                elseif state.session:IsSkipped(Model.NameKey(entry.name), elapsed) then
-                    row.candidateStatus = L("Пропущен")
-                end
-            else
+            if not isCandidate then
                 if character then row.replyClass:SetText(character.class or "") end
                 local answer = entry.message or "ginv"
                 row.detail:SetText(entry.source == "announcement" and (L("Общий · ") .. answer) or answer)
@@ -1737,6 +1743,15 @@ local function updateVisibleStatus(self, elapsed)
     self.elapsed = (self.elapsed or 0) + elapsed
     if self.elapsed < 0.5 then return end
     self.elapsed = 0
+    if self == panel and panel.detailsView:IsShown() and state.tab == "candidates" and state.session then
+        local timestamp = runtimeClock()
+        for _, row in ipairs(panel.rows) do
+            if row.entry and row.candidateStatus ~= candidateRowStatus(row.entry.name, timestamp) then
+                refresh()
+                return
+            end
+        end
+    end
     paintSession()
 end
 
@@ -2672,6 +2687,12 @@ addon.OnGuildInviteFailed = dismissGuildInviteReply
 if forever and C_GuildInfo and type(C_GuildInfo.Invite) == "function" and type(hooksecurefunc) == "function" then
     -- Observe Blizzard's invite call after it runs. The chat draft never reaches this hook.
     pcall(hooksecurefunc, C_GuildInfo, "Invite", function(target)
+        local blocked = state.blockedNativeInvite
+        state.blockedNativeInvite = nil
+        if blocked and blocked.at == runtimeClock() then
+            if blocked.own then display(L("WoW заблокировал приглашение. Отклик остался в «Ответах».")) end
+            return
+        end
         local name = cleanString(target)
         if name and hasInvitePermission() ~= false then dismissGuildInviteReply(name) end
     end)
@@ -2759,7 +2780,12 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
     end
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         local source, api = cleanString(rawMessage), cleanString(rawName)
-        if source ~= addonName or not api then return end
+        if not api then return end
+        if forever and (api == "C_GuildInfo.Invite" or api == "C_GuildInfo.Invite()") then
+            state.blockedNativeInvite = { at = runtimeClock(), own = source == addonName }
+            return
+        end
+        if source ~= addonName then return end
         local chatCall = api:find("SendChatMessage", 1, true)
         if chatCall and state.chatInvocation then
             local request = state.chatInvocation
