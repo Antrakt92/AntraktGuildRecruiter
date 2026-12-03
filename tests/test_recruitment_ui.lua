@@ -31,6 +31,7 @@ local timers, contacts, invites, announcements = {}, {}, {}, {}
 local combat, instanceType, chatLocked, keyboardFocus, sendMode, held = false, "none", false, nil, "silent", {}
 local publicChannel, publicSendMode
 local blockInvite, inviteCalls = false, 0
+local inviteBlockSource = "GuildWelcomeForever"
 local boundChord, controlDown
 
 function methods:SetScript(event, action) self.scripts[event] = action end
@@ -228,7 +229,7 @@ C_ChatInfo = {
 C_GuildInfo = { Invite = function(target)
     inviteCalls = inviteCalls + 1
     if blockInvite then
-        emit("ADDON_ACTION_BLOCKED", "GuildWelcomeForever", "C_GuildInfo.Invite")
+        emit("ADDON_ACTION_BLOCKED", inviteBlockSource, "C_GuildInfo.Invite")
     else
         invites[#invites + 1] = target
     end
@@ -484,7 +485,7 @@ if fullRuntime then
         equal(GuildWelcomeForeverPanel.status.text, "The queue is empty")
         equal(GuildWelcomeForeverPanel.welcomeSet.text, "Set · English")
         SlashCmdList.GUILDRECRUITERFOREVER_MANAGE()
-        equal(GuildRecruiterForeverManagement.activity.text, "Guild Log")
+        equal(GuildRecruiterForeverManagement.tabs.journal.text, "Guild Log")
         badge:Hide()
         combat = true
         SlashCmdList.GUILDRECRUITERFOREVER("stats")
@@ -506,7 +507,7 @@ if fullRuntime then
 
         assert(addon.Localization.Set("ruRU"))
         equal(GuildWelcomeForeverPanel.prepare.text, "Вставить в чат")
-        equal(GuildRecruiterForeverManagement.activity.text, "Журнал гильдии")
+        equal(GuildRecruiterForeverManagement.tabs.journal.text, "Журнал гильдии")
         addon.OpenRecruitment()
         click(panel.language)
         selectLanguage("Авто (English)")
@@ -529,7 +530,7 @@ if fullRuntime then
             selectLanguage(locale[1])
             equal(GuildWelcomeForeverDB.forceLocale, locale[2])
             equal(panel.sessionToggle.text, locale[3])
-            equal(GuildRecruiterForeverManagement.activity.text, locale[4])
+            equal(GuildRecruiterForeverManagement.tabs.journal.text, locale[4])
             equal(panel.language.fontPath, locale[5] or "Fonts\\ARIALN.TTF")
             equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, template)
         end
@@ -940,6 +941,22 @@ if fullRuntime then
                 C_GuildInfo.Invite(player)
                 equal(badge.quickReplies.text, "Ответы · 1", "a known permission failure preserves this reply")
                 CanGuildInvite = checkInvite
+                blockInvite, inviteBlockSource = true, "AnotherAddon"
+                C_GuildInfo.Invite(player)
+                blockInvite, inviteBlockSource = false, "GuildWelcomeForever"
+                equal(badge.quickReplies.text, "Ответы · 1", "a blocked manual invite preserves the reply")
+                local setStatus = panel.status.SetText
+                panel.status.SetText = function(self, text)
+                    self.SetText = setStatus
+                    setStatus(self, text)
+                    blockInvite = false
+                    C_GuildInfo.Invite("Nested status invite")
+                    blockInvite = true
+                end
+                blockInvite = true
+                C_GuildInfo.Invite(player)
+                blockInvite = false
+                equal(badge.quickReplies.text, "Ответы · 1", "a nested invite cannot consume the original block")
                 C_GuildInfo.Invite(player)
             elseif outcome == "dismissed" then
                 badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
@@ -3169,6 +3186,28 @@ do
     click(panel.primary)
     equal(activeEdit.target, first.entry.name)
     C_Texture = savedTexture
+end
+do
+    guild, clubID, activeEdit = "Candidate Freshness Guild", 732, nil
+    byClub["732"] = { announcementEnabled = false }
+    emit("PLAYER_GUILD_UPDATE")
+    click(panel.navigation.candidates)
+    click(panel.search)
+    local target = { name = "Candidate on updated Who", guild = "", level = 15, class = "Druid" }
+    searchCallback({ target }, nil, 1)
+    local row = panel.rows[1]
+    row.scripts.OnEnter(row)
+    equal(GuildRecruiterForeverTooltip.tooltipLine, "15 · Druid")
+    advance(12)
+    click(panel.search)
+    target.level = 16
+    searchCallback({ target }, nil, 1)
+    equal(row.replyLevel.text, "16")
+    equal(GuildRecruiterForeverTooltip.shown, false, "updated character data invalidates the old tooltip")
+    assert(panel.primary:IsEnabled() and panel.finish:IsEnabled())
+    advance(300)
+    panel.scripts.OnUpdate(panel, 0.5)
+    assert(not panel.primary:IsEnabled() and not panel.finish:IsEnabled(), "visible candidate actions expire on time")
 end
 do
     local profile = { recruitmentActive = true, announcementTemplate = string.rep("a", 245) .. "{guild}" }
