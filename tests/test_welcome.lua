@@ -1309,4 +1309,57 @@ do
     end
 end
 
+do
+    guild, guildClubID, activeChat = "Quick Greeting Guild", 982, nil
+    event("PLAYER_GUILD_UPDATE")
+    local originalRandom, originalChatInfo, originalSend = math.random, C_ChatInfo, SendChatMessage
+    local sends = 0
+    SendChatMessage = function() sends = sends + 1 end
+    C_ChatInfo = { SendChatMessage = SendChatMessage, InChatMessagingLockdown = function() return false end }
+    local nextChoice = 1
+    math.random = function(count)
+        equal(count, 3)
+        return nextChoice
+    end
+    assert(addon.Localization.SetMessageLanguage("ruRU"))
+    guildMessage("Привет всем!", "Player-other")
+    equal(activeChat, nil)
+    equal(panel.prepare.enabled, false)
+    assert(addon.DraftQuickGuildGreeting())
+    equal(activeChat:GetChatType(), "GUILD")
+    equal(activeChat:GetText(), "Привет!")
+    assert(not addon.DraftQuickGuildGreeting())
+    equal(activeChat:GetText(), "Привет!")
+    event("CHAT_MSG_SYSTEM", "Игрок Новый Человек вступил в гильдию.")
+    equal(panel.prepare.enabled, true)
+    equal(activeChat:GetText(), "Привет!")
+
+    ChatFrameUtil.DeactivateChat(activeChat)
+    nextChoice = 3
+    assert(addon.DraftQuickGuildGreeting())
+    equal(activeChat:GetText(), "Ку-ку!")
+    guild, guildClubID = "Other Greeting Guild", 983
+    event("PLAYER_GUILD_UPDATE")
+    equal(activeChat:GetText(), "")
+
+    ChatFrameUtil.DeactivateChat(activeChat)
+    assert(addon.Localization.SetMessageLanguage("esMX"))
+    nextChoice = 2
+    assert(addon.DraftQuickGuildGreeting())
+    equal(activeChat:GetText(), "¡Buenas!")
+    activeChat:SetText("My own greeting")
+    guild, guildClubID = "Third Greeting Guild", 984
+    event("PLAYER_GUILD_UPDATE")
+    equal(activeChat:GetText(), "My own greeting")
+    ChatFrameUtil.DeactivateChat(activeChat)
+    C_ChatInfo.InChatMessagingLockdown = function() return true end
+    assert(not addon.DraftQuickGuildGreeting())
+    equal(activeChat, nil)
+    guild = nil
+    assert(not addon.DraftQuickGuildGreeting())
+    equal(activeChat, nil)
+    equal(sends, 0)
+    math.random, C_ChatInfo, SendChatMessage = originalRandom, originalChatInfo, originalSend
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

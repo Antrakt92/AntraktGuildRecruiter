@@ -287,6 +287,7 @@ local english = {
     ["Поиск кандидатов"] = "Find candidates",
     ["Сообщения"] = "Messages",
     ["Состав гильдии"] = "Guild roster",
+    ["Привет"] = "Greet",
     ["Приветствия"] = "Welcome messages",
     ["Дополнительно"] = "Advanced",
     ["Воин"] = "Warrior",

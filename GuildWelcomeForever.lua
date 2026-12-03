@@ -7,11 +7,24 @@ local limit = 255
 local echoWait = 10
 local panelWidth, panelHeight = 460, 225
 local joinRetryDelays = { 1, 2, 4 }
+local quickGreetings = {
+    ruRU = { "Привет!", "Приветик!", "Ку-ку!" },
+    enUS = { "Hi!", "Hey!", "Hello!" },
+    deDE = { "Hallo!", "Hey!", "Hi!" },
+    esES = { "¡Hola!", "¡Buenas!", "¡Ey!" },
+    frFR = { "Salut !", "Coucou !", "Bonjour !" },
+    itIT = { "Ciao!", "Ehi!", "Salve!" },
+    ptBR = { "Oi!", "Olá!", "E aí!" },
+    koKR = { "안녕하세요!", "안녕!", "반가워요!" },
+    zhCN = { "你好！", "嗨！", "哈喽！" },
+    zhTW = { "你好！", "嗨！", "哈囉！" },
+}
 local queue, recent = {}, {}
 local retiredGreetings = {}
 local pendingClubEvents = {}
 local clearingDrafts = {}
 local guild, draft, deferredClear, db, panel
+local quickDraft
 local guildClub, guildAvailable
 local guildRevision = 0
 local isSecret = issecretvalue or function() return false end
@@ -111,6 +124,10 @@ if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(h
             draft.detached = true
             draft.waitUntil = draft.waitUntil or GetTime() + echoWait
         end
+        if quickDraft and quickDraft.edit == edit then
+            quickDraft.detached = true
+            quickDraft = nil
+        end
         if deferredClear and deferredClear.edit == edit then deferredClear.detached = true end
         for record in pairs(clearingDrafts) do
             if record.edit == edit then record.detached = true end
@@ -147,6 +164,12 @@ local function cancelDraft()
     if not clearOwnedDraft(record, true) then holdGreeting(record, now) end
 end
 
+local function cancelQuickDraft()
+    local record = quickDraft
+    quickDraft = nil
+    if record then clearOwnedDraft(record, false) end
+end
+
 local function currentGuild()
     local revision = guildRevision
     local member, membershipAPI = guildMembership()
@@ -159,8 +182,10 @@ local function currentGuild()
     if member == false then name = nil end
     if member ~= false and ((membershipAPI and member == nil) or not name or (clubAPI and not club)) then
         if guildAvailable then guildRevision = guildRevision + 1 end
+        revision = guildRevision
         guildAvailable = false
         cancelDraft()
+        if guildRevision == revision then cancelQuickDraft() end
         return nil
     end
     local ownerClub, available = name and club or nil, name ~= nil
@@ -173,6 +198,8 @@ local function currentGuild()
     guild, guildClub, guildAvailable = name, ownerClub, available
     if switched then queue, recent = {}, {} end
     if switched or renamed then cancelDraft() end
+    if guildRevision ~= revision then return end
+    if quickDraft and quickDraft.guildRevision ~= guildRevision then cancelQuickDraft() end
     if guildRevision == revision then return guild end
 end
 
@@ -317,6 +344,79 @@ local function ownsGreeting(record)
     return currentGuild() == record.guild and guildClub == record.club and queue[1] == record.entry
 end
 
+local function openGuildEditor(openChat, getActive)
+    local ok, edit = pcall(openChat, nil, DEFAULT_CHAT_FRAME)
+    if not ok or isSecret(edit) or not edit then
+        notice(L("Не удалось открыть поле чата гильдии."))
+        return
+    end
+    local changed, channel, blocked = pcall(function()
+        local opened = getActive()
+        if isSecret(opened) or opened ~= edit then return end
+        if cleanString(edit:GetText()) ~= "" then return end
+        if Draft.IsChatLocked() then return nil, true end
+        opened = getActive()
+        if isSecret(opened) or opened ~= edit or cleanString(edit:GetText()) ~= "" then return end
+        opened = getActive()
+        if isSecret(opened) or opened ~= edit then return end
+        edit:SetChatType("GUILD")
+        return cleanString(edit:GetChatType())
+    end)
+    if blocked then
+        notice(L("Чат сейчас ограничен. Попробуй позже."))
+    elseif not changed or channel ~= "GUILD" then
+        notice(L("Клиент не переключил чат на канал гильдии."))
+    else
+        return edit
+    end
+end
+
+function addon.DraftQuickGuildGreeting()
+    if not currentGuild() then return false end
+    local revision = guildRevision
+    if Draft.IsChatLocked() then
+        notice(L("Чат сейчас ограничен. Попробуй позже."))
+        return false
+    end
+    local openChat = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+    local getActive = Draft.GetActiveReader()
+    if not openChat or not getActive then
+        notice(L("Не удалось открыть игровой чат."))
+        return false
+    end
+    local locale = Locale.MessageLocale()
+    local choices = quickGreetings[locale == "esMX" and "esES" or locale] or quickGreetings.enUS
+    local message = choices[math.random(#choices)]
+    local readable, active = pcall(getActive)
+    if not readable or isSecret(active) or active then
+        notice(L("Сначала закрой текущий ввод в чате."))
+        return false
+    end
+    if guildRevision ~= revision then return false end
+    local edit = openGuildEditor(openChat, getActive)
+    if not edit or not currentGuild() or guildRevision ~= revision then return false end
+    local record = { edit = edit, kind = "GUILD", message = message, guildRevision = revision }
+    quickDraft = record
+    local ok, verified = pcall(function()
+        if not Draft.CanStage(record, getActive) or quickDraft ~= record then return false end
+        record.attemptedWrite = true
+        Draft.Write(record, message)
+        if not Draft.Owns(record, getActive) or Draft.WasEdited(record) then return false end
+        local actual = cleanString(edit:GetText())
+        if actual and #actual > 0 and #actual < #message and message:sub(1, #actual) == actual then
+            Draft.Clear(record, actual, getActive)
+        end
+        return actual == message
+    end)
+    if ok and verified and currentGuild() and quickDraft == record then
+        if edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
+        return quickDraft == record
+    end
+    if quickDraft == record then cancelQuickDraft() end
+    notice(L("Не удалось подтвердить черновик. Проверь текст и канал чата."))
+    return false
+end
+
 local function prepare()
     if not currentGuild() or not queue[1] then refresh() return end
     local record = { guild = guild, club = guildClub, entry = queue[1], kind = "GUILD" }
@@ -346,31 +446,8 @@ local function prepare()
     if not readable or isSecret(active) or active then notice(L("Сначала закрой текущий ввод в чате.")) return end
     if draft ~= previous then return end
     draft, deferredClear = nil, nil
-    local ok, edit = pcall(openChat, nil, DEFAULT_CHAT_FRAME)
-    if not ok or isSecret(edit) or not edit then
-        notice(L("Не удалось открыть поле чата гильдии."))
-        return
-    end
-    local changed, channel, blocked = pcall(function()
-        local opened = getActive()
-        if isSecret(opened) or opened ~= edit then return end
-        if cleanString(edit:GetText()) ~= "" then return end
-        if Draft.IsChatLocked() then return nil, true end
-        opened = getActive()
-        if isSecret(opened) or opened ~= edit or cleanString(edit:GetText()) ~= "" then return end
-        opened = getActive()
-        if isSecret(opened) or opened ~= edit then return end
-        edit:SetChatType("GUILD")
-        return cleanString(edit:GetChatType())
-    end)
-    if blocked then
-        notice(L("Чат сейчас ограничен. Попробуй позже."))
-        return
-    end
-    if not changed or channel ~= "GUILD" then
-        notice(L("Клиент не переключил чат на канал гильдии."))
-        return
-    end
+    local edit = openGuildEditor(openChat, getActive)
+    if not edit then return end
     if not ownsGreeting(record) or draft then refresh() return end
     record.edit, draft = edit, record
     local knownMismatch
