@@ -654,14 +654,22 @@ if fullRuntime then
     equal(panel.shown, false)
     equal(badge.toggle.text, resumeAfterRelog and "Стоп" or "Старт")
     equal(#announcements, 0)
-    equal(badge.width, 264)
+    equal(badge.width, 328)
     equal(badge.height, 106)
     assert(badge.detail.point[3] < badge.toggle.point[3] - badge.toggle.height)
     assert(badge.detail.point[2] + badge.detail.width < badge.width)
-    assert(badge.invites.parent.point[2] + badge.invites.width <= badge.quickReplies.point[2])
+    assert(badge.invites.parent.point[2] + badge.invites.width <= badge.greet.point[2])
+    assert(badge.greet.point[2] + badge.greet.width < badge.quickReplies.point[2])
     assert(badge.summaryButton.point[3] - badge.summaryButton.height >= badge.quickReplies.point[3])
     assert(badge.expand.point[2] + badge.expand.width < badge.width)
     equal(badge.quickReplies.text, "Ответы · 0")
+    equal(badge.greet.text, "Привет")
+    local originalGreeting = addon.DraftQuickGuildGreeting
+    local greetingClicks = 0
+    addon.DraftQuickGuildGreeting = function() greetingClicks = greetingClicks + 1 end
+    click(badge.greet)
+    equal(greetingClicks, 1)
+    addon.DraftQuickGuildGreeting = originalGreeting
     equal(badge.quickReplies.attention, false)
     if not resumeAfterRelog then equal(badge.detail.text, "Остановлен") end
     equal(badge.invites.text, resumeAfterRelog and "Инвайты 0/7" or "Инвайты 0/0")

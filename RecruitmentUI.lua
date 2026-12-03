@@ -18,7 +18,7 @@ local detailListWidth, candidateColumnGap = 384, 8
 local candidateCellWidth = (detailListWidth - candidateColumnGap) / candidateColumns
 local whisperHeight, announcementHeight = 316, 378
 local statisticsHeight = 380
-local compactWidth, compactHeight = 264, 106
+local compactWidth, compactHeight = 328, 106
 local locationSettleSeconds = 2
 local chatConfirmationSeconds = 10
 local chatEchoLifetime = 300
@@ -1480,6 +1480,7 @@ paintSession = function(compactOnly)
         compact.detail:SetTextColor(input and 0.99 or 0.74, input and 0.83 or 0.84, input and 0.54 or 0.87)
         compact.summary:SetText((L("Очередь %d · ЛС %d/%d")):format(available, session.sent, whisperTotal))
         compact.invites:SetText((L("Инвайты %d/%s")):format(session.invited, inviteTotal))
+        compact.greet:SetEnabled(state.guild ~= nil)
         local replies, attention = compact.quickReplies, replyCount > 0
         replies:SetText(replyCount == 0 and otherCount > 0 and (L("Другие · %d")):format(otherCount)
             or (L("Ответы · %d")):format(replyCount))
@@ -1963,13 +1964,13 @@ local function activateCompact(request)
         Window.Style(bar, 35)
         local handle = CreateFrame("Frame", nil, bar)
         handle:SetPoint("TOPLEFT", 0, 0)
-        handle:SetSize(153, 39)
+        handle:SetSize(compactWidth - 111, 39)
         bar.handle = handle
         bar.dot = handle:CreateTexture(nil, "ARTWORK")
         bar.dot:SetPoint("TOPLEFT", 12, -14)
         bar.dot:SetSize(7, 7)
         local title = label(handle, "Рекрутер гильдии", 15, "TOPLEFT", 25, -10)
-        title:SetWidth(128)
+        title:SetWidth(compactWidth - 136)
         title:SetMaxLines(1)
         title:SetTextColor(0.96, 0.93, 0.86)
         local statusPlate = bar:CreateTexture(nil, "BACKGROUND")
@@ -2004,11 +2005,17 @@ local function activateCompact(request)
         tooltip(inviteButton, "Подтверждённые приглашения", function()
             return L("За сессию / известный итог. Старые записи доступны в /gmanage → Журнал гильдии.")
         end)
-        bar.toggle = button(bar, "Старт", 65, 155, -9, toggleSession, true)
-        bar.expand = button(bar, "»", 28, 225, -9, function()
+        bar.toggle = button(bar, "Старт", 65, compactWidth - 109, -9, toggleSession, true)
+        bar.expand = button(bar, "»", 28, compactWidth - 39, -9, function()
             addon.OpenRecruitment("settings")
         end)
         Locale.Font(bar.expand:GetFontString(), 18)
+        bar.greet = button(bar, "Привет", 56, compactWidth - 159, -81, function()
+            addon.DraftQuickGuildGreeting()
+        end)
+        bar.greet:SetHeight(20)
+        Locale.Font(bar.greet:GetFontString(), 13)
+        tooltip(bar.greet, "Вставить в чат")
         bar.quickReplies = button(bar, "", 85, compactWidth - 97, -81)
         bar.quickReplies:SetHeight(20)
         Locale.Font(bar.quickReplies:GetFontString(), 13)
