@@ -547,7 +547,7 @@ do
     local config = {}
     local replies = Model.New(config)
     local messages = { "+", "ГОУ!", "приглашай", "инвайти", "+, гоу, приглашай, инвайти",
-        "привет гоу инвайти", "да, инвайтни меня", "газ", "ГАЗ!", "да, газ" }
+        "привет гоу инвайти", "да, инвайтни меня", "газ", "ГАЗ!", "да, газ", "инвайть!", "Привет, инвайть меня)" }
     for index, message in ipairs(messages) do
         local name = "Slang Reply " .. index
         assert(replies:RecordWhisper(name, now))
@@ -559,6 +559,8 @@ do
     equal(replies:GetReplyCount(now + 2), #messages, "each slang reply survives reload exactly once")
     local _, withdrawn = replies:RecordReply("Slang Reply 4", "не инвайти", now + 2)
     equal(withdrawn, "withdrawn", "a slang refusal removes consent")
+    local _, withdrawnSoftSign = replies:RecordReply("Slang Reply 11", "не инвайть меня!", now + 2)
+    equal(withdrawnSoftSign, "withdrawn", "a refusal in the same spelling removes consent")
 
     local announcements = Model.New({})
     assert(announcements:ReserveAnnouncement(now))
@@ -566,13 +568,15 @@ do
     equal(announcements:RecordReply("Unprompted Slang", "гоу", now + 1, true), nil, "bare slang still needs the public prompt")
     equal(announcements:RecordReply("Unprompted Gas", "газ", now + 1, true), nil, "gas needs the public prompt")
     assert(announcements:RecordReply("Slang Public", "+, гоу, приглашай, инвайти", now + 1, true))
+    assert(announcements:RecordReply("Public Soft Sign Invite", "инвайть!", now + 1, true))
     announcements:ConfirmAnnouncement(now, true)
     assert(announcements:RecordReply("Prompted Slang", "гоу!", now + 1, true))
     assert(announcements:RecordReply("Prompted Gas", "газ!", now + 1, true))
     announcements = Model.New(announcements.settings)
-    equal(announcements:GetReplyCount(now + 2), 3, "public slang replies survive reload")
+    equal(announcements:GetReplyCount(now + 2), 4, "public slang replies survive reload")
     assert(replies:RecordWhisper("Qualified Slang", now))
-    for _, message in ipairs({ "гоу завтра", "не инвайти", "гоу, но не приглашай", "+, гоу, приглашай, инвайти позже", "газ завтра", "не газ", "газировка" }) do
+    for _, message in ipairs({ "гоу завтра", "не инвайти", "гоу, но не приглашай", "+, гоу, приглашай, инвайти позже",
+        "газ завтра", "не газ", "газировка", "инвайть позже", "не инвайть" }) do
         equal(replies:RecordReply("Qualified Slang", message, now + 1), nil, message)
     end
 end
