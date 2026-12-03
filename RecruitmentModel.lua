@@ -489,6 +489,8 @@ local privateReplies = {
     ["зови"] = true, ["позови"] = true, ["зови меня"] = true, ["позови меня"] = true,
     ["принимай"] = true, ["забирай"] = true, ["я в деле"] = true,
     ["я бы вступил"] = true, ["я бы вступила"] = true, ["давай гляну"] = true,
+    ["я не отказался бы от ги"] = true, ["я не отказалась бы от ги"] = true,
+    ["я бы не отказался от ги"] = true, ["я бы не отказалась от ги"] = true,
     ["zovi"] = true, ["pozovi"] = true, ["priglos"] = true, ["priglasi"] = true,
     ["давй"] = true, ["двай"] = true, ["даваи"] = true, ["давайй"] = true,
     ["davai"] = true, ["davay"] = true, ["davaj"] = true,
