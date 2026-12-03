@@ -40,7 +40,7 @@ end
 
 local function newResult()
     local result = { loaded = 0, complete = false, online = 0, unknownPresence = 0,
-        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {}, levelByGuid = {}, onlineByGuid = {} }
+        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {}, levelByGuid = {}, onlineByGuid = {}, offlineIntervals = {} }
     for index, range in ipairs(levelRanges) do
         result.levels[index] = { min = range[1], max = range[2], total = 0, online = 0 }
     end
@@ -85,6 +85,16 @@ function Statistics.ClassesInRange(statistics, minimum, maximum)
     return classes, total, online, unknownPresence
 end
 
+function Statistics.ActivityInWindow(statistics, days)
+    local threshold = days * 24
+    local active, inactive = statistics.online, 0
+    for _, interval in ipairs(statistics.offlineIntervals) do
+        if interval.upper <= threshold then active = active + 1
+        elseif interval.lower >= threshold then inactive = inactive + 1 end
+    end
+    return active, inactive, (statistics.total or statistics.loaded) - active - inactive
+end
+
 function Statistics.Build(roster)
     local result = newResult()
     roster = clean(roster, "table")
@@ -103,6 +113,12 @@ function Statistics.Build(roster)
             member.classID = merge(member.classID, classID ~= 0 and classID or nil)
             member.level = merge(member.level, integer(row.level, 1, maxLevel))
             member.isOnline = merge(member.isOnline, clean(row.isOnline, "boolean"))
+            local lower = integer(row.offline, 0, math.huge)
+            local upper = lower and integer(row.offlineUpper, lower + 1, math.huge)
+            if upper then
+                member.offline = merge(member.offline, lower)
+                member.offlineUpper = merge(member.offlineUpper, upper)
+            end
         end
     end
 
@@ -115,6 +131,12 @@ function Statistics.Build(roster)
         local online = member.isOnline == true
         result.levelByGuid[key] = level
         result.onlineByGuid[key] = clean(member.isOnline, "boolean")
+        if member.isOnline == false and member.offline and member.offline ~= conflicting
+            and member.offlineUpper ~= conflicting then
+            result.offlineIntervals[#result.offlineIntervals + 1] = {
+                lower = member.offline, upper = member.offlineUpper,
+            }
+        end
         countClass(result.classes, classes, classID, online)
         local bucket = levelGroup(result.levels, level)
         result.loaded = result.loaded + 1

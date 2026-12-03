@@ -2,6 +2,8 @@ local _, addon = ...
 local add = addon.Localization.AddTranslations
 
 add("deDE", {
+    ["За период"] = "Im Zeitraum aktiv",
+    ["Без данных"] = "Keine Aktivitätsdaten",
     ["В диапазоне: %d"] = "Im Bereich: %d",
     ["%s состава"] = "%s der Gilde",
     ["Ур."] = "Stufe",
@@ -443,6 +445,8 @@ add("deDE", {
 })
 
 add("esES", {
+    ["За период"] = "Activos en el periodo",
+    ["Без данных"] = "Sin datos de actividad",
     ["В диапазоне: %d"] = "En el rango: %d",
     ["%s состава"] = "%s de la hermandad",
     ["Ур."] = "Niv.",
@@ -884,6 +888,8 @@ add("esES", {
 })
 
 add("frFR", {
+    ["За период"] = "Actifs sur la période",
+    ["Без данных"] = "Sans données d’activité",
     ["В диапазоне: %d"] = "Dans la plage : %d",
     ["%s состава"] = "%s de la guilde",
     ["Ур."] = "Niv.",
@@ -1325,6 +1331,8 @@ add("frFR", {
 })
 
 add("itIT", {
+    ["За период"] = "Attivi nel periodo",
+    ["Без данных"] = "Nessun dato di attività",
     ["В диапазоне: %d"] = "Nell’intervallo: %d",
     ["%s состава"] = "%s della gilda",
     ["Ур."] = "Liv.",
@@ -1766,6 +1774,8 @@ add("itIT", {
 })
 
 add("ptBR", {
+    ["За период"] = "Ativos no período",
+    ["Без данных"] = "Sem dados de atividade",
     ["В диапазоне: %d"] = "No intervalo: %d",
     ["%s состава"] = "%s da guilda",
     ["Ур."] = "Nív.",
@@ -2207,6 +2217,8 @@ add("ptBR", {
 })
 
 add("koKR", {
+    ["За период"] = "기간 내 활동",
+    ["Без данных"] = "활동 정보 없음",
     ["В диапазоне: %d"] = "범위 내: %d",
     ["%s состава"] = "길드의 %s",
     ["Ур."] = "레벨",
@@ -2648,6 +2660,8 @@ add("koKR", {
 })
 
 add("zhCN", {
+    ["За период"] = "期间活跃",
+    ["Без данных"] = "无活动数据",
     ["В диапазоне: %d"] = "范围内：%d",
     ["%s состава"] = "占公会 %s",
     ["Ур."] = "等级",
@@ -3089,6 +3103,8 @@ add("zhCN", {
 })
 
 add("zhTW", {
+    ["За период"] = "期間活躍",
+    ["Без данных"] = "無活動資料",
     ["В диапазоне: %d"] = "範圍內：%d",
     ["%s состава"] = "占公會 %s",
     ["Ур."] = "等級",
@@ -3530,6 +3546,8 @@ add("zhTW", {
 })
 
 add("esMX", {
+    ["За период"] = "Activos en el periodo",
+    ["Без данных"] = "Sin datos de actividad",
     ["В диапазоне: %d"] = "En el rango: %d",
     ["%s состава"] = "%s de la hermandad",
     ["Проверь адресата и нажми Enter."] = "Revisa el destinatario y presiona Enter.",
