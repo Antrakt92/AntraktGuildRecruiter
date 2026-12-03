@@ -812,7 +812,7 @@ do
         "I'm still keen to join", "I'd be up for joining", "I'll join if you've got room", "inv when you can",
         "ДА ДА", "да, да", "дада", "yes yes", "хм, да можно", "ХМ ДА МОЖНО!)",
         "Привет, не против", "не против", "ПРИВЕТ НЕ ПРОТИВ!)",
-        "да можно", "Привет, да, можно!)" }
+        "да можно", "Привет, да, можно!)", "го потраим)", "Привет, ГО, ПОТРАИМ!" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
         "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз",
@@ -853,6 +853,8 @@ do
         "hesitant assent needs a recent whisper")
     equal(announcement:RecordReply("Public Short Assent", "да можно", now + 1, true), nil,
         "short assent needs a recent whisper")
+    equal(announcement:RecordReply("Public Trial Slang", "го потраим)", now + 1, true), nil,
+        "trial slang needs a recent whisper")
     equal(announcement:RecordReply("Public No Objection", "Привет, не против", now + 1, true), nil,
         "no objection without an explicit request needs a recent whisper")
     assert(announcement:RecordReply("Public Explicit Reply", "+, кинь инвайт", now + 1, true))
@@ -861,7 +863,8 @@ do
         "да, но позже, кидай инвайт", "привет, можно в гильдию после рейда?", "no, +, send me an invite",
         "ес потом", "EC?", "не йес", "кидай ги завтра", "прив, хз", "можно посмотреть потом",
         "можно посмотреть гильдии?", "хз, не хочу посмотреть", "можно?", "хм, да можно позже",
-        "не против завтра", "не против, но не сейчас", "не против?", "да можно позже", "да можно?" }) do
+        "не против завтра", "не против, но не сейчас", "не против?", "да можно позже", "да можно?",
+        "го потраим потом", "го потраим?", "не го потраим", "потраим" }) do
         local name = "Other Context Audit " .. index
         assert(replies:RecordWhisper(name, now))
         equal(replies:RecordReply(name, message, now + 1), nil, message)
