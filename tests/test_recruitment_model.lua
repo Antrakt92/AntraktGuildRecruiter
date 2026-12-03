@@ -810,7 +810,7 @@ do
         "прив, хз можн посмотреть", "Прив! Можно посмотреть)", "хз, можно глянуть",
         "Привет, я бы вступил", "давай, гляну", "privet, kin inv", "davai, zovi", "hochu v gi", "mozhno k vam?",
         "I'm still keen to join", "I'd be up for joining", "I'll join if you've got room", "inv when you can",
-        "ДА ДА", "да, да", "дада", "yes yes" }
+        "ДА ДА", "да, да", "дада", "yes yes", "хм, да можно", "ХМ ДА МОЖНО!)" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
         "well, invite me into your guild", "кидай ги", "Привет, кинь ги)", "да, скинь ги плиз",
@@ -847,12 +847,14 @@ do
     equal(announcement:RecordReply("Public Latin Yes", "EC)", now + 1, true), nil, "Latin spelling needs a recent whisper")
     equal(announcement:RecordReply("Public Tentative Reply", "прив, хз можн посмотреть", now + 1, true), nil,
         "tentative reply needs a recent whisper")
+    equal(announcement:RecordReply("Public Hesitant Assent", "хм, да можно", now + 1, true), nil,
+        "hesitant assent needs a recent whisper")
     assert(announcement:RecordReply("Public Explicit Reply", "+, кинь инвайт", now + 1, true))
     assert(announcement:RecordReply("Public Guild Slang", "кидай ги", now + 1, true))
     for index, message in ipairs({ "го, пригласи друга", "+, invite my friend", "sure, but invite me tomorrow",
         "да, но позже, кидай инвайт", "привет, можно в гильдию после рейда?", "no, +, send me an invite",
         "ес потом", "EC?", "не йес", "кидай ги завтра", "прив, хз", "можно посмотреть потом",
-        "можно посмотреть гильдии?", "хз, не хочу посмотреть" }) do
+        "можно посмотреть гильдии?", "хз, не хочу посмотреть", "можно?", "хм, да можно позже" }) do
         local name = "Other Context Audit " .. index
         assert(replies:RecordWhisper(name, now))
         equal(replies:RecordReply(name, message, now + 1), nil, message)
