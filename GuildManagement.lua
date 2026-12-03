@@ -1553,7 +1553,8 @@ renderClasses = function()
     end
     local statistics = rosterStatistics(current)
     local range = frame.levelRange
-    local classes, filteredTotal = Statistics.ClassesInRange(statistics, range.minimum, range.maximum)
+    local classes, filteredTotal, filteredOnline, filteredUnknownPresence =
+        Statistics.ClassesInRange(statistics, range.minimum, range.maximum)
     local classMaximum, levelMaximum = 0, 0
     for _, group in ipairs(classes) do
         classMaximum = math.max(classMaximum, group.total)
@@ -1569,8 +1570,21 @@ renderClasses = function()
     local total = statistics.total
     local denominator = statistics.complete and total or nil
     local levelDenominator = statistics.unknownLevel == 0 and denominator or nil
+    local narrowed = range.minimum > 1 or range.maximum < Statistics.MaxLevel
     local classDenominator = denominator
-    if range.minimum > 1 or range.maximum < Statistics.MaxLevel then classDenominator = levelDenominator and filteredTotal end
+    local rangeSummary = ""
+    if narrowed then
+        classDenominator = levelDenominator and filteredTotal
+        local onlineText = (filteredTotal == 0 and levelDenominator) and "0" or onlineCount({
+            loaded = filteredTotal, online = filteredOnline, complete = levelDenominator ~= nil,
+            unknownPresence = filteredUnknownPresence,
+        })
+        rangeSummary = (L("В диапазоне: %d")):format(filteredTotal) .. " · " .. L("Онлайн") .. ": " .. onlineText
+        if levelDenominator then
+            local share = ("%.1f%%"):format(100 * filteredTotal / levelDenominator)
+            rangeSummary = rangeSummary .. " · " .. (L("%s состава")):format(share)
+        end
+    end
     local status = ""
     if not hasMembers then
         status = L("Ждём состав гильдии…")
@@ -1580,6 +1594,7 @@ renderClasses = function()
         status = L("Загружено: %d / %d"):format(statistics.loaded, total)
     end
     frame.summary:SetText(status)
+    frame.rangeSummary:SetText(rangeSummary)
     frame.metrics[1].value:SetText(hasMembers and tostring(total or statistics.loaded) or "—")
     frame.metrics[2].value:SetText(onlineCount(statistics))
     local levelCap = "—"
@@ -1650,6 +1665,8 @@ local function buildClasses()
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
         label(frame.classChart, 0, -30, 105, "Уровни")
         frame.levelRange = createLevelRange(frame.classChart)
+        frame.rangeSummary = label(frame.classChart, 0, -60, 283, nil, "GameFontNormal")
+        Locale.Font(frame.rangeSummary, 13)
         rightLabel(frame.classChart, 287, -60, 52, "Всего", "GameFontNormal")
         rightLabel(frame.classChart, 340, -60, 48, "Онлайн", "GameFontNormal")
         rightLabel(frame.classChart, 395, -60, 44, "%", "GameFontNormal")

@@ -36,16 +36,21 @@ assert(complete.levels[1].min == 60 and complete.levels[1].max == 60 and complet
 assert(complete.levels[2].min == 50 and complete.levels[2].max == 59 and complete.levels[2].total == 2)
 assert(complete.levels[2].online == 1 and #complete.levels == 6)
 
-local all, allTotal = Statistics.ClassesInRange(complete, 1, 60)
+local all, allTotal, allOnline, allUnknown = Statistics.ClassesInRange(complete, 1, 60)
 assert(all == complete.classes and allTotal == 4, "full range includes members without a readable level")
-local narrowed, narrowedTotal = Statistics.ClassesInRange(complete, 50, 59)
+assert(allOnline == 2 and allUnknown == 1)
+local narrowed, narrowedTotal, narrowedOnline, narrowedUnknown = Statistics.ClassesInRange(complete, 50, 59)
 assert(narrowedTotal == 2 and #narrowed == 2)
+assert(narrowedOnline == 1 and narrowedUnknown == 0, "offline is distinct from unknown presence")
 assert(narrowed[1].id == 3 and narrowed[1].total == 1 and narrowed[1].online == 1)
 assert(narrowed[2].id == 8 and narrowed[2].total == 1 and narrowed[2].online == 0)
 local capOnly, capTotal = Statistics.ClassesInRange(complete, 60, 60)
 assert(capTotal == 1 and #capOnly == 1 and capOnly[1].id == 3)
 local none, noneTotal = Statistics.ClassesInRange(complete, 1, 19)
 assert(noneTotal == 0 and #none == 0)
+local restrictedPresence = Statistics.Build({ rows = { row(1, 3, 40, secret), row(2, 8, 41, false) } })
+local _, presentTotal, presentOnline, presentUnknown = Statistics.ClassesInRange(restrictedPresence, 40, 41)
+assert(presentTotal == 2 and presentOnline == 0 and presentUnknown == 1)
 
 local rows = {}
 for index, level in ipairs({ 1, 19, 20, 29, 30, 39, 40, 49, 50, 59, 60 }) do
