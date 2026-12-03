@@ -431,6 +431,11 @@ function Model:CandidateCharacter(name)
     return characterSnapshot(self.candidatesByKey[Model.NameKey(name)])
 end
 
+function Model.CandidateBefore(a, b)
+    if a.level ~= b.level then return a.level > b.level end
+    return a.name < b.name
+end
+
 function Model:SetCandidates(rows, minimum, maximum)
     if isSecret(rows) or type(rows) ~= "table" then return end
     local observations, blocked, seen = {}, {}, {}
@@ -457,6 +462,7 @@ function Model:SetCandidates(rows, minimum, maximum)
             end
         end
     end
+    table.sort(observations, Model.CandidateBefore)
     local candidates, byKey = {}, {}
     for _, candidate in ipairs(observations) do
         if not blocked[candidate.key] and (not minimum or candidate.level >= minimum)

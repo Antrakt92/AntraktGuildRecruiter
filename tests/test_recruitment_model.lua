@@ -709,20 +709,21 @@ local candidates = model:GetCandidates(now)
 equal(#candidates, 2, "only distinct positively guildless candidates")
 model:SetCandidates(secretValue)
 equal(#model:GetCandidates(now), 2, "restricted result cannot replace previous scan")
-equal(candidates[1].name, "Лютик Облако", "preserved full candidate name")
-candidates[1].name = "Edited Candidate Row"
-equal(model:GetCandidates(now)[1].name, "Лютик Облако", "display rows cannot mutate the candidate snapshot")
+equal(candidates[1].name, "Alex Wind", "higher-level candidates are listed first")
+equal(candidates[2].name, "Лютик Облако", "preserved full candidate name")
+candidates[2].name = "Edited Candidate Row"
+equal(model:GetCandidates(now)[2].name, "Лютик Облако", "display rows cannot mutate the candidate snapshot")
 
 local conflictModel = Model.New({})
 local conflicting = {}
 for index = 1, Model.CandidateLimit + 1 do
-    conflicting[index] = { name = "Candidate " .. index, level = 50, guild = "" }
+    conflicting[index] = { name = ("Candidate %03d"):format(index), level = 50, guild = "" }
 end
-conflicting[#conflicting + 1] = { name = "candidate 1", level = 51, guild = "A Guild" }
+conflicting[#conflicting + 1] = { name = "candidate 001", level = 51, guild = "A Guild" }
 conflictModel:SetCandidates(conflicting)
 local eligible = conflictModel:GetCandidates(now)
 equal(#eligible, Model.CandidateLimit, "membership suppresses aliases before applying the cap")
-equal(eligible[1].name, "Candidate 2", "later guild row overrides selected guildless alias")
+equal(eligible[1].name, "Candidate 002", "later guild row overrides selected guildless alias")
 equal(eligible[#eligible].name, "Candidate 201", "eligible tail fills the cap")
 conflictModel:SetCandidates({
     { name = "Alden-Veter", level = 60, guild = secretValue },
