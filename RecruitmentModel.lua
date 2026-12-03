@@ -493,6 +493,8 @@ local privateReplies = {
     ["let's give it a try"] = true, ["lets give it a try"] = true, ["i'll give it a try"] = true,
     ["let's give it a shot"] = true, ["i'll give it a shot"] = true,
     ["i'm up for it"] = true, ["im up for it"] = true, ["sure thing"] = true, ["i'm interested"] = true,
+    ["could you send me an invite"] = true, ["could you send me an invite?"] = true,
+    ["can i get an invite"] = true, ["can i get an invite?"] = true, ["i'd like an invite"] = true,
 }
 
 local shortAnnouncementReplies = {
@@ -539,8 +541,7 @@ local explicitInviteReplies = {
     ["guild invite me"] = true, ["inv to guild"] = true, ["guild inv to me"] = true,
     ["add me to the guild"] = true, ["add me to your guild"] = true,
     ["can i get a guild invite"] = true, ["can i get a guild invite?"] = true,
-    ["could you send me an invite"] = true, ["could you send me an invite?"] = true,
-    ["can i get an invite"] = true, ["can i get an invite?"] = true, ["i'd like an invite"] = true,
+    ["could you send me a guild invite"] = true, ["could you send me a guild invite?"] = true,
 }
 
 local withdrawnReplies = {
@@ -591,6 +592,10 @@ local function normalizedReply(value)
     local body, last, question = reply:match("^(.+) ([^%s?]+)(%??)$")
     if courtesy[last] then reply = body .. question end
     if withdrawnReplies[reply] or isAffirmativeReply(reply) then return message, reply end
+
+    local refusalPrefix, refusal = reply:match("^(%S+ %S+) (.+)$")
+    if not withdrawnReplies[refusalPrefix] then refusalPrefix, refusal = reply:match("^(%S+) (.+)$") end
+    if withdrawnReplies[refusalPrefix] and withdrawnReplies[refusal] then return message, refusal end
 
     local request = reply
     for _ = 1, 2 do
