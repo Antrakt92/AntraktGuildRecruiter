@@ -4,6 +4,29 @@ function issecretvalue(value) return value == secret end
 assert(loadfile(assert(arg[1], "pass the path to ChatDraft.lua")))("GuildWelcomeForever", addon)
 local Draft = addon.ChatDraft
 
+do
+    local open, active, status = Draft.GetIdleChat()
+    assert(not open and not active and status == "unavailable")
+
+    local legacyOpen = function() end
+    local legacyActive = function() return nil end
+    ChatFrame_OpenChat, ChatEdit_GetActiveWindow = legacyOpen, legacyActive
+    open, active = Draft.GetIdleChat()
+    assert(open == legacyOpen and active == legacyActive)
+
+    local modernOpen = function() end
+    ChatFrameUtil = { OpenChat = modernOpen, GetActiveWindow = function() return secret end }
+    open, active, status = Draft.GetIdleChat()
+    assert(not open and not active and status == "busy")
+    ChatFrameUtil.GetActiveWindow = function() error("chat is temporarily unreadable") end
+    open, active, status = Draft.GetIdleChat()
+    assert(not open and not active and status == "busy")
+    ChatFrameUtil.GetActiveWindow = function() return nil end
+    open, active = Draft.GetIdleChat()
+    assert(open == modernOpen and active == ChatFrameUtil.GetActiveWindow)
+    ChatFrameUtil, ChatFrame_OpenChat, ChatEdit_GetActiveWindow = nil, nil, nil
+end
+
 assert(not Draft.IsChatLocked())
 C_ChatInfo = {}
 assert(not Draft.IsChatLocked())

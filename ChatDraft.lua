@@ -13,6 +13,19 @@ function Draft.GetActiveReader()
     return (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
 end
 
+function Draft.IsIdle(getActive)
+    local ok, edit = pcall(getActive)
+    return ok and not isSecret(edit) and not edit
+end
+
+function Draft.GetIdleChat()
+    local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+    local getActive = Draft.GetActiveReader()
+    if not open or not getActive then return nil, nil, "unavailable" end
+    if not Draft.IsIdle(getActive) then return nil, nil, "busy" end
+    return open, getActive
+end
+
 function Draft.IsChatLocked()
     local check = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
     if check == nil then return false end
