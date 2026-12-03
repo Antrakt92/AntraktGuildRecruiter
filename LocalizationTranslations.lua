@@ -2,6 +2,8 @@ local _, addon = ...
 local add = addon.Localization.AddTranslations
 
 add("deDE", {
+    ["В диапазоне: %d"] = "Im Bereich: %d",
+    ["%s состава"] = "%s der Gilde",
     ["Ур."] = "Stufe",
     ["Зона"] = "Zone",
     ["Профессия"] = "Beruf",
@@ -441,6 +443,8 @@ add("deDE", {
 })
 
 add("esES", {
+    ["В диапазоне: %d"] = "En el rango: %d",
+    ["%s состава"] = "%s de la hermandad",
     ["Ур."] = "Niv.",
     ["Зона"] = "Zona",
     ["Профессия"] = "Profesión",
@@ -880,6 +884,8 @@ add("esES", {
 })
 
 add("frFR", {
+    ["В диапазоне: %d"] = "Dans la plage : %d",
+    ["%s состава"] = "%s de la guilde",
     ["Ур."] = "Niv.",
     ["Зона"] = "Zone",
     ["Профессия"] = "Métier",
@@ -1319,6 +1325,8 @@ add("frFR", {
 })
 
 add("itIT", {
+    ["В диапазоне: %d"] = "Nell’intervallo: %d",
+    ["%s состава"] = "%s della gilda",
     ["Ур."] = "Liv.",
     ["Зона"] = "Zona",
     ["Профессия"] = "Professione",
@@ -1758,6 +1766,8 @@ add("itIT", {
 })
 
 add("ptBR", {
+    ["В диапазоне: %d"] = "No intervalo: %d",
+    ["%s состава"] = "%s da guilda",
     ["Ур."] = "Nív.",
     ["Зона"] = "Zona",
     ["Профессия"] = "Profissão",
@@ -2197,6 +2207,8 @@ add("ptBR", {
 })
 
 add("koKR", {
+    ["В диапазоне: %d"] = "범위 내: %d",
+    ["%s состава"] = "길드의 %s",
     ["Ур."] = "레벨",
     ["Зона"] = "지역",
     ["Профессия"] = "전문 기술",
@@ -2636,6 +2648,8 @@ add("koKR", {
 })
 
 add("zhCN", {
+    ["В диапазоне: %d"] = "范围内：%d",
+    ["%s состава"] = "占公会 %s",
     ["Ур."] = "等级",
     ["Зона"] = "区域",
     ["Профессия"] = "专业",
@@ -3075,6 +3089,8 @@ add("zhCN", {
 })
 
 add("zhTW", {
+    ["В диапазоне: %d"] = "範圍內：%d",
+    ["%s состава"] = "占公會 %s",
     ["Ур."] = "等級",
     ["Зона"] = "區域",
     ["Профессия"] = "專業",
@@ -3514,6 +3530,8 @@ add("zhTW", {
 })
 
 add("esMX", {
+    ["В диапазоне: %d"] = "En el rango: %d",
+    ["%s состава"] = "%s de la hermandad",
     ["Проверь адресата и нажми Enter."] = "Revisa el destinatario y presiona Enter.",
     ["Проверь адресата и нажми Enter. Чтобы отклик попал в очередь, отправь подготовленный текст."] = "Revisa el destinatario y presiona Enter. Envía el texto preparado para registrar las respuestas.",
     ["Публиковать в «Общем»"] = "Publicar en General",

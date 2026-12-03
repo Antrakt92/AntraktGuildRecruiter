@@ -67,16 +67,22 @@ local function sortClasses(classes)
 end
 
 function Statistics.ClassesInRange(statistics, minimum, maximum)
-    if minimum == 1 and maximum == maxLevel then return statistics.classes, statistics.loaded end
-    local classes, groups, total = {}, {}, 0
+    if minimum == 1 and maximum == maxLevel then
+        return statistics.classes, statistics.loaded, statistics.online, statistics.unknownPresence
+    end
+    local classes, groups = {}, {}
+    local total, online, unknownPresence = 0, 0, 0
     for key, level in pairs(statistics.levelByGuid) do
         if level >= minimum and level <= maximum then
-            countClass(classes, groups, statistics.classByGuid[key], statistics.onlineByGuid[key])
+            local presence = statistics.onlineByGuid[key]
+            countClass(classes, groups, statistics.classByGuid[key], presence)
             total = total + 1
+            if presence == true then online = online + 1
+            elseif presence == nil then unknownPresence = unknownPresence + 1 end
         end
     end
     sortClasses(classes)
-    return classes, total
+    return classes, total, online, unknownPresence
 end
 
 function Statistics.Build(roster)
@@ -108,7 +114,7 @@ function Statistics.Build(roster)
         local level = member.level ~= conflicting and member.level or nil
         local online = member.isOnline == true
         result.levelByGuid[key] = level
-        if online then result.onlineByGuid[key] = true end
+        result.onlineByGuid[key] = clean(member.isOnline, "boolean")
         countClass(result.classes, classes, classID, online)
         local bucket = levelGroup(result.levels, level)
         result.loaded = result.loaded + 1

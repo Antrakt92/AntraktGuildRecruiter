@@ -1456,14 +1456,25 @@ do
     end
 
     local height, rosterRequests = stats.height, requests
-    assert(range.value.text == "1–60")
+    assert(range.value.text == "1–60" and stats.rangeSummary.text == "")
     drag(1, 20, true)
     assert(range.value.text == "20–60" and first.total.text == "2" and first.percent.text == "100.0%")
     assert(first.online.text == "1" and not second.shown and requests == rosterRequests)
+    assert(stats.rangeSummary.text == "В диапазоне: 2 · Онлайн: 1 · 50.0% состава")
+    assert(addon.Localization.Set("enUS"))
+    assert(stats.rangeSummary.text == "In range: 2 · Online: 1 · 50.0% of roster")
+    assert(addon.Localization.Set("ruRU"))
+    unreadable.level = secret
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(stats.rangeSummary.text == "В диапазоне: 2 · Онлайн: ≥ 1",
+        "unknown levels remove the share of the full guild")
+    unreadable.level = 1
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
     assert(stats.metrics[1].value.text == "4" and stats.levelEntries[1].total.text == "1" and stats.height == height)
     cursor(60, true)
     range.scripts.OnUpdate()
     assert(range.value.text == "60–60" and first.total.text == "1")
+    assert(stats.rangeSummary.text == "В диапазоне: 1 · Онлайн: 1 · 25.0% состава")
     release()
 
     click(first)
@@ -1485,6 +1496,7 @@ do
     release()
     drag(20, 19, false)
     assert(range.value.text == "11–19" and stats.emptyClasses.shown and not first.shown)
+    assert(stats.rangeSummary.text == "В диапазоне: 0 · Онлайн: 0 · 0.0% состава")
     release()
     drag(11, 1, true)
     release()
