@@ -773,24 +773,29 @@ end
 do
     local settings = {}
     local replies = Model.New(settings)
-    for index, message in ipairs({ "приглос", "Привет, приглос)", "приглас", "приглосик плиз" }) do
+    local messages = { "приглос", "Привет, приглос)", "приглас", "приглосик плиз", "привет, зови)", "позови меня" }
+    for index, message in ipairs(messages) do
         local name = "Slang Invitation " .. index
         assert(replies:RecordWhisper(name, now))
         local response = assert(replies:RecordReply(name, message, now + 1), message)
         equal(response.message, message, "display original invite slang")
     end
-    equal(Model.New(settings):GetReplyCount(now + 2), 4, "slang replies survive reload")
+    equal(Model.New(settings):GetReplyCount(now + 2), #messages, "slang replies survive reload")
     assert(replies:ReserveAnnouncement(now))
     replies:ConfirmAnnouncement(now, false)
-    for index, message in ipairs({ "кинь приглос", "скинь приглос", "можно приглос?", "приглос в ги" }) do
+    for index, message in ipairs({ "кинь приглос", "скинь приглос", "можно приглос?", "приглос в ги",
+        "зови в ги", "позови в гильдию" }) do
         assert(replies:RecordReply("Public Slang " .. index, message, now + 1, true), message)
     end
     equal(replies:RecordReply("Public Bare Slang", "приглос", now + 1, true), nil,
         "bare invite slang requires a recent recruitment whisper")
     assert(replies:RecordWhisper("Slang Qualified", now))
     equal(replies:RecordReply("Slang Qualified", "скинь приглос завтра", now + 1), nil, "deferral stays out of the queue")
+    equal(replies:RecordReply("Slang Qualified", "зови завтра", now + 1), nil, "deferred invitation stays out of the queue")
     local _, withdrawn = replies:RecordReply("Slang Invitation 1", "не кидай приглос", now + 2)
     equal(withdrawn, "withdrawn", "declined slang invite is removed from the queue")
+    local _, cancelled = replies:RecordReply("Slang Invitation 5", "привет, не зови)", now + 2)
+    equal(cancelled, "withdrawn", "a withdrawal with the new wording clears the reply")
 end
 
 local directSettings = {}
