@@ -617,10 +617,12 @@ local function importJournal()
             end
             local directed = kind == "invite" or kind == "remove"
             if not firstName or not age or (directed and not secondName) then activity.unread = activity.unread + 1 end
-            activity.rows[#activity.rows + 1] = {
-                kind = kind, first = firstName, second = secondName, age = age,
-                firstKey = firstKey, secondKey = directed and secondKey or nil,
-            }
+            if kind ~= "invite" then
+                activity.rows[#activity.rows + 1] = {
+                    kind = kind, first = firstName, second = secondName, age = age,
+                    firstKey = firstKey, secondKey = directed and secondKey or nil,
+                }
+            end
             if directed and firstKey then
                 local actor = activity.actors[firstKey] or { name = firstName, key = firstKey, invite = 0, remove = 0 }
                 actor[kind] = actor[kind] + 1
@@ -1172,7 +1174,7 @@ local function nextRank(current, includeAll)
     return ranks[1]
 end
 
-local activityLabels = { invite = "Пригласил", remove = "Исключил", join = "Вступил", quit = "Вышел" }
+local activityLabels = { remove = "Исключил", join = "Вступил", quit = "Вышел" }
 
 local function journalCharacter(member, appearances)
     if not member then return end
@@ -1264,7 +1266,7 @@ renderActivity = function()
             row.columns[1]:SetText(record.name or record.first or L("Неизвестно"))
             row.columns[2]:SetText(rankBy and tostring(record.invite) or L(activityLabels[record.kind]))
             row.columns[3]:SetText(rankBy and tostring(record.remove)
-                or record.second or ((record.kind == "invite" or record.kind == "remove") and L("Неизвестно") or ""))
+                or record.second or (record.kind == "remove" and L("Неизвестно") or ""))
             row.columns[4]:SetText(age and (age >= day and (L("~%d дн. назад")):format(math.floor(age / day))
                 or (age >= 3600 and (L("~%d ч. назад")):format(math.floor(age / 3600)) or L("Менее часа назад"))) or "")
         end

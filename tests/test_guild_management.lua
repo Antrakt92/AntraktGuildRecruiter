@@ -866,7 +866,7 @@ do
     local activity = assert(GuildRecruiterForeverActivity)
     assert(activity:IsShown())
     emit("GUILD_EVENT_LOG_UPDATE")
-    assert(activity.summary.text:find("5 событий", 1, true))
+    assert(activity.summary.text:find("2 событий", 1, true))
     assert(activity.entries[1].columns[1].text == member.name)
     assert(activity.entries[1].columns[2].text == "Исключил")
     assert(activity.entries[1].columns[3].text == "Удалённый Игрок")
@@ -875,23 +875,24 @@ do
     assert(event.firstCharacter.icon.texture:find("UI%-CharacterCreate%-Classes"))
     assert(event.secondCharacter.level.text == "" and not event.secondCharacter.icon.shown,
         "a former member without roster data keeps their name only")
-    local invite = activity.entries[4]
-    assert(invite.firstCharacter.level.text == "60")
-    assert(invite.secondCharacter.level.text == "28" and invite.secondCharacter.icon.atlas == "classicon-mage")
+    local join = activity.entries[2]
+    assert(join.columns[2].text == "Вступил")
+    assert(not activity.entries[3].shown, "invitation events stay off the event list")
+    assert(join.firstCharacter.level.text == "28" and join.firstCharacter.icon.atlas == "classicon-mage")
     newcomer.level = 29
     emit("CLUB_MEMBER_UPDATED", clubId, 3)
-    assert(invite.secondCharacter.level.text == "29", "character details refresh without a fresh journal reply")
+    assert(join.firstCharacter.level.text == "29", "character details refresh without a fresh journal reply")
     members[4] = { guid = "Player-1-00000005", name = newcomer.name, classID = 3, level = 50 }
     emit("GUILD_ROSTER_UPDATE")
-    assert(invite.columns[3].text == newcomer.name and not invite.secondCharacter.icon.shown
-        and invite.secondCharacter.level.text == "", "ambiguous names cannot borrow character details")
+    assert(join.columns[1].text == newcomer.name and not join.firstCharacter.icon.shown
+        and join.firstCharacter.level.text == "", "ambiguous names cannot borrow character details")
     members[4], newcomer.level = nil, secret
     emit("GUILD_ROSTER_UPDATE")
-    assert(invite.secondCharacter.level.text == "" and invite.secondCharacter.icon.shown,
+    assert(join.firstCharacter.level.text == "" and join.firstCharacter.icon.shown,
         "an unreadable level does not suppress a known class")
     newcomer.level, newcomer.classID = 29, secret
     emit("GUILD_ROSTER_UPDATE")
-    assert(invite.secondCharacter.level.text == "29" and not invite.secondCharacter.icon.shown,
+    assert(join.firstCharacter.level.text == "29" and not join.firstCharacter.icon.shown,
         "an unreadable class does not suppress a known level")
     assert(activity.personal.text:find("приглашения 2", 1, true))
     local firstTargets = assert(addon.GetPersonalGuildInviteTargets("club:701"))
@@ -905,7 +906,7 @@ do
     assert(activity.entries[1].columns[3].text == "0")
     assert(activity.entries[2].columns[2].text == "1")
     assert(activity.entries[1].firstCharacter.level.text == "60")
-    assert(invite.secondCharacter.level.text == "" and not invite.secondCharacter.icon.shown)
+    assert(join.secondCharacter.level.text == "" and not join.secondCharacter.icon.shown)
     assert(activity:GetHeight() == 163, "two leaderboard rows should fit without empty space")
     click(activity.removalsTab)
     assert(activity.entries[1].columns[1].text == member.name)
@@ -927,7 +928,7 @@ do
     assert(activity:GetHeight() == 313, "eight rows fit on a full journal page")
     activity.scripts.OnMouseWheel(activity, -1)
     assert(activity.paging.text == "2 / 2")
-    assert(activity:GetHeight() == 238, "the last journal page fits its five rows")
+    assert(activity:GetHeight() == 163, "the last journal page fits its two rows")
     assert(activity.entries[1].columns[2].text == "Исключил")
     log = {
         { "invite", self.name, member.name, nil, 0, 0, 1, 0 },
@@ -937,6 +938,8 @@ do
     advance(3)
     click(panel.tabs.journal)
     emit("GUILD_EVENT_LOG_UPDATE")
+    assert(activity.paging.text == "1 / 1" and not activity.entries[1].shown,
+        "an invitation-only journal has an empty event list")
     local rotated = addon.GetPersonalGuildInviteTargets("club:701")
     assert(rotated ~= firstTargets and firstTargets[memberKey] == 1)
     assert(rotated[memberKey] == 2 and rotated[newcomerKey] == 1, "rotation preserves per-target historical max")
@@ -1072,7 +1075,7 @@ assert(not tooltip.shown, "an invalidated hover cannot republish an unreadable n
 advance(30)
 click(panel.tabs.journal)
 local activeJournal = GuildRecruiterForeverActivity
-log = { { "invite", self.name, "Старый Адресат Журнала", nil, 0, 0, 0, 1 } }
+log = { { "remove", self.name, "Старый Адресат Журнала", nil, 0, 0, 0, 1 } }
 emit("GUILD_EVENT_LOG_UPDATE")
 assert(activeJournal.entries[1]:IsShown())
 local readGuildMembership = IsInGuild
@@ -1081,7 +1084,7 @@ IsInGuild = function()
     clubId = 9902
     emit("PLAYER_GUILD_UPDATE")
     advance(25)
-    log = { { "invite", self.name, "Новый Адресат Журнала", nil, 0, 0, 0, 1 } }
+    log = { { "remove", self.name, "Новый Адресат Журнала", nil, 0, 0, 0, 1 } }
     emit("GUILD_EVENT_LOG_UPDATE")
     assert(activeJournal.entries[1].columns[3].text == "Новый Адресат Журнала")
     return true
