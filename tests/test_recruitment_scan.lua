@@ -173,6 +173,13 @@ equal(latest[2].level, 2, "most recent observations retained")
 equal(capScan:IsFresh("Первый Ранний", 3.3), false, "evicted rows no longer actionable")
 assert(latestNote:find("до 2", 1, true))
 
+local priorityCap = assert(Scan.New("1-2", 1, 2, "", { pageLimit = 2, candidateLimit = 2 }))
+assert(priorityCap:Accept(priorityCap:Next(), { row("High One", 2), row("High Two", 2) }, 3, 10))
+local prioritized = assert(priorityCap:Accept(priorityCap:Next(), { row("Low One", 1), row("Low Two", 1) }, 3, 11))
+equal(#prioritized, 2, "capped scan keeps two fresh candidates")
+equal(prioritized[1].level, 2, "a newer low-level result cannot push out a fresh high-level candidate")
+equal(prioritized[2].level, 2, "both known high-level candidates keep priority")
+
 local worst = assert(Scan.New("1-60", 1, 60, "", { pageLimit = 4 }))
 local count, leafCount = 0, 0
 while worst:Next() do

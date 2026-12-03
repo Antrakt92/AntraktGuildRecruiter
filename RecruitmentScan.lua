@@ -123,8 +123,7 @@ local function readRows(range, rows, total, pageLimit)
 end
 
 local function byLevel(a, b)
-    if a.row.level ~= b.row.level then return a.row.level < b.row.level end
-    return a.row.name < b.row.name
+    return Model.CandidateBefore(a.row, b.row)
 end
 
 local function candidateList(scan)
@@ -133,7 +132,7 @@ local function candidateList(scan)
     local capped = #records > scan.candidateLimit
     if capped then
         table.sort(records, function(a, b)
-            if a.at ~= b.at then return a.at > b.at end
+            if a.row.level == b.row.level and a.at ~= b.at then return a.at > b.at end
             return byLevel(a, b)
         end)
         for index = #records, scan.candidateLimit + 1, -1 do

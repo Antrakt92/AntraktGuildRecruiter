@@ -1,4 +1,5 @@
 local root = assert(arg[1], "pass addon directory")
+local priorityRuntime = arg[2] == "priority-runtime"
 local combatStart = arg[2] == "combat-runtime"
 local keyboardFallback = arg[2] == "keyboard-fallback-runtime"
 local foreverInvite = arg[2] == "forever-invite-runtime"
@@ -11,7 +12,7 @@ local statsHistory = arg[2] == "stats-history-runtime"
 local badgeHistory = arg[2] == "badge-history-runtime" or statsHistory
 local languageRuntime = arg[2] == "language-runtime"
 local fullRuntime = arg[2] == "runtime" or combatStart or keyboardFallback or foreverInvite or hiddenLogin or generalStart
-    or generalRelog or resumeAfterRelog or badgeHistory or languageRuntime
+    or generalRelog or resumeAfterRelog or badgeHistory or languageRuntime or priorityRuntime
 local addon, notices = {}, {}
 local frames = {}
 local methods = {}
@@ -733,9 +734,29 @@ if fullRuntime then
         { fullName = "Альма Длинная", fullGuildName = "", level = 13, classStr = "Друид", filename = "DRUID" },
         { fullName = "Из Гильдии", fullGuildName = "Other Guild", level = 14, classStr = "Воин" },
     }
+    if priorityRuntime then
+        whoRows[#whoRows + 1] = { fullName = "Новичок Ранний", fullGuildName = "", level = 4 }
+        whoRows[#whoRows + 1] = { fullName = "Старший Поздний", fullGuildName = "", level = 25 }
+        whoRows[#whoRows + 1] = { fullName = "В Гильдии", fullGuildName = "Other Guild", level = 30 }
+    end
     emit("WHO_LIST_UPDATE")
     equal(opened, nil)
     advance(0)
+    if priorityRuntime then
+        local order = { "Старший Поздний", "Альма Длинная", "Новичок Ранний" }
+        for index, name in ipairs(order) do
+            equal(panel.rows[index].entry.name, name)
+        end
+        for index, name in ipairs(order) do
+            advance(6)
+            worldClick()
+            equal(contacts[index] and contacts[index].name, name)
+            emit("CHAT_MSG_WHISPER_INFORM", contacts[index].message, name)
+        end
+        equal(#contacts, #order)
+        io.write("GuildWelcomeForever: actual whisper dispatch follows level priority\n")
+        return
+    end
     equal(panel.rows[1].entry.name, "Альма Длинная")
     equal(panel.rows[2].entry, nil)
 
@@ -1180,8 +1201,10 @@ searchCallback({
     { name = "Том Длинный", guild = "", level = 19, class = "Воин" },
     { name = "Союзник", guild = "Demo Guild", level = 12, class = "Жрец" },
 }, nil, 3)
-equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
+equal(panel.rows[1].entry.name, "Том Длинный")
+equal(panel.rows[2].entry.name, "Лана Лесная-Realm")
 equal(panel.rows[3].entry, nil)
+click(panel.rows[2])
 equal(panel.primary.enabled, true)
 assert(panel.height > emptyHeight and panel.height < 360)
 assert(panel.preview.point[3] < panel.rows[2].point[3] - panel.rows[2].height)
@@ -1217,7 +1240,7 @@ equal(opened.initial, nil)
 emit("CHAT_MSG_WHISPER", "ginv", "Лана Лесная")
 equal(#notices, 0)
 emit("CHAT_MSG_WHISPER_INFORM", body, "Том Длинный")
-equal(panel.rows[1].entry.name, "Лана Лесная-Realm")
+equal(panel.rows[2].entry.name, "Лана Лесная-Realm")
 emit("CHAT_MSG_WHISPER_INFORM", body, "Лана Лесная")
 equal(panel.rows[1].entry.name, "Том Длинный")
 equal(panel.rows[2].entry, nil)
@@ -1279,14 +1302,15 @@ click(panel.search)
 equal(searchFilter, "1-15")
 searchCallback({ { name = "Джо Короткий", guild = "", level = 10 } }, nil, 10)
 equal(panel.search.text, "Далее 16–30")
-equal(panel.rows[1].entry.name, "Джо Короткий")
-equal(panel.rows[2].entry.name, "Том Длинный")
+equal(panel.rows[1].entry.name, "Том Длинный")
+equal(panel.rows[2].entry.name, "Джо Короткий")
 click(panel.search)
 equal(searchFilter, "16-30")
 searchCallback({ { name = "Том Длинный", guild = "Guild", level = 19 },
     { name = "Хью Новый", guild = "", level = 20 } }, nil, 12)
 equal(panel.search.text, "Поиск /who")
-equal(panel.rows[2].entry.name, "Хью Новый")
+equal(panel.rows[1].entry.name, "Хью Новый")
+equal(panel.rows[2].entry.name, "Джо Короткий")
 equal(panel.rows[3].entry, nil)
 SlashCmdList.GUILDRECRUITERFOREVER("status")
 assert(notices[#notices - 1]:find("окно: создано", 1, true))
@@ -1326,7 +1350,7 @@ worldClick()
 chatLocked = false
 equal(#contacts, 0)
 keyDown("W")
-equal(contacts[1].name, "Белый Ветер")
+equal(contacts[1].name, "Синий Ветер")
 equal(panel.sessionMetrics[2].text, "Отправлено 1")
 advance(8)
 worldClick()
@@ -1341,24 +1365,24 @@ worldClick()
 equal(contacts[2].name, "Красный Ветер")
 equal(panel.sessionMetrics[2].text, "Отправлено 2")
 emit("CHAT_MSG_WHISPER", "ДА!", "Незнакомец")
-emit("CHAT_MSG_WHISPER", "да, но не сегодня", "Белый Ветер")
-emit("CHAT_MSG_WHISPER", "не кидай", "Белый Ветер")
+emit("CHAT_MSG_WHISPER", "да, но не сегодня", "Синий Ветер")
+emit("CHAT_MSG_WHISPER", "не кидай", "Синий Ветер")
 advance(1)
 press("W")
 equal(#invites, 0)
 assert(searchCallback ~= firstQuery, "the round cap must return to search")
 searchCallback(scoutRows, nil, #scoutRows)
-emit("CHAT_MSG_WHISPER", "Кидай!", "Белый Ветер")
+emit("CHAT_MSG_WHISPER", "Кидай!", "Синий Ветер")
 advance(1)
 press("W")
-equal(invites[1], "Белый Ветер")
+equal(invites[1], "Синий Ветер")
 advance(5)
 worldClick()
 equal(#invites, 1)
 equal(#contacts, 2)
 advance(2)
 worldClick()
-equal(contacts[3].name, "Синий Ветер")
+equal(contacts[3].name, "Белый Ветер")
 advance(1)
 worldClick()
 local cancelledSearch = searchCallback
