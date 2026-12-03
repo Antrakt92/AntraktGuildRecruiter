@@ -68,8 +68,8 @@ function Draft.CanStage(record, getActive, matchesTarget)
     local revision = watchEdits(edit)
     local before = revision and revision.value
     if not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
-        or not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
-        or Draft.IsChatLocked() or record.detached then return false end
+        or cleanString(edit:GetText()) ~= "" or Draft.IsChatLocked()
+        or not Draft.Owns(record, getActive, matchesTarget) then return false end
     return not revision or revision.value == before
 end
 

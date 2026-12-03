@@ -1446,4 +1446,28 @@ do
     equal(panel.prepare.enabled, true)
 end
 
+do
+    guild, guildClubID, activeChat = "Quick Draft Cleanup Guild", 989, nil
+    event("PLAYER_GUILD_UPDATE")
+    assert(addon.DraftQuickGuildGreeting())
+    local original = activeChat:GetText()
+    textReadErrors = 1
+    local count = #timers
+    guildClubID = 990
+    event("PLAYER_GUILD_UPDATE")
+    equal(#timers, count + 1)
+    equal(activeChat:GetText(), original)
+    timers[#timers]()
+    equal(activeChat:GetText(), "")
+
+    ChatFrameUtil.DeactivateChat(activeChat)
+    assert(addon.DraftQuickGuildGreeting())
+    textReadErrors = 1
+    guildClubID = 991
+    event("PLAYER_GUILD_UPDATE")
+    activeChat:SetText("My unrelated chat draft")
+    timers[#timers]()
+    equal(activeChat:GetText(), "My unrelated chat draft")
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

@@ -60,4 +60,31 @@ for _, fails in ipairs({ false, true }) do
     assert(readable and not cleared and edit:GetText() == "Greeting", "the player still owns the same text")
 end
 
+do
+    local edit, record = newEdit(true)
+    local activeEdit = edit
+    local anotherEdit = { text = "Player-owned chat" }
+    C_ChatInfo.InChatMessagingLockdown = function()
+        activeEdit = anotherEdit
+        return false
+    end
+    assert(not Draft.CanStage(record, function() return activeEdit end), "lockdown probing may move focus")
+    assert(edit.text == "" and anotherEdit.text == "Player-owned chat")
+    C_ChatInfo.InChatMessagingLockdown = nil
+end
+
+do
+    local edit, record, active = newEdit(true)
+    local locked, reads = false, 0
+    local originalGetText = edit.GetText
+    function edit:GetText()
+        reads = reads + 1
+        if reads == 2 then locked = true end
+        return originalGetText(self)
+    end
+    C_ChatInfo.InChatMessagingLockdown = function() return locked end
+    assert(not Draft.CanStage(record, active), "an edit read can enter lockdown before staging")
+    C_ChatInfo.InChatMessagingLockdown = nil
+end
+
 print("ChatDraft: synchronous write ownership and legacy fallback passed")
