@@ -216,11 +216,14 @@ local function inactiveHours(info)
     local year, month = part(rawYear, 999), part(info.lastOnlineMonth, 12)
     local date, hour = part(info.lastOnlineDay, 31), part(info.lastOnlineHour, 24)
     if not year or not month or not date or not hour then return nil end
-    -- The largest reported unit is rounded. Use its lower bound for inactivity
-    -- and its exclusive upper bound when a rank requires recent activity.
-    if year > 0 then return year * 360 * 24, (year + 1) * 366 * 24 end
-    if month > 0 then return month * 28 * 24, (month + 1) * 31 * 24 end
-    if date > 0 then return date * 24, (date + 1) * 24 end
+    -- Retain the finer fields while bounding the unreported calendar precision.
+    local remaining = date * 24 + hour
+    if year > 0 then
+        return (year * 360 + month * 28) * 24 + remaining,
+            ((year + 1) * 366 + month * 31) * 24 + remaining
+    end
+    if month > 0 then return month * 28 * 24 + remaining, (month + 1) * 31 * 24 + remaining end
+    if date > 0 then return remaining, (date + 1) * 24 end
     if hour > 0 then return hour, hour + 1 end
     if rawYear ~= nil then return 0, 1 end
 end
@@ -1635,6 +1638,7 @@ renderClasses = function()
             row:SetScript("OnClick", function(self) openClassRoster(frame, self) end)
             frame.entries[index] = row
         end
+        row:SetEnabled(not inCombat())
         renderClassRow(row, group, classDenominator, classMaximum)
         if not ownsRender() then return end
     end
@@ -1826,8 +1830,6 @@ local function build()
         frame.tabs[page] = tab
         tabX = tabX + spec[3] + 6
     end
-    frame.activity, frame.classes = frame.tabs.journal, frame.tabs.statistics
-    frame.historyToggle, frame.rulesToggle = frame.tabs.history, frame.tabs.rules
     frame.filters = {}
     local x = 16
     for index, choice in ipairs({ { "all", "Все", 52 }, { "age", "Стаж", 59 }, { "offline", "Неактивные", 119 },

@@ -193,7 +193,7 @@ driveVisibility()
 assert(rowFor(panel, member.name).remove:IsVisible())
 local compactHeight = panel.height
 assert(not panel.rules.shown and compactHeight < 300)
-click(panel.rulesToggle)
+click(panel.tabs.rules)
 assert(panel.rules.shown and panel.height < compactHeight and not panel.rosterView.shown)
 click(panel.tabs.roster)
 assert(not panel.rules.shown and panel.height == compactHeight and panel.rosterView.shown)
@@ -415,7 +415,7 @@ end
 
 click(panel.filters[1])
 click(assert(rowFor(panel, member.name)))
-click(panel.rulesToggle)
+click(panel.tabs.rules)
 assert(panel.ruleRank.text == "Участник")
 setRule(1, 7)
 setRule(2, 3)
@@ -452,7 +452,7 @@ emit("CLUB_MEMBER_ROLE_UPDATED", 200, 2)
 assert(not rowFor(panel, member.name) and panel.actionStatus.text:find("Ранг обновлён", 1, true))
 assert(#GuildWelcomeForeverDB.guildManagement["200"].history == 2)
 assert(not panel.historyView.shown)
-click(panel.historyToggle)
+click(panel.tabs.history)
 assert(panel.historyView.shown and not panel.rosterView.shown)
 click(panel.historyNext)
 assert(panel.history.text:find("Исключение", 1, true))
@@ -788,7 +788,7 @@ methods.SetEnabled = setEnabled
 panel.search:SetText(self.name)
 panel.search.scripts.OnTextChanged()
 click(assert(rowFor(panel, self.name)))
-click(panel.rulesToggle)
+click(panel.tabs.rules)
 assert(panel.ruleRank.text == "Глава")
 local tenureField = panel.ruleFields[1]
 tenureField.scripts.OnEditFocusGained(tenureField)
@@ -854,7 +854,7 @@ do
     emit("PLAYER_GUILD_UPDATE")
     advance(25)
     addon.OpenGuildManagement()
-    click(panel.activity)
+    click(panel.tabs.journal)
     local activity = assert(GuildRecruiterForeverActivity)
     assert(activity:IsShown())
     emit("GUILD_EVENT_LOG_UPDATE")
@@ -885,7 +885,7 @@ do
         log[index] = { "quit", "Участник " .. index, nil, nil, 0, 0, 0, 1 }
     end
     advance(3)
-    click(panel.activity)
+    click(panel.tabs.journal)
     emit("GUILD_EVENT_LOG_UPDATE")
     assert(activity.entries[1].columns[3].text == "1", "replayed snapshot cannot double counts")
     assert(addon.GetPersonalGuildInviteTargets("club:701") == firstTargets, "unchanged counts keep the cached map")
@@ -902,7 +902,7 @@ do
         { "invite", self.name, secret, nil, 0, 0, 0, 1 },
     }
     advance(3)
-    click(panel.activity)
+    click(panel.tabs.journal)
     emit("GUILD_EVENT_LOG_UPDATE")
     local rotated = addon.GetPersonalGuildInviteTargets("club:701")
     assert(rotated ~= firstTargets and firstTargets[memberKey] == 1)
@@ -1035,7 +1035,7 @@ assert(noteRow.note.text == "—")
 assert(not tooltip.shown, "an invalidated hover cannot republish an unreadable note")
 
 advance(30)
-click(panel.activity)
+click(panel.tabs.journal)
 local activeJournal = GuildRecruiterForeverActivity
 log = { { "invite", self.name, "Старый Адресат Журнала", nil, 0, 0, 0, 1 } }
 emit("GUILD_EVENT_LOG_UPDATE")
@@ -1210,7 +1210,7 @@ UIParent.GetWidth = function() return 1000 end
 UIParent.GetHeight = function() return 440 end
 emit("DISPLAY_SIZE_CHANGED")
 local fixedAnchor, fixedScale = panel.point, panel.scale
-click(panel.activity)
+click(panel.tabs.journal)
 assert(GuildRecruiterForeverActivity.parent == panel and panel.point == fixedAnchor and panel.scale == fixedScale,
     "the journal uses the same window and stable scale as the roster")
 assert(not panel.rosterView.shown and not largeRosterRemove:IsVisible())
@@ -1227,7 +1227,7 @@ do
     log[2] = { "invite", self.name, "Recruit 1", nil, 0, 0, 0, 1 }
     emit("PLAYER_GUILD_UPDATE")
     advance(30)
-    click(panel.activity)
+    click(panel.tabs.journal)
     local activity = GuildRecruiterForeverActivity
     emit("GUILD_EVENT_LOG_UPDATE")
     click(activity.invitesTab)
@@ -1327,8 +1327,8 @@ do
     end
     click(recruit)
     assert(panel.height == height and panel.point == top, "selection should not add space below the roster")
-    assert(panel.classes.text == "Статистика гильдии")
-    click(panel.classes)
+    assert(panel.tabs.statistics.text == "Статистика гильдии")
+    click(panel.tabs.statistics)
     local stats = assert(GuildRecruiterForeverClasses)
     assert(stats:IsShown() and not tooltip.shown and panel.point == top and not recruit.remove:IsVisible())
     member.zone, member.race, member.profession1Name, member.profession1Rank = nil, nil, nil, nil
@@ -1379,7 +1379,7 @@ do
 
     local getClubInfo = C_Club.GetClubInfo
     C_Club.GetClubInfo = function() return { memberCount = 5 } end
-    click(panel.classes)
+    click(panel.tabs.statistics)
     assert(stats.summary.text == "Загружено: 4 / 5")
     assert(stats.metrics[1].value.text == "5" and stats.metrics[2].value.text == "≥ 2")
     assert(panel.subtitle.text:find("Онлайн: ≥ 2", 1, true), "the roster also reports partial online counts as a lower bound")
@@ -1403,14 +1403,14 @@ do
         and panel.count.text:find("Загружено участников: 4", 1, true),
         "a stale native count cannot turn the loaded member count into an exact guild total")
     assert(not rowFor(panel, member.name).remove.enabled, "a count mismatch must still disable secure roster actions")
-    click(panel.classes)
+    click(panel.tabs.statistics)
     assert(hunter.percent.text == "—" and hunter.bar.shown and stats.metrics[1].value.text == "4",
         "a stale count cannot produce an exact composition percentage")
     C_Club.GetClubInfo = function() return { memberCount = secret } end
-    click(panel.classes)
+    click(panel.tabs.statistics)
     assert(hunter.percent.text == "—" and hunter.bar.shown)
     locked = true
-    click(panel.classes)
+    click(panel.tabs.statistics)
     assert(stats.summary.text == "Ждём состав гильдии…" and not hunter.shown and not stats.levelChart.shown)
     assert(stats.metrics[1].value.text == "—" and stats.metrics[3].value.text == "—")
     assert(stats.metrics[4].value.text == "—" and stats.metrics[4].note.text == "")
@@ -1424,7 +1424,7 @@ do
     newcomer.classID, newcomer.level, unreadable.classID, unreadable.level = 8, 10, 8, 1
     members = { self, member, newcomer, unreadable }
     assert(addon.OpenGuildManagement())
-    click(panel.classes)
+    click(panel.tabs.statistics)
     local stats = GuildRecruiterForeverClasses
     local range = assert(stats.levelRange)
     local first, second = unpack(stats.entries)
@@ -1451,6 +1451,17 @@ do
     emit("CLUB_MEMBER_UPDATED", clubId, 2)
     click(activity.presets[1])
     assert(activity.counts[1].value.text == "3", "a reported zero age means within the past hour")
+    member.lastOnlineMonth, member.lastOnlineDay = 1, 10
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    click(activity.presets[30])
+    assert(activity.counts[1].value.text == "2" and activity.counts[2].value.text == "1"
+        and activity.counts[3].value.text == "1", "month and day components both count toward inactivity")
+    combat = true
+    emit("PLAYER_REGEN_DISABLED")
+    assert(not first:IsEnabled(), "class rows cannot open the roster while the management window is protected")
+    combat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(first:IsEnabled())
     member.lastOnlineDay, member.lastOnlineHour, member.lastOnlineYear, member.lastOnlineMonth =
         previousDay, previousHour, previousYear, previousMonth
     newcomer.presence = previousPresence
@@ -1508,7 +1519,7 @@ do
     assert(panel.classFilter.text:find("60–60", 1, true) and rowFor(panel, self.name) and not rowFor(panel, member.name))
     click(panel.classFilter)
     assert(rowFor(panel, member.name))
-    click(panel.classes)
+    click(panel.tabs.statistics)
     assert(range.value.text == "60–60")
     drag(60, 10, true)
     release()
@@ -1576,7 +1587,7 @@ do
         presence = Enum.ClubMemberPresence.Offline, isSelf = false }
     members = { self, member, duplicate }
     addon.OpenGuildManagement()
-    click(panel.classes)
+    click(panel.tabs.statistics)
     local stats = GuildRecruiterForeverClasses
     assert(stats.entries[1].classID == 3 and stats.entries[1].total.text == "2",
         "an unsupported alias cannot erase readable class evidence")
@@ -1601,7 +1612,7 @@ do
     local selfPresence, otherPresence = self.presence, unreadable.presence
     self.presence, unreadable.presence = nil, secret
     assert(addon.OpenGuildManagement())
-    click(panel.classes)
+    click(panel.tabs.statistics)
     local stats = GuildRecruiterForeverClasses
     assert(panel.subtitle.text:find("Онлайн: —", 1, true) and stats.metrics[2].value.text == "—",
         "a complete roster with unknown presence does not claim that nobody is online")
@@ -1620,7 +1631,7 @@ do
             emit("PLAYER_GUILD_UPDATE")
         end
     end
-    click(panel.classes)
+    click(panel.tabs.statistics)
     local entry = stats.entries[1]
     assert(entry:IsShown())
     C_CreatureInfo.GetClassInfo = getClass
@@ -1631,7 +1642,7 @@ do
 end
 
 do
-    click(panel.classes)
+    click(panel.tabs.statistics)
     local stats = GuildRecruiterForeverClasses
     assert(panel:IsShown() and stats:IsShown())
     combat = true
