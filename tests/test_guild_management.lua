@@ -844,6 +844,14 @@ assert(rowFor(panel, newcomer.name).age.text == "Не менее 1 дн.")
 assert(chatActions == 0, "the addon never invokes an administrative API on its own")
 do
     clubId, members = 701, { self, member, newcomer }
+    self.level, self.classID = 60, 3
+    member.level, member.classID = 58, 3
+    newcomer.level, newcomer.classID = 28, 8
+    C_CreatureInfo = { GetClassInfo = function(id)
+        return { classFile = id == 3 and "HUNTER" or "MAGE" }
+    end }
+    CLASS_ICON_TCOORDS = { HUNTER = { 0, 0.25, 0.25, 0.5 } }
+    C_Texture = { GetAtlasInfo = function(atlas) if atlas == "classicon-mage" then return {} end end }
     log = {
         { "invite", self.name, member.name, nil, 0, 0, 2, 0 },
         { "invite", self.name, newcomer.name, nil, 0, 0, 2, 0 },
@@ -862,6 +870,29 @@ do
     assert(activity.entries[1].columns[1].text == member.name)
     assert(activity.entries[1].columns[2].text == "Исключил")
     assert(activity.entries[1].columns[3].text == "Удалённый Игрок")
+    local event = activity.entries[1]
+    assert(event.firstCharacter.level.text == "58" and event.firstCharacter.icon.shown)
+    assert(event.firstCharacter.icon.texture:find("UI%-CharacterCreate%-Classes"))
+    assert(event.secondCharacter.level.text == "" and not event.secondCharacter.icon.shown,
+        "a former member without roster data keeps their name only")
+    local invite = activity.entries[4]
+    assert(invite.firstCharacter.level.text == "60")
+    assert(invite.secondCharacter.level.text == "28" and invite.secondCharacter.icon.atlas == "classicon-mage")
+    newcomer.level = 29
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(invite.secondCharacter.level.text == "29", "character details refresh without a fresh journal reply")
+    members[4] = { guid = "Player-1-00000005", name = newcomer.name, classID = 3, level = 50 }
+    emit("GUILD_ROSTER_UPDATE")
+    assert(invite.columns[3].text == newcomer.name and not invite.secondCharacter.icon.shown
+        and invite.secondCharacter.level.text == "", "ambiguous names cannot borrow character details")
+    members[4], newcomer.level = nil, secret
+    emit("GUILD_ROSTER_UPDATE")
+    assert(invite.secondCharacter.level.text == "" and invite.secondCharacter.icon.shown,
+        "an unreadable level does not suppress a known class")
+    newcomer.level, newcomer.classID = 29, secret
+    emit("GUILD_ROSTER_UPDATE")
+    assert(invite.secondCharacter.level.text == "29" and not invite.secondCharacter.icon.shown,
+        "an unreadable class does not suppress a known level")
     assert(activity.personal.text:find("приглашения 2", 1, true))
     local firstTargets = assert(addon.GetPersonalGuildInviteTargets("club:701"))
     local memberKey, newcomerKey = addon.RecruitmentModel.NameKey(member.name), addon.RecruitmentModel.NameKey(newcomer.name)
@@ -873,6 +904,8 @@ do
     assert(activity.entries[1].columns[2].text == "2")
     assert(activity.entries[1].columns[3].text == "0")
     assert(activity.entries[2].columns[2].text == "1")
+    assert(activity.entries[1].firstCharacter.level.text == "60")
+    assert(invite.secondCharacter.level.text == "" and not invite.secondCharacter.icon.shown)
     assert(activity:GetHeight() == 163, "two leaderboard rows should fit without empty space")
     click(activity.removalsTab)
     assert(activity.entries[1].columns[1].text == member.name)
@@ -913,6 +946,8 @@ do
     assert(not activity.entries[1].shown)
     assert(activity.personal.text == "", "another guild must not inherit earlier log counts")
     assert(not addon.GetPersonalGuildInviteTargets("club:702") and not addon.GetPersonalGuildInviteTargets("club:701"))
+    self.level, self.classID, member.level, member.classID, newcomer.level, newcomer.classID = nil, nil, nil, nil, nil, nil
+    C_CreatureInfo, C_Texture, CLASS_ICON_TCOORDS = nil, nil, nil
 end
 
 panel:Hide()
