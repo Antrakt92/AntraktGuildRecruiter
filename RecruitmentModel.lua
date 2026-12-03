@@ -483,6 +483,7 @@ local affirmativeReplies = {
 }
 local privateReplies = {
     ["да да"] = true, ["дада"] = true, ["yes yes"] = true, ["хм да можно"] = true,
+    ["не против"] = true,
     ["ес"] = true, ["йес"] = true, ["ec"] = true,
     ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
     ["приглос"] = true, ["приглас"] = true, ["приглосик"] = true,
