@@ -729,6 +729,25 @@ do
         "casual typo reply requires a recent recruitment whisper")
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    local messages = { "Привет ) го)", "Привет :) го", "Хай)) давай!", "Hi :) invite me", "Hey :-) guild inv" }
+    for index, message in ipairs(messages) do
+        local name = "Smiley Reply " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1), message)
+        equal(response.message, message, "display original reply with smiley")
+    end
+    equal(Model.New(settings):GetReplyCount(now + 2), #messages, "smiley replies survive reload")
+    assert(replies:RecordWhisper("Smiley Qualified", now))
+    for _, message in ipairs({ "Привет ) го потом)", "Хай :) го?", "Hi :) invite my friend", "Привет ) не го)" }) do
+        equal(replies:RecordReply("Smiley Qualified", message, now + 1), nil, message)
+    end
+    local _, withdrawn = replies:RecordReply("Smiley Reply 1", "Привет :) не приглашай", now + 2)
+    equal(withdrawn, "withdrawn", "a smiley does not swallow a refusal after the greeting")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do

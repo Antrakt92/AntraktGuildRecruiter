@@ -793,6 +793,7 @@ if fullRuntime then
     local consent = foreverInvite and "Ну, попробуем!" or "да"
     if foreverInvite and not arg[3] then consent = "Хай, окей, давай, кидай инвайт :)" end
     if foreverInvite and arg[3] == "submitted" then consent = "Привет, давй" end
+    if foreverInvite and arg[3] == "typed-success" then consent = "Привет ) го)" end
     emit("CHAT_MSG_WHISPER", consent, "Альма Длинная")
     equal(#notices, 0)
     equal(replySounds, 0)

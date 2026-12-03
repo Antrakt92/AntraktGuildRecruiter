@@ -582,8 +582,8 @@ local function normalizedReply(value)
     local message = cleanString(value)
     if not message then return nil end
     message = trim(message)
-    local reply = trim((foldName(message):gsub("’", "'"):gsub("%s*[:=]?%-?%)+$", "")
-        :gsub("[,.!]+", " "):gsub("%s+", " ")))
+    local reply = trim((foldName(message):gsub("’", "'"):gsub("[,.!]+", " ")
+        :gsub("%s*[:=]?%-?%)+%f[%s%z]", " "):gsub("%s+", " ")))
     -- Match complete replies after removing a greeting and polite markers at the edges.
     local greeting, remainder = reply:match("^(%S+ %S+) (.+)$")
     if not greetings[greeting] then greeting, remainder = reply:match("^(%S+) (.+)$") end
