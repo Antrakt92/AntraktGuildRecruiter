@@ -1792,7 +1792,7 @@ for key, person in pairs(withdrawn.history) do saved[guild].history[key] = perso
 emit("PLAYER_GUILD_UPDATE")
 advance(1)
 click(panel.sessionToggle)
-emit("CHAT_MSG_WHISPER", "Не приглашай.", "Отзывающий Отклик")
+emit("CHAT_MSG_WHISPER", "Да, но позже.", "Отзывающий Отклик")
 assert(panel.status.text:find("отозван", 1, true))
 searchCallback(nil, "Поиск заблокирован.")
 local beforeIndependentInvite = #invites

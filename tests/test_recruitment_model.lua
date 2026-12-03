@@ -802,6 +802,49 @@ do
     equal(cancelled, "withdrawn", "a withdrawal with the new wording clears the reply")
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    local casual = { "Привет, я в деле", "принимай)", "хай, zovi", "privet, priglos", "hey, I'm game",
+        "ok, happy to join", "hi, i'm down to join", "+, давай попробуем" }
+    local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
+        "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
+        "well, invite me into your guild" }
+    for _, group in ipairs({ { casual, "Casual Audit ", now + 1 }, { explicit, "Explicit Audit ", now + 1900 } }) do
+        for index, message in ipairs(group[1]) do
+            local name = group[2] .. index
+            assert(replies:RecordWhisper(name, now))
+            equal(assert(replies:RecordReply(name, message, group[3]), message).message, message, "original wording stays in replies")
+        end
+    end
+    local reopened = Model.New(settings)
+    equal(reopened:GetReplyCount(now + 1901), #casual + #explicit, "both groups survive reload")
+    for index, message in ipairs({ "Да, но позже", "го, но не приглашай", "go, don't invite me yet",
+        "sure, but after raid", "Привет, скинь инвайт позже", "Invite me later, please",
+        "да, окей, но не сегодня", "Maybe later" }) do
+        local name = "Deferred Audit " .. index
+        assert(reopened:RecordWhisper(name, now))
+        equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
+        assert(reopened:RecordReply(name, "да", now + 2))
+        local _, result = reopened:RecordReply(name, message, now + 3)
+        equal(result, "withdrawn", message)
+    end
+    equal(Model.New(settings):GetReplyCount(now + 1901), #casual + #explicit, "deferrals stay closed after reload")
+
+    local announcement = Model.New({})
+    assert(announcement:ReserveAnnouncement(now))
+    announcement:ConfirmAnnouncement(now, false)
+    equal(announcement:RecordReply("Private Answer Only", "+, давай попробуем", now + 1, true), nil,
+        "a plus before casual assent does not turn it into a public reply")
+    assert(announcement:RecordReply("Public Explicit Reply", "+, кинь инвайт", now + 1, true))
+    for index, message in ipairs({ "го, пригласи друга", "+, invite my friend", "sure, but invite me tomorrow",
+        "да, но позже, кидай инвайт", "привет, можно в гильдию после рейда?", "no, +, send me an invite" }) do
+        local name = "Other Context Audit " .. index
+        assert(replies:RecordWhisper(name, now))
+        equal(replies:RecordReply(name, message, now + 1), nil, message)
+    end
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
