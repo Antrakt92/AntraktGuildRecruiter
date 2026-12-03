@@ -6,13 +6,16 @@ local Draft = addon.ChatDraft
 local WhoSearch = addon.WhoSearch
 local Scan, Session, Window = addon.RecruitmentScan, addon.RecruitmentSession, addon.RecruitmentWindow
 local isSecret = issecretvalue or function() return false end
-local pageSize = 6
+local detailRowsPerPage, candidateColumns = 6, 2
+local candidatePageSize = detailRowsPerPage * candidateColumns
 local maxLevel = 60
 local sampleName = "Арсений"
 local sampleGuild = "Название гильдии"
 local panelWidth, panelHeight = 420, 396
 local navigationHeight = 34
 local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
+local detailListWidth, candidateColumnGap = 384, 8
+local candidateCellWidth = (detailListWidth - candidateColumnGap) / candidateColumns
 local whisperHeight, announcementHeight = 316, 378
 local statisticsHeight = 380
 local compactWidth, compactHeight = 264, 106
@@ -460,11 +463,13 @@ local function refresh()
     local isCandidate = state.tab == "candidates"
     local timestamp, elapsed = now(), runtimeClock()
     local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
+    local columns = isCandidate and candidateColumns or 1
+    local pageSize = isCandidate and candidatePageSize or detailRowsPerPage
     local pages = math.max(1, math.ceil(#list / pageSize))
     state.page = math.min(state.page, pages)
     local first = (state.page - 1) * pageSize + 1
     local last = math.min(first + pageSize - 1, #list)
-    resizePanel(last - first + 1, isCandidate)
+    resizePanel(math.ceil((last - first + 1) / columns), isCandidate)
     local selected
     for index = first, last do
         local entry = list[index]
@@ -499,54 +504,67 @@ local function refresh()
 
     local iconAppearance = {}
     for index, row in ipairs(panel.rows) do
-        local entry = list[first + index - 1]
-        local character = entry and not isCandidate and entry.character
-        local showCharacter = not not character
-        if row.showCharacter == true and (not showCharacter or row.entry.name ~= entry.name) then
+        local entry = index <= pageSize and list[first + index - 1] or nil
+        local character = entry and (isCandidate and entry or entry.character)
+        local layout = isCandidate and "candidate" or (character and "replyCharacter" or "reply")
+        if row.entry and (not entry or row.entry.name ~= entry.name or row.layout ~= layout) then
             row.hideTooltip(row)
         end
         row.entry = entry
         row:SetShown(entry ~= nil)
-        if row.showCharacter ~= showCharacter then
-            row.showCharacter = showCharacter
-            row.replyClass:SetShown(showCharacter)
-            row.replyLevel:SetShown(showCharacter)
-            row.label:ClearAllPoints()
-            row.label:SetPoint("LEFT", showCharacter and 51 or 10, 0)
-            row.label:SetWidth(showCharacter and 145 or 177)
-            row.detail:ClearAllPoints()
-            row.detail:SetPoint("LEFT", showCharacter and 292 or 199, 0)
-            row.detail:SetWidth(showCharacter and 82 or 175)
-        end
-        local token = character and character.classFile
-        if token and not iconAppearance[token] then
-            local atlas, coords = Window.ClassIconAppearance(token)
-            if state.refreshRevision ~= revision then return end
-            iconAppearance[token] = { atlas, coords }
-        end
-        local icon = token and iconAppearance[token]
-        Window.PaintClassIcon(row.classIcon, icon and icon[1], icon and icon[2])
         if entry then
-            local active = entry == selected
-            Window.RowTint(row.background, index, active)
-            row.label:SetText(entry.name)
-            if isCandidate then
-                local detail = ("%s  %s"):format(entry.level or "", entry.class or "")
-                if not hasFreshCandidates(entry.name) then
-                    detail = L("Нужен свежий поиск")
-                elseif state.session:IsSkipped(Model.NameKey(entry.name), runtimeClock()) then
-                    detail = L("Пропущен")
+            local line = math.ceil(index / columns)
+            if row.layout ~= layout then
+                row.layout = layout
+                local column = (index - 1) % columns
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 18 + column * (candidateCellWidth + candidateColumnGap),
+                    -detailListTop - (line - 1) * detailRowStep)
+                row:SetSize(isCandidate and candidateCellWidth or detailListWidth, detailRowHeight)
+                row.replyClass:SetShown(layout == "replyCharacter")
+                row.replyLevel:SetShown(character ~= nil)
+                row.label:ClearAllPoints()
+                row.label:SetPoint("LEFT", character and 51 or 10, 0)
+                row.label:SetWidth(isCandidate and (candidateCellWidth - 57) or (character and 145 or 177))
+                row.detail:SetShown(not isCandidate)
+                if not isCandidate then
+                    row.detail:ClearAllPoints()
+                    row.detail:SetPoint("LEFT", character and 292 or 199, 0)
+                    row.detail:SetWidth(character and 82 or 175)
                 end
-                row.detail:SetText(detail)
-            else
-                local answer = entry.message or "ginv"
-                answer = entry.source == "announcement" and (L("Общий · ") .. answer) or answer
-                if character then
-                    row.replyLevel:SetText(character.level and tostring(character.level) or "")
-                    row.replyClass:SetText(character.class or "")
-                end
-                row.detail:SetText(answer)
             end
+            local token = character and character.classFile
+            if token and not iconAppearance[token] then
+                local atlas, coords = Window.ClassIconAppearance(token)
+                if state.refreshRevision ~= revision then return end
+                iconAppearance[token] = { atlas, coords }
+            end
+            local icon = token and iconAppearance[token]
+            Window.PaintClassIcon(row.classIcon, icon and icon[1], icon and icon[2])
+            Window.RowTint(row.background, line, entry == selected)
+            row.label:SetText(entry.name)
+            row.candidateStatus = ""
+            if character then
+                row.replyLevel:SetText(character.level and tostring(character.level) or "")
+            end
+            if isCandidate then
+                if not hasFreshCandidates(entry.name) then
+                    row.candidateStatus = L("Нужен свежий поиск")
+                elseif state.session:IsSkipped(Model.NameKey(entry.name), elapsed) then
+                    row.candidateStatus = L("Пропущен")
+                end
+            else
+                if character then row.replyClass:SetText(character.class or "") end
+                local answer = entry.message or "ginv"
+                row.detail:SetText(entry.source == "announcement" and (L("Общий · ") .. answer) or answer)
+            end
+            if row.candidateStatus ~= "" then
+                row.label:SetTextColor(0.65, 0.62, 0.57)
+            else
+                row.label:SetTextColor(0.96, 0.93, 0.86)
+            end
+        else
+            row.classIcon:Hide()
         end
     end
 
@@ -690,14 +708,14 @@ local function actionSelection()
 end
 
 local function advanceCandidate()
-    local first = (state.page - 1) * pageSize + 1
+    local first = (state.page - 1) * candidatePageSize + 1
     local candidates = state.model:GetCandidates(now(), runtimeClock())
     for offset = 0, #candidates - 1 do
         local index = (first + offset - 1) % #candidates + 1
         local candidate = candidates[index]
         if isAvailable(candidate) then
             state.selection = candidate.name
-            state.page = math.ceil(index / pageSize)
+            state.page = math.ceil(index / candidatePageSize)
             return
         end
     end
@@ -2288,7 +2306,7 @@ local function build()
         menuEnd = 299
     end
     panel.settingsHeight = menuEnd + 46
-    local detailHeight = detailListTop + detailRowHeight + (pageSize - 1) * detailRowStep + 45 + 34 + 38
+    local detailHeight = detailListTop + detailRowHeight + (detailRowsPerPage - 1) * detailRowStep + 45 + 34 + 38
     panel.fitHeight = math.max(panel.settingsHeight + panel.advancedHeight, detailHeight, statisticsHeight,
         whisperHeight, announcementHeight) + navigationHeight
     advanced:SetPoint("TOPLEFT", settingsView, "TOPLEFT", 0, -menuEnd - 40)
@@ -2450,10 +2468,9 @@ local function build()
     panel.empty:SetWidth(384)
     panel.empty:SetMaxLines(2)
     panel.rows = {}
-    for index = 1, pageSize do
+    for index = 1, candidatePageSize do
         local row = CreateFrame("Button", nil, details)
-        row:SetSize(384, detailRowHeight)
-        row:SetPoint("TOPLEFT", 18, -detailListTop - (index - 1) * detailRowStep)
+        row:Hide()
         row.background = row:CreateTexture(nil, "BACKGROUND")
         row.background:SetAllPoints()
         row.label = label(row, "", 15, "LEFT", 10, 0)
@@ -2478,11 +2495,16 @@ local function build()
         row.replyLevel:SetTextColor(0.95, 0.81, 0.57)
         row.replyClass:SetTextColor(0.73, 0.69, 0.61)
         row.hideTooltip = tooltip(row, function()
-            if row.showCharacter then return row.label:GetText() end
+            if row.entry and row.layout ~= "reply" then return row.label:GetText() end
         end, function()
-            local level, class, answer = row.replyLevel:GetText(), row.replyClass:GetText(), row.detail:GetText()
-            local character = level ~= "" and class ~= "" and (level .. " · " .. class) or level .. class
-            return ((character ~= "" and character .. "\n" or "") .. answer):gsub("|", "||")
+            local entry = row.entry
+            local character = row.layout == "candidate" and entry or entry.character
+            local level = character.level and tostring(character.level) or ""
+            local class = character.class or ""
+            local identity = level ~= "" and class ~= "" and (level .. " · " .. class) or level .. class
+            local detail = row.layout == "candidate" and row.candidateStatus or row.detail:GetText()
+            local text = identity ~= "" and detail ~= "" and (identity .. "\n" .. detail) or identity .. detail
+            return (text:gsub("|", "||"))
         end)
         row:EnableMouseWheel(true)
         row:SetScript("OnMouseWheel", scrollDetails)
