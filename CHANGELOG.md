@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.13.1 — 2026-12-03
+
+- Expired replies disappear from the list with their invite buttons. Follow-up refusals such as `не против, но не сейчас` and `please don't invite me to the guild` clear pending replies. Resolved replies stay closed after a server clock correction and reload.
+- General announcements keep their cooldown and five-minute reply window after a server clock correction. Conflicting clock readings after reload cannot reopen an expired reply window.
+- A full candidate list keeps players you can contact ahead of those still on cooldown. The recruiter checks the current zone once per status update and checks it again before sending a whisper. Switching tabs keeps the correct rows and actions visible.
+- Quick greetings and queued welcomes keep their confirmations separate, including after edits. When the guild changes, the addon can retry clearing an outdated greeting while preserving your own edits.
+- The guild journal keeps exact join dates when rounded records overlap and retries a failed request once. A late reply from the previous guild cannot refresh the current guild's journal.
+
 ## 1.13.0 — 2026-12-03
 
 - **Greet**, beside **Replies**, picks a short greeting in your message language and puts it in guild chat. Press Enter to send it when you want to say hello.
