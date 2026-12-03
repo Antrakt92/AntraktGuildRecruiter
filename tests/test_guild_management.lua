@@ -1428,6 +1428,33 @@ do
     local stats = GuildRecruiterForeverClasses
     local range = assert(stats.levelRange)
     local first, second = unpack(stats.entries)
+    local activity = assert(stats.activityPeriod)
+    local previousDay, previousHour, previousYear, previousMonth =
+        member.lastOnlineDay, member.lastOnlineHour, member.lastOnlineYear, member.lastOnlineMonth
+    local previousPresence = newcomer.presence
+    newcomer.presence = Enum.ClubMemberPresence.Online
+    member.lastOnlineYear, member.lastOnlineMonth, member.lastOnlineDay, member.lastOnlineHour = 0, 0, 1, 0
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    assert(activity.days == 7 and not activity.presets[7]:IsEnabled())
+    click(activity.presets[1])
+    assert(activity.counts[1].value.text == "2" and activity.counts[2].value.text == "1"
+        and activity.counts[3].value.text == "1")
+    click(activity.presets[2])
+    assert(activity.counts[1].value.text == "3" and activity.counts[2].value.text == "0")
+    activity.edit:SetText("15")
+    activity.edit.scripts.OnEditFocusLost(activity.edit)
+    assert(activity.days == 15 and activity.presets[2]:IsEnabled())
+    activity.edit:SetText("366")
+    activity.edit.scripts.OnEditFocusLost(activity.edit)
+    assert(activity.days == 15 and activity.edit.text == "15")
+    member.lastOnlineDay = 0
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    click(activity.presets[1])
+    assert(activity.counts[1].value.text == "3", "a reported zero age means within the past hour")
+    member.lastOnlineDay, member.lastOnlineHour, member.lastOnlineYear, member.lastOnlineMonth =
+        previousDay, previousHour, previousYear, previousMonth
+    newcomer.presence = previousPresence
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
     local previousCursor, previousMouse = GetCursorPosition, IsMouseButtonDown
     local x, y, down
     range.GetLeft = function() return 100 end

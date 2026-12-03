@@ -52,6 +52,26 @@ local restrictedPresence = Statistics.Build({ rows = { row(1, 3, 40, secret), ro
 local _, presentTotal, presentOnline, presentUnknown = Statistics.ClassesInRange(restrictedPresence, 40, 41)
 assert(presentTotal == 2 and presentOnline == 0 and presentUnknown == 1)
 
+local activityRoster = Statistics.Build({
+    rows = {
+        row(1, 3, 60, true),
+        { guid = "Player-1-00000002", isOnline = false, offline = 23, offlineUpper = 24 },
+        { guid = "Player-1-00000003", isOnline = false, offline = 24, offlineUpper = 48 },
+        { guid = "Player-1-00000004", isOnline = false, offline = 48, offlineUpper = 72 },
+        { guid = "Player-1-00000005", isOnline = false, offline = 672, offlineUpper = 1488 },
+        { guid = "Player-1-00000006", isOnline = false, offline = secret, offlineUpper = 48 },
+        { guid = "Player-1-00000007", isOnline = false, offline = 1, offlineUpper = 2 },
+        { guid = "Player-1-00000007", isOnline = true },
+    },
+    expected = 8,
+})
+local active, inactive, unknown = Statistics.ActivityInWindow(activityRoster, 1)
+assert(active == 2 and inactive == 3 and unknown == 3, "the exact day boundary counts as inactive")
+active, inactive, unknown = Statistics.ActivityInWindow(activityRoster, 2)
+assert(active == 3 and inactive == 2 and unknown == 3)
+active, inactive, unknown = Statistics.ActivityInWindow(activityRoster, 30)
+assert(active == 4 and inactive == 0 and unknown == 4, "a rounded month straddling day 30 stays unclassified")
+
 local rows = {}
 for index, level in ipairs({ 1, 19, 20, 29, 30, 39, 40, 49, 50, 59, 60 }) do
     rows[index] = row(index, 1, level, false)

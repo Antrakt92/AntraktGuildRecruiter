@@ -13,7 +13,8 @@ local classWindow, classFilter, classLevelFilter, renderClasses
 local pendingAction, actionStatus
 local windowWidth, pageTop = 956, 66
 -- Reserve space for the full class chart to keep the shared header in place.
-local maximumHeight = 519
+local activitySectionHeight = 66
+local maximumHeight = 519 + activitySectionHeight
 local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 648, 734, 103
 local journalTop, journalRowHeight, journalFooterHeight = 77, 25, 36
 local rosterColumns = {
@@ -211,7 +212,8 @@ local function inactiveHours(info)
         if isSecret(raw) then return nil end
         return raw == nil and 0 or integer(raw, 0, max)
     end
-    local year, month = part(info.lastOnlineYear, 999), part(info.lastOnlineMonth, 12)
+    local rawYear = info.lastOnlineYear
+    local year, month = part(rawYear, 999), part(info.lastOnlineMonth, 12)
     local date, hour = part(info.lastOnlineDay, 31), part(info.lastOnlineHour, 24)
     if not year or not month or not date or not hour then return nil end
     -- The largest reported unit is rounded. Use its lower bound for inactivity
@@ -220,6 +222,7 @@ local function inactiveHours(info)
     if month > 0 then return month * 28 * 24, (month + 1) * 31 * 24 end
     if date > 0 then return date * 24, (date + 1) * 24 end
     if hour > 0 then return hour, hour + 1 end
+    if rawYear ~= nil then return 0, 1 end
 end
 
 local function presenceOnline(value)
@@ -365,11 +368,12 @@ local function snapshot()
             local classID = nativeGuid and Statistics.ClassID(info.classID)
             local level = nativeGuid and integer(info.level, 1, Statistics.MaxLevel)
             local guidKey = nativeGuid and nativeGuid:lower()
+            local offline, offlineUpper
+            if nativeGuid then offline, offlineUpper = inactiveHours(info) end
             if guidKey and not observedGuids[guidKey] then
                 observedGuids[guidKey] = true
                 local guid = savedKeys[guidKey] or nativeGuid
                 local nameKey = memberName and not memberName:find("[%c|]") and Model.NameKey(memberName)
-                local offline, offlineUpper = inactiveHours(info)
                 local member = {
                     id = memberId, guid = guid, nativeGuid = nativeGuid,
                     name = nameKey and memberName, nameKey = nameKey,
@@ -394,6 +398,7 @@ local function snapshot()
                 if not duplicateStatistics then duplicateStatistics = {} end
                 duplicateStatistics[#duplicateStatistics + 1] = {
                     guid = nativeGuid, classID = classID, level = level, isOnline = presenceOnline(presence),
+                    offline = offline, offlineUpper = offlineUpper,
                 }
             end
         end
@@ -951,8 +956,9 @@ local function render()
             row.note:SetText(member.note or "—")
             local activity, online = "—", false
             if member.offline then
-                activity = member.offline >= 24 and (L("%d дн. назад")):format(math.floor(member.offline / 24))
-                    or (L("%d ч. назад")):format(member.offline)
+                if member.offline == 0 then activity = L("Менее часа назад")
+                elseif member.offline >= 24 then activity = (L("%d дн. назад")):format(math.floor(member.offline / 24))
+                else activity = (L("%d ч. назад")):format(member.offline) end
             elseif presence and (member.presence == presence.Online or member.presence == presence.Away
                 or member.presence == presence.Busy) then
                 activity, online = L("В игре"), true
@@ -1288,7 +1294,7 @@ local function buildActivity()
     return activityWindow
 end
 
-local chartsTop, chartRowHeight = 108, 24
+local chartsTop, chartRowHeight = 108 + activitySectionHeight, 24
 local classChartWidth, levelChartWidth = 444, 348
 local chartTop, chartBottom = 83, 10
 local plotBase, plotHeight, levelColumn = 166, 113, 47
@@ -1606,6 +1612,16 @@ renderClasses = function()
     frame.metrics[3].value:SetText(levelCap)
     frame.metrics[4].value:SetText(hasLevels and ("%.1f"):format(statistics.averageLevel) or "—")
     frame.metrics[4].note:SetText(hasLevels and not levelDenominator and L("По доступным данным") or "")
+    local activity = frame.activityPeriod
+    activity:SetShown(hasMembers)
+    if hasMembers then
+        local active, inactive, unknown = Statistics.ActivityInWindow(statistics, activity.days)
+        activity.counts[1].value:SetText(tostring(active))
+        activity.counts[2].value:SetText(tostring(inactive))
+        activity.counts[3].value:SetText(tostring(unknown))
+        activity.counts[3]:SetShown(unknown > 0)
+        for days, preset in pairs(activity.presets) do preset:SetEnabled(days ~= activity.days) end
+    end
     frame.classChart:SetShown(hasMembers)
     frame.emptyClasses:SetShown(hasMembers and #classes == 0)
     frame.levelChart:SetShown(hasLevels)
@@ -1638,10 +1654,58 @@ renderClasses = function()
     local chartHeight = math.max(hasLevels and 245 or 0, chartTop + #statistics.classes * chartRowHeight + chartBottom)
     frame.classChart:SetHeight(chartHeight)
     frame.levelChart:SetHeight(chartHeight)
-    local height = hasMembers and (chartsTop + chartHeight + 12) or chartsTop
+    local height = hasMembers and (chartsTop + chartHeight + 12) or (chartsTop - activitySectionHeight)
     frame:SetHeight(height)
     sizePage("statistics", pageTop + height)
     if ownsRender() then frame.roster = current end
+end
+
+local function buildActivityPeriod(frame)
+    local section = chartSection(frame, 76, -103, windowWidth - 152, activitySectionHeight - 4)
+    section.days, section.presets, section.counts = 7, {}, {}
+    label(section, 0, -1, 268, "Активность", "GameFontNormalLarge")
+    local edit = input(section, 206, -28, 42, 3)
+    section.edit = edit
+    edit:SetNumeric(true)
+    label(section, 255, -30, 55, "дн.", "GameFontNormal")
+    local function selectDays(days)
+        local changed = section.days ~= days
+        section.days = days
+        if edit:GetText() ~= tostring(days) then edit:SetText(tostring(days)) end
+        if changed then renderClasses() end
+    end
+    edit:SetText(tostring(section.days))
+    edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    edit:SetScript("OnEscapePressed", function(self)
+        self:SetText(tostring(section.days))
+        self:ClearFocus()
+    end)
+    edit:SetScript("OnEditFocusLost", function(self)
+        selectDays(integer(tonumber(self:GetText()), 1, 365) or section.days)
+    end)
+    section:SetScript("OnHide", function()
+        if edit:HasFocus() then edit:ClearFocus() end
+    end)
+    for index, value in ipairs({ 1, 2, 7, 30 }) do
+        local days = value
+        local preset = button(section, (index - 1) * 46, -28, 41, tostring(days), function()
+            selectDays(days)
+            if edit:HasFocus() then edit:ClearFocus() end
+        end)
+        preset:SetTab()
+        section.presets[days] = preset
+    end
+    for index, caption in ipairs({ "За период", "Неактивные", "Без данных" }) do
+        local count = chartSection(section, 352 + (index - 1) * 153, 0, 144, 60)
+        label(count, 0, -1, 144, caption, "GameFontNormal")
+        count.value = label(count, 0, -24, 126, "", "GameFontNormalLarge")
+        count.value:SetHeight(26)
+        Locale.Font(count.value, 22)
+        section.counts[index] = count
+    end
+    section.counts[1].value:SetTextColor(0.72, 0.83, 0.69)
+    section.counts[2].value:SetTextColor(0.92, 0.77, 0.52)
+    return section
 end
 
 local function buildClasses()
@@ -1660,6 +1724,8 @@ local function buildClasses()
             metric(frame, 682, "Средний уровень", { 0.95, 0.91, 0.82 }, true),
         }
         Window.Rule(frame, 20, 20, -93)
+        frame.activityPeriod = buildActivityPeriod(frame)
+        Window.Rule(frame, 20, 20, -159)
         frame.classChart = chartSection(frame, 76, -chartsTop, classChartWidth, 100)
         frame.levelChart = chartSection(frame, 535, -chartsTop, levelChartWidth, 100)
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
