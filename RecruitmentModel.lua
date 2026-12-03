@@ -579,6 +579,7 @@ local explicitInviteReplies = {
 
 local withdrawnReplies = {
     ["нет"] = true, ["нет спасибо"] = true, ["не хочу"] = true,
+    ["не хочу в гильдию"] = true, ["не хочу в ги"] = true,
     ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
     ["пока что не приглашай"] = true, ["пока не приглашай"] = true,
     ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
@@ -590,11 +591,13 @@ local withdrawnReplies = {
     ["не го"] = true, ["не гоу"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
     ["передумал"] = true, ["передумала"] = true, ["не сейчас"] = true, ["пока не надо"] = true,
     ["позже"] = true, ["потом"] = true, ["не сегодня"] = true, ["после рейда"] = true,
-    ["давай позже"] = true, ["давай потом"] = true, ["пригласи позже"] = true, ["скинь инвайт позже"] = true,
+    ["давай позже"] = true, ["давай потом"] = true, ["давай завтра"] = true,
+    ["пригласи позже"] = true, ["скинь инвайт позже"] = true,
     ["я пока подумаю"] = true, ["отпишусь после данжа"] = true, ["я уже в ги"] = true, ["я уже в гильдии"] = true,
     ["ne seichas"] = true, ["ne priglashai"] = true, ["davai pozhe"] = true,
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
+    ["don't invite me to the guild"] = true, ["do not invite me to the guild"] = true,
     ["actually please don't invite me"] = true, ["actually please do not invite me"] = true,
     ["don't invite"] = true, ["do not invite"] = true,
     ["don't invite me yet"] = true, ["do not invite me yet"] = true,
@@ -643,6 +646,10 @@ local function normalizedReply(value)
     local refusalPrefix, refusal = reply:match("^(%S+ %S+) (.+)$")
     if not withdrawnReplies[refusalPrefix] then refusalPrefix, refusal = reply:match("^(%S+) (.+)$") end
     if withdrawnReplies[refusalPrefix] and withdrawnReplies[refusal] then return message, refusal end
+
+    local assent, qualification = reply:match("^(.+) но (.+)$")
+    if not assent then assent, qualification = reply:match("^(.+) but (.+)$") end
+    if isAffirmativeReply(assent) and withdrawnReplies[qualification] then return message, qualification end
 
     local request = reply
     for _ = 1, 2 do
@@ -970,6 +977,11 @@ function Model:RecordWhisper(name, now, elapsed, character)
 end
 
 local function finishReply(self, key, entry, now, status, elapsed)
+    local receipt = replyReceiptClocks[entry]
+    if timestamp(elapsed) and receipt and elapsed >= receipt then
+        -- Keep a live resolution on the reply's saved timeline through a server-clock correction.
+        now = entry.time + math.floor(elapsed - receipt)
+    end
     entry.status, entry.message, entry.time = status, nil, math.max(entry.time, now)
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
     entry.shortAnnouncementConsent = nil

@@ -180,6 +180,20 @@ equal(#prioritized, 2, "capped scan keeps two fresh candidates")
 equal(prioritized[1].level, 2, "a newer low-level result cannot push out a fresh high-level candidate")
 equal(prioritized[2].level, 2, "both known high-level candidates keep priority")
 
+local eligibleCap = assert(Scan.New("1-2", 1, 2, "", { pageLimit = 3, candidateLimit = 2 }))
+local eligibilityReads = {}
+local function canContact(name)
+    eligibilityReads[name] = (eligibilityReads[name] or 0) + 1
+    return name ~= "Recently Contacted"
+end
+assert(eligibleCap:Accept(eligibleCap:Next(), { row("Uncontacted High", 2), row("Recently Contacted", 2) }, 3, 10, canContact))
+equal(next(eligibilityReads), nil, "normal retention does not consult the cap preference")
+local stillAvailable = assert(eligibleCap:Accept(eligibleCap:Next(), { row("Uncontacted Low", 1) }, 1, 11, canContact))
+equal(stillAvailable[1].name, "Uncontacted High", "eligible candidates keep high-level priority")
+equal(stillAvailable[2].name, "Uncontacted Low", "an eligible low-level result survives a busy scan")
+equal(eligibilityReads["Recently Contacted"], 1, "read eligibility once instead of calling it from the comparator")
+equal(eligibleCap:IsFresh("Recently Contacted", 11), false, "evicted cooldown player cannot be contacted")
+
 local worst = assert(Scan.New("1-60", 1, 60, "", { pageLimit = 4 }))
 local count, leafCount = 0, 0
 while worst:Next() do
