@@ -477,19 +477,22 @@ end
 local affirmativeReplies = {
     ["да"] = true, ["ага"] = true, ["yes"] = true, ["yep"] = true, ["yeah"] = true,
     ["ок"] = true, ["окей"] = true, ["давай"] = true, ["готов"] = true, ["готова"] = true,
-    ["ok"] = true, ["okay"] = true, ["sure"] = true,
+    ["ok"] = true, ["okay"] = true, ["sure"] = true, ["yup"] = true,
 }
 local privateReplies = {
     ["инв"] = true, ["инвайт"] = true, ["кидай посмотрим"] = true, ["inv"] = true,
     ["попробуем"] = true, ["ну попробуем"] = true, ["давай попробуем"] = true,
     ["ну давай попробуем"] = true, ["давайте попробуем"] = true, ["можно попробовать"] = true,
     ["давай попробую"] = true, ["я попробую"] = true, ["кидай попробуем"] = true,
+    ["я за"] = true, ["я согласен"] = true, ["я согласна"] = true, ["давай посмотрим"] = true,
+    ["берёте?"] = true, ["берете?"] = true,
     ["i'm in"] = true, ["im in"] = true, ["i am in"] = true,
     ["i'm down"] = true, ["im down"] = true, ["sounds good"] = true,
     ["go ahead"] = true, ["go for it"] = true, ["let's go"] = true, ["lets go"] = true, ["let's do it"] = true,
     ["let's try"] = true, ["lets try"] = true, ["well let's try"] = true, ["let's try it"] = true,
     ["let's give it a try"] = true, ["lets give it a try"] = true, ["i'll give it a try"] = true,
     ["let's give it a shot"] = true, ["i'll give it a shot"] = true,
+    ["i'm up for it"] = true, ["im up for it"] = true, ["sure thing"] = true, ["i'm interested"] = true,
 }
 
 local shortAnnouncementReplies = {
@@ -510,6 +513,11 @@ local explicitInviteReplies = {
     ["можно к вам в гильдию"] = true, ["можно к вам в гильдию?"] = true,
     ["зови в гильдию"] = true, ["прими в гильдию"] = true, ["возьмёте в гильдию?"] = true,
     ["возьмете в гильдию?"] = true,
+    ["скинь инвайт"] = true, ["скинь инв"] = true, ["скидывай инвайт"] = true, ["киньте инвайт"] = true,
+    ["добавь в гильдию"] = true, ["добавь меня в гильдию"] = true, ["примите в гильдию"] = true,
+    ["го в гильдию"] = true, ["го в ги"] = true, ["инв в ги"] = true, ["инвайт в ги"] = true,
+    ["можно в ги"] = true, ["можно в ги?"] = true, ["можно к вам в ги"] = true, ["можно к вам в ги?"] = true,
+    ["можно в гильду"] = true, ["можно в гильду?"] = true,
     ["invite"] = true, ["invite me"] = true, ["inv me"] = true, ["guild invite"] = true,
     ["send an invite"] = true, ["send me an invite"] = true, ["send invite"] = true,
     ["can you invite me"] = true, ["can you invite me?"] = true, ["could you invite me?"] = true,
@@ -528,6 +536,11 @@ local explicitInviteReplies = {
     ["could i join"] = true, ["could i join?"] = true, ["could i join your guild"] = true,
     ["could i join your guild?"] = true, ["can i join your guild"] = true, ["can i join your guild?"] = true,
     ["i'd like a guild invite"] = true, ["i'd like to join your guild"] = true,
+    ["guild invite me"] = true, ["inv to guild"] = true, ["guild inv to me"] = true,
+    ["add me to the guild"] = true, ["add me to your guild"] = true,
+    ["can i get a guild invite"] = true, ["can i get a guild invite?"] = true,
+    ["could you send me an invite"] = true, ["could you send me an invite?"] = true,
+    ["can i get an invite"] = true, ["can i get an invite?"] = true, ["i'd like an invite"] = true,
 }
 
 local withdrawnReplies = {
@@ -536,7 +549,7 @@ local withdrawnReplies = {
     ["не приглашай в гильдию"] = true, ["не кидай"] = true, ["не кидай инвайт"] = true,
     ["не инвайти"] = true, ["не инвайти меня"] = true, ["не инвайтни"] = true,
     ["не го"] = true, ["не гоу"] = true, ["не go"] = true, ["не погнали"] = true, ["no go"] = true, ["no-go"] = true,
-    ["передумал"] = true, ["передумала"] = true,
+    ["передумал"] = true, ["передумала"] = true, ["не сейчас"] = true, ["пока не надо"] = true,
     ["no"] = true, ["no thanks"] = true,
     ["don't invite me"] = true, ["do not invite me"] = true,
     ["don't invite"] = true, ["do not invite"] = true,
@@ -549,6 +562,7 @@ local withdrawnReplies = {
 local greetings = {
     ["привет"] = true, ["здравствуй"] = true, ["здравствуйте"] = true,
     ["хай"] = true, ["приветствую"] = true, ["добрый день"] = true, ["добрый вечер"] = true,
+    ["доброе утро"] = true, ["приветик"] = true,
     ["hi"] = true, ["hey"] = true, ["hello"] = true, ["yo"] = true,
     ["good morning"] = true, ["good evening"] = true, ["hey there"] = true, ["hi there"] = true,
 }
@@ -566,7 +580,8 @@ local function normalizedReply(value)
     local message = cleanString(value)
     if not message then return nil end
     message = trim(message)
-    local reply = trim((foldName(message):gsub("’", "'"):gsub("[,.!]+", " "):gsub("%s+", " ")))
+    local reply = trim((foldName(message):gsub("’", "'"):gsub("%s*[:=]?%-?%)+$", "")
+        :gsub("[,.!]+", " "):gsub("%s+", " ")))
     -- Match complete replies after removing a greeting and polite markers at the edges.
     local greeting, remainder = reply:match("^(%S+ %S+) (.+)$")
     if not greetings[greeting] then greeting, remainder = reply:match("^(%S+) (.+)$") end
@@ -577,13 +592,14 @@ local function normalizedReply(value)
     if courtesy[last] then reply = body .. question end
     if withdrawnReplies[reply] or isAffirmativeReply(reply) then return message, reply end
 
-    first, rest = reply:match("^(%S+) (.+)$")
-    if rest and (affirmativeReplies[first] or privateReplies[first]) then
-        local polite, request = rest:match("^(%S+) (.+)$")
-        if courtesy[polite] then rest = request end
-        if explicitInviteReplies[rest] or privateReplies[rest] then
-            return message, rest
-        end
+    local request = reply
+    for _ = 1, 2 do
+        first, rest = request:match("^(%S+) (.+)$")
+        if not rest or not (affirmativeReplies[first] or privateReplies[first] or first == "ну" or first == "well") then break end
+        request = rest
+        local polite, bodyAfterCourtesy = request:match("^(%S+) (.+)$")
+        local candidate = courtesy[polite] and bodyAfterCourtesy or request
+        if explicitInviteReplies[candidate] or privateReplies[candidate] then return message, candidate end
     end
 
     -- Match bounded combinations of known words and keep explicit consent when present.
