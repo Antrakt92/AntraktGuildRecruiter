@@ -806,7 +806,7 @@ do
     local settings = {}
     local replies = Model.New(settings)
     local casual = { "Привет, я в деле", "принимай)", "хай, zovi", "privet, priglos", "hey, I'm game",
-        "ok, happy to join", "hi, i'm down to join", "+, давай попробуем" }
+        "ok, happy to join", "hi, i'm down to join", "+, давай попробуем", "ЕС)", "EC)", "Привет, йес!" }
     local explicit = { "+, кинь инвайт", "Да, го, можно в ги?", "Привет, кинь гинв",
         "привет, можно гинв?", "hi, +, could you send me a guild invite?", "sure, ginvite",
         "well, invite me into your guild" }
@@ -836,9 +836,12 @@ do
     announcement:ConfirmAnnouncement(now, false)
     equal(announcement:RecordReply("Private Answer Only", "+, давай попробуем", now + 1, true), nil,
         "a plus before casual assent does not turn it into a public reply")
+    equal(announcement:RecordReply("Public Cyrillic Yes", "ЕС)", now + 1, true), nil, "Cyrillic spelling needs a recent whisper")
+    equal(announcement:RecordReply("Public Latin Yes", "EC)", now + 1, true), nil, "Latin spelling needs a recent whisper")
     assert(announcement:RecordReply("Public Explicit Reply", "+, кинь инвайт", now + 1, true))
     for index, message in ipairs({ "го, пригласи друга", "+, invite my friend", "sure, but invite me tomorrow",
-        "да, но позже, кидай инвайт", "привет, можно в гильдию после рейда?", "no, +, send me an invite" }) do
+        "да, но позже, кидай инвайт", "привет, можно в гильдию после рейда?", "no, +, send me an invite",
+        "ес потом", "EC?", "не йес" }) do
         local name = "Other Context Audit " .. index
         assert(replies:RecordWhisper(name, now))
         equal(replies:RecordReply(name, message, now + 1), nil, message)
