@@ -1880,4 +1880,82 @@ do
     assert(panel.height < originalHeight, "the current roster filter must be resized after combat")
 end
 
+do
+    local day = 86400
+    locked, combat, members = false, false, { self, member, newcomer }
+    for index, variant in ipairs({
+        { since = 30, months = 1, days = 0, keepExact = true },
+        { since = 35, months = 1, days = 0 },
+        { since = 2, months = 0, days = 1 },
+    }) do
+        clubId = 19935 + index
+        local exact = now - variant.since * day
+        local saved = { seen = exact, joined = exact }
+        local observed = { seen = now }
+        GuildWelcomeForeverDB.guildManagement[tostring(clubId)] = {
+            members = { [member.guid] = saved, [newcomer.guid] = observed },
+        }
+        log = {
+            { "join", member.name, nil, nil, 0, variant.months, variant.days, 0 },
+            { "join", newcomer.name, nil, nil, 0, variant.months, variant.days, 0 },
+        }
+        local queries = logRequests
+        assert(addon.OpenGuildManagement(nil, "journal"))
+        advance(25)
+        click(panel.tabs.journal)
+        assert(logRequests > queries, "the tenure regression needs a live journal request")
+        emit("GUILD_EVENT_LOG_UPDATE")
+        local inferred = now - (variant.months * 28 + variant.days) * day
+        local earliest = now - (variant.months * 31 + variant.days) * day - 3600
+        assert(saved.joined == (variant.keepExact and exact or nil), "a rounded month must not erase a compatible exact join")
+        assert(saved.journalJoined == (not variant.keepExact and inferred or nil), "a demonstrably newer membership still updates tenure")
+        assert(saved.journalEarliest == (not variant.keepExact and earliest or nil), "store the lower date bound when inferring a rejoin")
+        assert(observed.journalJoined == inferred, "an older journal event still seeds an estimated join")
+        assert(observed.journalEarliest == earliest, "store the lower date bound on first import as well")
+    end
+end
+
+do
+    clubId, locked, combat, members = 19939, false, false, { self, member }
+    local saved = { seen = now }
+    GuildWelcomeForeverDB.guildManagement[tostring(clubId)] = { members = { [member.guid] = saved } }
+    log = {
+        { "join", member.name, nil, nil, 0, 1, 0, 0 },
+        { "quit", member.name, nil, nil, 0, 0, 29, 0 },
+    }
+    local queries = logRequests
+    assert(addon.OpenGuildManagement(nil, "journal"))
+    advance(25)
+    click(panel.tabs.journal)
+    assert(logRequests > queries, "the ambiguous date regression needs a live journal request")
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(saved.journalJoined == nil, "an older monthly join cannot outrank the newer quit")
+end
+
+do
+    local originalGuid = member.guid
+    local day = 86400
+    locked, combat, members = false, false, { self, member }
+    member.guid = "Player-1-000000ab"
+    local exact, inferred = now - 30 * day, now - 28 * day
+    for index, variant in ipairs({
+        { exact = exact },
+        { exact = exact, earliest = now - 31 * day },
+        { exact = exact, earliest = now - 29 * day, useJournal = true },
+        { exact = exact, earliest = inferred + 1 },
+        { useJournal = true },
+    }) do
+        clubId = 19940 + index
+        local saved = { seen = now, protected = true, journalJoined = inferred, journalEarliest = variant.earliest }
+        local records = { ["Player-1-000000AB"] = { seen = exact, joined = variant.exact }, [member.guid] = saved }
+        GuildWelcomeForeverDB.guildManagement[tostring(clubId)] = { members = records }
+        assert(addon.OpenGuildManagement())
+        assert(records[member.guid] == saved and saved.protected and not records["Player-1-000000AB"])
+        assert(saved.joined == (not variant.useJournal and exact or nil), "an exact date wins unless the estimated join is demonstrably newer")
+        assert(saved.journalJoined == (variant.useJournal and inferred or nil))
+        assert(saved.journalEarliest == (variant.useJournal and variant.earliest or nil))
+    end
+    member.guid = originalGuid
+end
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")

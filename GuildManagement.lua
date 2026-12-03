@@ -24,7 +24,7 @@ local rosterColumns = {
     { "suggested", rankSuggestionX, 81, "Новый ранг" }, { "note", noteXWithSuggestion, noteDefaultWidth, "Заметка" },
 }
 local memberTooltip, hoveredMember
-local memberDetails, classAppearance
+local memberDetails
 local tooltipFields = { "guid", "name", "note", "officerNote", "zone", "race", "profession", "professionRank",
     "secondProfession", "secondRank", "achievementPoints", "protected" }
 local tooltipColumns = { "class", "level", "rank", "age", "activity" }
@@ -169,22 +169,30 @@ local function savedMemberKeys(members)
 end
 
 local function mergeMemberTenure(saved, aliases)
-    local firstSeen, joined, journalJoined = math.huge, 0, 0
+    local firstSeen, joined = math.huge, 0
     for _, record in pairs(aliases) do
         local seen = integer(record.seen, 1, 9007199254740991)
         firstSeen = math.min(firstSeen, seen or math.huge)
         joined = math.max(joined, integer(record.joined, 1, 9007199254740991) or 0)
-        journalJoined = math.max(journalJoined, integer(record.journalJoined, 1, seen or 0) or 0)
     end
-    -- Match journal rejoin detection: a later rounded date must exceed the exact join by an hour.
-    if joined > 0 then
-        if journalJoined > joined + 3600 then joined = 0 else journalJoined = 0 end
+    local journalJoined, journalEarliest = 0, 0
+    for _, record in pairs(aliases) do
+        local seen = integer(record.seen, 1, 9007199254740991)
+        local estimate = integer(record.journalJoined, 1, seen or 0)
+        local earliest = estimate and integer(record.journalEarliest, 1, estimate) or 0
+        -- Legacy estimates have no lower date bound. Keep exact tenure if the estimates overlap.
+        if estimate and (joined == 0 or earliest > joined)
+            and (estimate > journalJoined or (estimate == journalJoined and earliest > journalEarliest)) then
+            journalJoined, journalEarliest = estimate, earliest
+        end
     end
+    if journalJoined > 0 then joined = 0 end
     local boundary = math.max(joined, journalJoined)
     if firstSeen < math.huge then saved.seen = math.max(firstSeen, boundary)
     else saved.seen = boundary > 0 and boundary or nil end
     saved.joined = joined > 0 and joined or nil
     saved.journalJoined = journalJoined > 0 and journalJoined or nil
+    saved.journalEarliest = journalEarliest > 0 and journalEarliest or nil
 end
 
 local function rankOrder(info, guid)
@@ -444,7 +452,7 @@ local function snapshot()
         local joined = observations[member.id]
         if joined and joined <= now then
             saved.seen, saved.joined = joined, joined
-            saved.journalJoined = nil
+            saved.journalJoined, saved.journalEarliest = nil, nil
             observations[member.id] = nil
         end
         saved.seen = integer(saved.seen, 1, 9007199254740991) or now
@@ -575,6 +583,11 @@ local function rememberInviteTargets(ownedProfile, observed)
     if updated then ownedProfile.inviteTargets = updated end
 end
 
+local function setJournalJoin(saved, inferred, earliest)
+    saved.journalJoined = inferred
+    saved.journalEarliest = inferred and math.max(1, math.min(earliest, inferred)) or nil
+end
+
 local function importJournal()
     local owner, ownedProfile, ownedRoster, requestedAt = guild, profile, roster, journalRequestedAt
     local generation = snapshotGeneration
@@ -609,11 +622,12 @@ local function importJournal()
             first, second = readable(first, "string"), readable(second, "string")
             local firstName, secondName = Model.DisplayName(first), Model.DisplayName(second)
             local firstKey, secondKey = Model.NameKey(first), Model.NameKey(second)
-            local age
+            local age, ageUpper
             years, months, days, hours = integer(years, 0, 100), integer(months, 0, 12),
                 integer(days, 0, 31), integer(hours, 0, 24)
             if years and months and days and hours then
                 age = (years * 360 + months * 28 + days) * day + hours * 3600
+                ageUpper = (years * 366 + months * 31 + days) * day + (hours + 1) * 3600
             end
             local directed = kind == "invite" or kind == "remove"
             if not firstName or not age or (directed and not secondName) then activity.unread = activity.unread + 1 end
@@ -636,9 +650,9 @@ local function importJournal()
             if kind == "remove" then key = secondKey end
             if key and age then
                 local previous = entries[key]
-                -- The newest row was read first when ages round to the same value.
-                if not previous or age < previous.age then
-                    entries[key] = { age = age, joined = kind == "join" }
+                -- The newest row was read first. Overlapping age estimates cannot reverse that order.
+                if not previous or ageUpper <= previous.age then
+                    entries[key] = { age = age, ageUpper = ageUpper, joined = kind == "join" }
                 end
             end
         end
@@ -670,15 +684,17 @@ local function importJournal()
             local saved = ownedProfile.members[member.guid]
             -- The log reports rounded elapsed time. Keep the first inferred date stable.
             local inferred = now - entry.age
+            local earliest = now - entry.ageUpper
             local known = member.joined or member.journalJoined
-            -- Repeated imports can round the same event differently. Only a later membership
-            -- event outside that rounding interval supersedes a recorded join.
-            local newMembership = inferred > (known or saved.seen) + 3600 and entry.age < 31 * day
+            -- A rounded month can span 28 to 31 days. Require even the oldest
+            -- plausible event date to be newer before replacing existing tenure.
+            local newMembership = earliest > (known or saved.seen) and entry.age < 31 * day
             if inferred >= 1 then
                 if newMembership then
-                    saved.seen, saved.joined, saved.journalJoined = now, nil, entry.joined and inferred or nil
+                    saved.seen, saved.joined = now, nil
+                    setJournalJoin(saved, entry.joined and inferred or nil, earliest)
                 elseif entry.joined and not known and inferred <= saved.seen + 3600 then
-                    saved.journalJoined = math.min(inferred, saved.seen)
+                    setJournalJoin(saved, math.min(inferred, saved.seen), earliest)
                 end
             end
         end
@@ -949,7 +965,7 @@ local function render()
             row.class:SetText(classID and classID ~= 0 and className(classID) or "—")
             if classID and not appearanceByClass[classID] then
                 local info = classInfo(classID)
-                local atlas, coords = classAppearance(info and info.token)
+                local atlas, coords = Window.ClassIconAppearance(info and info.token)
                 appearanceByClass[classID] = { atlas, coords }
             end
             if roster ~= checkedRoster or panel.page ~= "roster" then return end
@@ -960,19 +976,18 @@ local function render()
             local nextRank = member.order and roster.ranksByOrder[member.order - 1]
             row.suggested:SetText(showPromotion and (nextRank or L("След. ранг")) or "")
             row.note:SetText(member.note or "—")
-            local activity, online = "—", false
+            local activity = "—"
             if member.offline then
                 if member.offline == 0 then activity = L("Менее часа назад")
                 elseif member.offline >= 24 then activity = (L("%d дн. назад")):format(math.floor(member.offline / 24))
                 else activity = (L("%d ч. назад")):format(member.offline) end
-            elseif presence and (member.presence == presence.Online or member.presence == presence.Away
-                or member.presence == presence.Busy) then
-                activity, online = L("В игре"), true
+            elseif online(member) then
+                activity = L("В игре")
             elseif presence and member.presence == presence.OnlineMobile then
                 activity = L("Мобильный чат")
             end
             row.activity:SetText(activity)
-            if online then
+            if online(member) then
                 row.activity:SetTextColor(0.53, 0.86, 0.73)
             else
                 row.activity:SetTextColor(0.76, 0.72, 0.65)
@@ -1494,7 +1509,7 @@ local function metric(parent, x, title, highlight, withNote)
     return metric
 end
 
-classAppearance = function(token)
+local function classAppearance(token)
     if not token then return end
     local atlas, coords = Window.ClassIconAppearance(token)
     local colors = readable(RAID_CLASS_COLORS, "table")
