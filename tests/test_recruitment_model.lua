@@ -653,6 +653,45 @@ do
         "casual trial replies require a recent whisper")
 end
 
+do
+    local settings = {}
+    local replies = Model.New(settings)
+    local requests = {
+        "Привет! Окей, давай, кидай инвайт :)", "ну да, скинь инвайт плиз",
+        "Хай, можно к вам в ги?", "Доброе утро! Го в гильдию",
+        "приветик, добавь в гильдию", "Да, давай, инв в ги",
+        "Hi! Yeah, sure, guild inv please :)", "Hey, can I get a guild invite?",
+        "okay, yeah, please add me to the guild", "hey, inv to guild, thx!",
+        "yup, could you send me an invite?", "hi, guild invite me pls",
+    }
+    for index, message in ipairs(requests) do
+        local name = "Invite Combination " .. index
+        assert(replies:RecordWhisper(name, now))
+        local response = assert(replies:RecordReply(name, message, now + 1900), message)
+        equal(response.message, message, "display original combination")
+    end
+    replies = Model.New(settings)
+    equal(replies:GetReplyCount(now + 1901), #requests, "combined replies survive reload")
+    local name = "Qualified Combination"
+    assert(replies:RecordWhisper(name, now))
+    for _, message in ipairs({ "ну да, только не кидай инвайт", "да, давай кидай инвайт завтра",
+        "привет, можно к вам в ги после рейда?", "yeah, sure, invite my friend pls",
+        "okay, sure, don't add me to your guild", "yeah, sure, guild inv later :)", "hi, how do I join a guild?",
+        "да, да, да, да, кидай инвайт" }) do
+        equal(replies:RecordReply(name, message, now + 1), nil, message)
+    end
+    assert(replies:RecordReply(name, "хай, я за :)", now + 1))
+    local _, withdrawn = replies:RecordReply(name, "Привет, не сейчас :)", now + 2)
+    equal(withdrawn, "withdrawn", "a polite deferral withdraws a pending reply")
+
+    local announcements = Model.New({})
+    assert(announcements:ReserveAnnouncement(now))
+    announcements:ConfirmAnnouncement(now, false)
+    assert(announcements:RecordReply("Public Combination", "Hi! Yeah, sure, guild inv please :)", now + 1, true))
+    equal(announcements:RecordReply("Public Casual", "Hey, I'm up for it :)", now + 1, true), nil,
+        "casual assent still requires a recent recruitment whisper")
+end
+
 local directSettings = {}
 local direct = Model.New(directSettings)
 for _, name in ipairs({ "Short Reply", "Late Plus", "Explicit Reply", "Attempted Invite" }) do
