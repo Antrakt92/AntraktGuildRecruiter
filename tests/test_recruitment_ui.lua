@@ -1636,7 +1636,7 @@ advance(11) -- Current-profile confirmations can arrive after the initial waitin
 serverOffset = -600
 publicEcho(UnitGUID("player"), 7)
 assert(panel.generalNotice.text:find("опубликовано", 1, true))
-equal(profile.lastConfirmedAnnouncementAt, profile.lastAnnouncementAt)
+equal(profile.lastConfirmedAnnouncementAt, profile.lastAnnouncementAt + 11, "elapsed delay survives a server clock rollback")
 emit("CHAT_MSG_WHISPER", "+", "Первый Отклик")
 assert(profile.history[addon.RecruitmentModel.NameKey("Первый Отклик")])
 serverOffset = 0
@@ -3674,5 +3674,31 @@ do
     equal(panel.rows[1].entry.name, lowName, "superseded Replies paint cannot overwrite the Candidates row")
     equal(panel.primary.text, addon.Localization.Text("Подготовить личку"))
     equal(panel.primary.point[3], oldButtonY, "the newer view keeps its button anchor")
+end
+do
+    guild, clubID, guildMembership = "Guild for Local Scan Measurement", 12101, true
+    combat, activeEdit, chatLocked, instanceType, zone = false, nil, false, "none", "Westfall"
+    byClub[tostring(clubID)] = { minimum = 1, maximum = 30, localZone = true, announcementEnabled = false }
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("settings"))
+    advance(20)
+    click(panel.sessionToggle)
+    local rows = {}
+    for index = 1, 49 do rows[index] = { name = "Local Candidate " .. index, guild = "", level = index % 30 + 1 } end
+    searchCallback(rows, nil, #rows)
+    advance(1)
+    local originalZone = GetRealZoneText
+    local zoneReads = 0
+    GetRealZoneText = function()
+        zoneReads = zoneReads + 1
+        return originalZone()
+    end
+    panel.scripts.OnUpdate(panel, 0.6)
+    GetRealZoneText = originalZone
+    equal(panel.sessionMetrics[1].text, addon.Localization.Text("Очередь %d"):format(49))
+    equal(zoneReads, 1, "one status paint observes the zone once for all candidates")
+    zone = "Duskwood"
+    panel.scripts.OnUpdate(panel, 0.6)
+    equal(panel.sessionMetrics[1].text, addon.Localization.Text("Очередь %d"):format(0))
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

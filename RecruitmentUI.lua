@@ -327,17 +327,20 @@ local function candidateScopeMatches()
     return low == scope.low and high == scope.high and localZone == (scope.zone ~= nil)
 end
 
+local function freshInScope(scope, name, timestamp)
+    local observedAt = scope.observedAt
+    if observedAt then
+        local age = timestamp - observedAt
+        return age >= 0 and age < candidateLifetime
+    end
+    if name and state.scan then return state.scan:IsFresh(name, timestamp) end
+    return state.candidatesAt and timestamp >= state.candidatesAt and timestamp - state.candidatesAt < candidateLifetime
+end
+
 local function hasFreshCandidates(name)
     local scope = state.candidateScope
     if not candidateScopeMatches() or state.candidateScope ~= scope then return false end
-    local observedAt = scope.observedAt
-    if observedAt then
-        local age = runtimeClock() - observedAt
-        return age >= 0 and age < candidateLifetime
-    end
-    local timestamp = runtimeClock()
-    if name and state.scan then return state.scan:IsFresh(name, timestamp) end
-    return state.candidatesAt and timestamp >= state.candidatesAt and timestamp - state.candidatesAt < candidateLifetime
+    return freshInScope(scope, name, runtimeClock())
 end
 
 local function display(text, alert)
@@ -425,14 +428,18 @@ if EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
     end, state)
 end
 
-local function isAvailable(candidate)
-    local timestamp = runtimeClock()
-    local key = Model.NameKey(candidate.name)
+local function availableInScope(candidate, key, timestamp, scope)
     local pending = pendingFor(key, nil, timestamp)
     local retired = key and retiredChatTexts("w" .. key, timestamp)
     if retired and retired[state.model:Render(candidate.name, state.guild)] then return false end
-    return not pending and hasFreshCandidates(candidate.name)
+    return not pending and state.candidateScope == scope and freshInScope(scope, candidate.name, timestamp)
         and not state.session:IsSkipped(key, timestamp)
+end
+
+local function isAvailable(candidate)
+    local scope = state.candidateScope
+    if not candidateScopeMatches() or state.candidateScope ~= scope then return false end
+    return availableInScope(candidate, Model.NameKey(candidate.name), runtimeClock(), scope)
 end
 
 local function candidateRowStatus(name, elapsed)
@@ -1096,7 +1103,6 @@ local function sendAnnouncement(channel)
 
     local receipt = {
         message = message, channel = channel, model = model, guildKey = guildKey,
-        attemptedAt = timestamp,
         expires = elapsed + chatEchoLifetime,
         acceptsShortReplies = Model.AnnouncementRequestsPlus(model:GetAnnouncementTemplate()),
     }
@@ -1265,19 +1271,23 @@ local function sessionView(firstSearch)
     local elapsed = runtimeClock()
     local session = state.session
     local options = session.options or {}
-    local scopeMatches = true
+    local scope = state.candidateScope
+    local scopeMatches
     if session.running then
-        local suffix = options.localZone and zoneSuffix() or ""
-        scopeMatches = (not options.localZone or suffix ~= "") and state.scan
+        local suffix, zone = "", nil
+        if options.localZone then suffix, zone = zoneSuffix() end
+        scopeMatches = scope and scope.zone == zone and suffix and state.scan
             and state.scan:Matches(levelFilter(options.minimum, options.maximum, suffix))
+    else
+        scopeMatches = candidateScopeMatches()
     end
-    local candidates = scopeMatches and state.model:GetCandidates(timestamp, elapsed) or {}
+    local candidates = scopeMatches and state.candidateScope == scope and state.model:GetCandidates(timestamp, elapsed) or {}
     local playerKey, playerRealmKey = playerKeys()
     local picked, availableCount
     availableCount = 0
     for _, candidate in ipairs(candidates) do
         local key = Model.NameKey(candidate.name)
-        if key ~= playerKey and key ~= playerRealmKey and isAvailable(candidate) then
+        if key ~= playerKey and key ~= playerRealmKey and availableInScope(candidate, key, elapsed, scope) then
             availableCount = availableCount + 1
             if not picked then picked = candidate.name end
         end
@@ -2844,7 +2854,7 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
         local ok, rawPlayerGUID = pcall(UnitGUID, "player")
         local playerGUID = ok and cleanString(rawPlayerGUID)
         if not isSecret(channel) and channel == receipt.channel and playerGUID and guid == playerGUID then
-            local confirmedAt = math.max(now(), receipt.attemptedAt)
+            local confirmedAt = now()
             if not ownsGuild(receipt.guildKey) or state.model ~= receipt.model
                 or state.lastUnconfirmedPost ~= receipt then return end
             if state.publicSend == receipt then state.publicSend = nil end

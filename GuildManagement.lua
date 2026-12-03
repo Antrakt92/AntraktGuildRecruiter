@@ -43,7 +43,7 @@ local filterHints = {
 }
 local settingsRank, rankFilter, journalGuild, journalRequestedAt
 local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
-local journalActivity, activityWindow, journalReadRetried, journalNeedsRoster, renderActivity
+local journalActivity, activityWindow, journalReadRetried, journalDispatchRetried, journalNeedsRoster, renderActivity
 local badgeWantsJournal
 local historyIndex = 1
 local snapshotGeneration = 0
@@ -337,7 +337,7 @@ local function snapshot()
         pendingAction, actionStatus, settingsRank, rankFilter, journalGuild = nil, nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyIndex = nil, nil, 1
         journalForceGuild, journalForceWait = nil, nil
-        journalActivity, journalReadRetried, journalNeedsRoster = nil, nil, nil
+        journalActivity, journalReadRetried, journalDispatchRetried, journalNeedsRoster = nil, nil, nil, nil
         if key then
             local db = GuildWelcomeForeverDB
             if type(db.guildManagement) ~= "table" then db.guildManagement = {} end
@@ -523,9 +523,13 @@ requestJournal = function(force)
     local now = journalClock()
     if not now or not owner or type(QueryGuildEventLog) ~= "function" or guildContext() ~= owner
         or guild ~= owner or profile ~= ownedProfile then return end
-    if force then journalForceGuild = owner end
     if journalRequestedAt and now - journalRequestedAt > journalReplyLifetime then
-        journalRequestedAt, journalGuild = nil, nil
+        journalRequestedAt = nil
+        if not journalDispatchRetried or journalForceGuild == owner then journalGuild = nil end
+    end
+    if force then
+        journalForceGuild = owner
+        if not journalRequestedAt then journalDispatchRetried = nil end
     end
     -- The result event is untagged. Reuse the in-flight request or retry once after its response window.
     if journalRequestedAt then
@@ -547,8 +551,13 @@ requestJournal = function(force)
     end
     if force then journalReadRetried, journalForceGuild, journalForceWait = nil, nil, nil end
     if retryTenure then journalNeedsRoster = nil end
-    journalGuild, journalRequestedAt, journalLastAttemptAt = guild, now, now
-    if not pcall(QueryGuildEventLog) then journalGuild, journalRequestedAt = nil, nil end
+    journalGuild, journalRequestedAt, journalLastAttemptAt = owner, now, now
+    if not pcall(QueryGuildEventLog) and guild == owner and profile == ownedProfile
+        and journalRequestedAt == now and not journalDispatchRetried then
+        -- A hook can throw after dispatch, so keep accepting a reply before retrying once.
+        journalDispatchRetried, journalForceGuild = true, owner
+        awaitJournalRefresh(now)
+    end
 end
 
 function addon.RequestPersonalGuildInvites()
@@ -666,7 +675,7 @@ local function importJournal()
         retryJournalRead(requestedAt, elapsed)
         return
     end
-    journalActivity, journalReadRetried = activity, nil
+    journalActivity, journalReadRetried, journalDispatchRetried = activity, nil, nil
     journalForceGuild, journalForceWait = nil, nil
     local own = activity.selfKey and activity.actors[activity.selfKey]
     if own and own.invite > (integer(ownedProfile.inviteFloor, 1, 500) or 0) then

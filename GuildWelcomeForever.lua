@@ -203,7 +203,7 @@ end
 local function cancelQuickDraft()
     local record = quickDraft
     quickDraft = nil
-    if record and record.attemptedWrite and not clearOwnedDraft(record, false) and not record.sentMessage then
+    if record and record.attemptedWrite and not clearOwnedDraft(record, true) and not record.sentMessage then
         holdQuickGreeting(record.message)
     end
 end
@@ -464,7 +464,7 @@ function addon.DraftQuickGuildGreeting()
         cancelQuickDraft()
     elseif not quickDraft and not draft then
         -- Revocation can run before the client's SetText has finished writing.
-        clearOwnedDraft(record, false)
+        clearOwnedDraft(record, true)
     end
     notice(L("Не удалось подтвердить черновик. Проверь текст и канал чата."))
     return false

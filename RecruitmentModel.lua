@@ -63,6 +63,7 @@ local contactClocks = setmetatable({}, { __mode = "k" })
 local whisperReceiptClocks = setmetatable({}, { __mode = "k" })
 local replyReceiptClocks = setmetatable({}, { __mode = "k" })
 local ANNOUNCEMENT_REPLY_WINDOW = 5 * 60
+local ANNOUNCEMENT_CLOCK_TOLERANCE = 2
 local SHORT_WHISPER_REPLY_WINDOW = 30 * 60
 local DAY = 24 * 60 * 60
 local REPLY_WINDOW = 7 * DAY
@@ -361,6 +362,17 @@ function Model:GetAnnouncementInterval()
     return 30
 end
 
+local function localAnnouncementTime()
+    local clock = type(time) == "function" and time()
+    return timestamp(clock) and clock or nil
+end
+
+local function localAnnouncementAge(at)
+    if not timestamp(at) then return nil end
+    local current = localAnnouncementTime()
+    if current and current >= at then return current - at end
+end
+
 function Model:AnnouncementRemaining(now, elapsed)
     if not self:IsAnnouncementEnabled() or not timestamp(now) then return nil end
     local lastAt = self.settings.lastAnnouncementAt
@@ -369,12 +381,20 @@ function Model:AnnouncementRemaining(now, elapsed)
     if attempt and attempt.wall == lastAt and timestamp(elapsed) and elapsed >= attempt.elapsed then
         return math.max(0, math.ceil(attempt.elapsed + interval - elapsed))
     end
+    local localAge = localAnnouncementAge(self.settings.lastAnnouncementLocalAt)
+    if timestamp(lastAt) and localAge then
+        local serverAge = now - lastAt
+        -- A forward jump in either wall clock must not shorten the duplicate-post guard.
+        local age = serverAge >= 0 and math.min(serverAge, localAge) or localAge
+        return math.max(0, math.ceil(interval - age))
+    end
     return timestamp(lastAt) and math.max(0, math.ceil(lastAt + interval - now)) or 0
 end
 
 function Model:ReserveAnnouncement(now, elapsed)
     if self:AnnouncementRemaining(now, elapsed) ~= 0 then return false end
     self.settings.lastAnnouncementAt = now
+    self.settings.lastAnnouncementLocalAt = localAnnouncementTime()
     announcementAttempts[self.settings] = timestamp(elapsed) and { wall = now, elapsed = elapsed } or nil
     return true
 end
@@ -398,10 +418,44 @@ end
 
 function Model:ConfirmAnnouncement(now, requestedPlus, elapsed)
     local attempted = self.settings.lastAnnouncementAt
-    if not timestamp(now) or not timestamp(attempted) or now < attempted then return end
+    if not timestamp(now) or not timestamp(attempted) then return end
+    local serverAt = now
+    local reservation = announcementAttempts[self.settings]
+    if reservation and reservation.wall == attempted and timestamp(elapsed) then
+        if elapsed < reservation.elapsed then return end
+        -- Save the confirmed delay from the actual attempt, even if server time moved during the echo.
+        now = attempted + math.floor(elapsed - reservation.elapsed)
+    elseif now < attempted then
+        return
+    end
     self.settings.lastConfirmedAnnouncementAt = now
+    self.settings.lastConfirmedAnnouncementLocalAt = localAnnouncementTime()
+    self.settings.lastConfirmedAnnouncementServerAt = serverAt
     self.settings.lastAnnouncementAcceptsShortReplies = requestedPlus == true
     announcementConfirmations[self.settings] = timestamp(elapsed) and { wall = now, elapsed = elapsed } or nil
+end
+
+local function announcementReplyAge(settings, now, elapsed)
+    local savedAt = settings.lastConfirmedAnnouncementAt
+    if not timestamp(savedAt) then return end
+    local confirmation = announcementConfirmations[settings]
+    if timestamp(elapsed) and confirmation and confirmation.wall == savedAt then
+        return elapsed - confirmation.elapsed
+    end
+    local logicalAge = now - savedAt
+    if not timestamp(settings.lastConfirmedAnnouncementLocalAt) then return logicalAge end
+    local localAge = localAnnouncementAge(settings.lastConfirmedAnnouncementLocalAt)
+    if not localAge then return end
+    -- After reload, corroborate the local clock with the confirmed or corrected server timeline.
+    if math.abs(logicalAge - localAge) <= ANNOUNCEMENT_CLOCK_TOLERANCE then
+        return math.max(logicalAge, localAge)
+    end
+    local serverAt = settings.lastConfirmedAnnouncementServerAt
+    if not timestamp(serverAt) then return end
+    local observedAge = now - serverAt
+    if math.abs(observedAge - localAge) <= ANNOUNCEMENT_CLOCK_TOLERANCE then
+        return math.max(observedAge, localAge)
+    end
 end
 
 function Model:RecordSessionStart(now)
@@ -1024,12 +1078,8 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
     if privateAge and privateAge < 0 then return nil end
     local privateWindow = explicitInviteReplies[replyKey] and REPLY_WINDOW or SHORT_WHISPER_REPLY_WINDOW
     if not entry or entry.source == "announcement" or privateAge >= privateWindow then
-        local lastAnnouncement = self.settings.lastConfirmedAnnouncementAt
         local prompted = self.settings.lastAnnouncementAcceptsShortReplies == true and shortAnnouncementReplies[replyKey]
-        if not timestamp(lastAnnouncement) then return nil end
-        local confirmation = announcementConfirmations[self.settings]
-        local confirmedClock = confirmation and confirmation.wall == lastAnnouncement and confirmation.elapsed
-        local announcementAge = receiptAge(now, lastAnnouncement, elapsed, confirmedClock)
+        local announcementAge = announcementReplyAge(self.settings, now, elapsed)
         if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
             or not (explicitInviteReplies[replyKey] or prompted) then return nil end
         if entry and entry.source ~= "announcement" then
