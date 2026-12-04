@@ -15,7 +15,6 @@ local panelWidth, panelHeight = 420, 396
 local navigationHeight = 34
 local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
 local detailListWidth, candidateColumnGap = 384, 8
-local candidateCellWidth = (detailListWidth - candidateColumnGap) / candidateColumns
 local whisperHeight, announcementHeight = 316, 378
 local statisticsHeight = 380
 local compactWidth, compactHeight = 328, 106
@@ -521,6 +520,8 @@ local function refresh()
     panel.whisperNotice:SetText(state.status or "")
 
     local iconAppearance = {}
+    local listWidth = panel.workspace and panel.workspace.contentWidth - 36 or detailListWidth
+    local cellWidth = (listWidth - candidateColumnGap) / candidateColumns
     for index, row in ipairs(panel.rows) do
         local entry = index <= pageSize and list[first + index - 1] or nil
         local character = entry and (isCandidate and entry or entry.character)
@@ -538,23 +539,29 @@ local function refresh()
         row:SetShown(entry ~= nil)
         if entry then
             local line = math.ceil(index / columns)
-            if row.layout ~= layout then
-                row.layout = layout
+            if row.layout ~= layout or row.listWidth ~= listWidth then
+                row.layout, row.listWidth = layout, listWidth
                 local column = (index - 1) % columns
                 row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 18 + column * (candidateCellWidth + candidateColumnGap),
+                row:SetPoint("TOPLEFT", 18 + column * (cellWidth + candidateColumnGap),
                     -detailListTop - (line - 1) * detailRowStep)
-                row:SetSize(isCandidate and candidateCellWidth or detailListWidth, detailRowHeight)
+                row:SetSize(isCandidate and cellWidth or listWidth, detailRowHeight)
                 row.replyClass:SetShown(layout == "replyCharacter")
                 row.replyLevel:SetShown(character ~= nil)
                 row.label:ClearAllPoints()
                 row.label:SetPoint("LEFT", character and 51 or 10, 0)
-                row.label:SetWidth(isCandidate and (candidateCellWidth - 57) or (character and 145 or 177))
+                local nameWidth = panel.workspace and (character and 220 or 261) or (character and 145 or 177)
+                row.label:SetWidth(isCandidate and cellWidth - 57 or nameWidth)
                 row.detail:SetShown(not isCandidate)
                 if not isCandidate then
+                    local responseX = panel.workspace and (character and 401 or 283) or (character and 292 or 199)
+                    row.replyClass:ClearAllPoints()
+                    row.replyClass:SetPoint("LEFT", panel.workspace and 288 or 202, 0)
+                    row.replyClass:SetWidth(panel.workspace and 104 or 86)
                     row.detail:ClearAllPoints()
-                    row.detail:SetPoint("LEFT", character and 292 or 199, 0)
-                    row.detail:SetWidth(character and 82 or 175)
+                    row.detail:SetPoint("LEFT", responseX, 0)
+                    row.detail:SetWidth(listWidth - responseX - 10)
+                    row.detail:SetJustifyH(panel.workspace and "LEFT" or "RIGHT")
                 end
             end
             local token = character and character.classFile
@@ -2633,12 +2640,12 @@ local function build()
         row.replyLevel:SetTextColor(0.95, 0.81, 0.57)
         row.replyClass:SetTextColor(0.73, 0.69, 0.61)
         row.hideTooltip = tooltip(row, function()
-            if row.entry and row.layout ~= "reply" then return row.label:GetText() end
+            if row.entry then return row.label:GetText() end
         end, function()
             local entry = row.entry
             local character = row.layout == "candidate" and entry or entry.character
-            local level = character.level and tostring(character.level) or ""
-            local class = character.class or ""
+            local level = character and character.level and tostring(character.level) or ""
+            local class = character and character.class or ""
             local identity = level ~= "" and class ~= "" and (level .. " · " .. class) or level .. class
             local detail = row.layout == "candidate" and row.candidateStatus or row.detail:GetText()
             local text = identity ~= "" and detail ~= "" and (identity .. "\n" .. detail) or identity .. detail
@@ -2725,6 +2732,16 @@ local function arrangeRecruitment(workspace)
     local function position(control, view, x, y, dockX, dockY)
         control:ClearAllPoints()
         control:SetPoint("TOPLEFT", view, "TOPLEFT", workspace and dockX or x, workspace and dockY or y)
+    end
+    local details = panel.detailsView
+    position(panel.search, details, 306, -101, width - 130, -101)
+    position(panel.import, details, 214, -101, width - 264, -101)
+    position(panel.nativeWho, details, 122, -101, width - 398, -101)
+    panel.search:SetWidth(workspace and 112 or 96)
+    panel.import:SetWidth(workspace and 128 or 86)
+    panel.nativeWho:SetWidth(workspace and 128 or 86)
+    for _, label in ipairs({ panel.preview, panel.status, panel.empty }) do
+        label:SetWidth(workspace and width - 36 or detailListWidth)
     end
     position(panel.template, whisper, 22, -134, 18, -136)
     position(panel.whisperSet, whisper, 18, -165, 18, -253)

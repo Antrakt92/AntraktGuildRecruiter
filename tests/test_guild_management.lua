@@ -2045,6 +2045,7 @@ do
         end
     end
     assert(tab and host and tab.point[1] == "TOPLEFT" and tab.point[2] == native.GuildPreferredPlaySettingsTab)
+    assert(host.point[1] == "BOTTOMRIGHT" and host.point[5] == 4)
     assert(tab.kind == "CheckButton" and tab.point[3] == "BOTTOMLEFT" and tab.point[5] == -20)
     assert(tab.Icon.texture:find("Media\\Icon", 1, true))
     local function clickTab()
