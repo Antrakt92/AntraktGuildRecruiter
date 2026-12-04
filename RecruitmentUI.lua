@@ -1744,7 +1744,7 @@ resizePanel = function(rowCount, candidateView)
         height = panel.workspace and 292
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
     elseif panel.generalView:IsShown() then height = panel.workspace and 344 or announcementHeight
-    elseif panel.statisticsView:IsShown() then height = statisticsHeight
+    elseif panel.statisticsView:IsShown() then height = panel.workspace and 288 or statisticsHeight
     elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
         listBottom = detailListTop + detailRowHeight + (math.max(1, rowCount) - 1) * detailRowStep
@@ -2250,6 +2250,9 @@ local function build()
     statistics:Hide()
     panel.statisticsView = statistics
     local statisticsTitle = label(statistics, "Статистика рекрутинга", 15, "TOPLEFT", 20, -105)
+    panel.contactsTitle = label(statistics, "Журнал контактов", 15, "TOPLEFT", 494, -105)
+    panel.contactsTitle:SetTextColor(0.94, 0.91, 0.85)
+    panel.contactsTitle:Hide()
     statisticsTitle:SetTextColor(0.94, 0.91, 0.85)
     statisticsTitle:SetWidth(233)
     if addon.OpenGuildManagement then
@@ -2258,29 +2261,32 @@ local function build()
         end)
     end
     statisticsTitle:SetMaxLines(1)
-    panel.statValues = {}
+    panel.statRows, panel.statValues = {}, {}
     for index, title in ipairs({
         "Лички · за сессию / всего", "Инвайты · за сессию / всего", "Ответы на поиск /who",
         "Игроки в /who · уникальные / все строки", "Игроков в журнале контактов", "Из них с подтверждённой личкой",
         "На паузе по сроку повтора", "Из записей без подтверждения лички",
     }) do
         local y = -141 - (index - 1) * 23
-        local background = statistics:CreateTexture(nil, "BACKGROUND")
-        background:SetPoint("TOPLEFT", 12, y + 5)
-        background:SetPoint("TOPRIGHT", -12, y + 5)
-        background:SetHeight(23)
+        local row = CreateFrame("Frame", nil, statistics)
+        row:SetPoint("TOPLEFT", 12, y + 5)
+        row:SetSize(396, 23)
+        local background = row:CreateTexture(nil, "BACKGROUND")
+        background:SetAllPoints()
         Window.RowTint(background, index)
-        local caption = label(statistics, title, 14, "TOPLEFT", 20, y)
+        local caption = label(row, title, 14, "TOPLEFT", 8, -5)
         caption:SetWidth(286)
         caption:SetMaxLines(1)
-        local value = label(statistics, "", 14, "TOPRIGHT", -20, y)
+        row.caption = caption
+        local value = label(row, "", 14, "TOPRIGHT", -8, -5)
         value:SetWidth(88)
         value:SetMaxLines(1)
         value:SetJustifyH("RIGHT")
         value:SetTextColor(0.95, 0.81, 0.57)
         panel.statValues[index] = value
+        panel.statRows[index] = row
     end
-    divider(statistics, -327)
+    panel.statRule = divider(statistics, -327)
     panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -338)
     panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -363)
     panel.statRecovery:SetTextColor(0.68, 0.76, 0.80)
@@ -2733,6 +2739,20 @@ local function arrangeRecruitment(workspace)
         control:ClearAllPoints()
         control:SetPoint("TOPLEFT", view, "TOPLEFT", workspace and dockX or x, workspace and dockY or y)
     end
+    local stats = panel.statisticsView
+    local statColumnWidth = (width - 52) / 2
+    for index, row in ipairs(panel.statRows) do
+        local column = index > 4 and 1 or 0
+        local line = (index - 1) % 4
+        position(row, stats, 12, -136 - (index - 1) * 23, 18 + column * (statColumnWidth + 16), -134 - line * 26)
+        row:SetSize(workspace and statColumnWidth or 396, workspace and 26 or 23)
+        row.caption:SetWidth(workspace and statColumnWidth - 112 or 286)
+    end
+    panel.contactsTitle:SetShown(not not workspace)
+    if panel.openJournal then panel.openJournal:SetShown(not workspace) end
+    panel.statRule:SetShown(not workspace)
+    position(panel.statFootnote, stats, 18, -338, 18, -248)
+    position(panel.statRecovery, stats, 18, -363, 18, -266)
     local details = panel.detailsView
     position(panel.search, details, 306, -101, width - 130, -101)
     position(panel.import, details, 214, -101, width - 264, -101)
