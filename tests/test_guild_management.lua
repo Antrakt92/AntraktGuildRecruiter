@@ -76,15 +76,14 @@ function methods:GetName() return self.frameName end
 function methods:GetFrameLevel() return 1 end
 function methods:SetFrameStrata(value) self.strata = value end
 function methods:SetChecked(value) self.checked = value end
-function methods:SetCustomOnMouseUpHandler(handler) self.mouseUp = handler end
 
-function CreateFrame(_, name, parent, template)
-    local frame = setmetatable({ frameName = name, parent = parent, template = template, shown = true,
+function CreateFrame(kind, name, parent, template)
+    local frame = setmetatable({ kind = kind, frameName = name, parent = parent, template = template, shown = true,
         scripts = {}, events = {}, attributes = {}, frameRefs = {} },
         { __index = function(_, key) return methods[key] or (key:match("^%u") and noop or nil) end })
     frame.CreateFontString = function() return CreateFrame("FontString") end
     frame.CreateTexture = function() return CreateFrame("Texture") end
-    if template == "LargeSideTabButtonTemplate" then frame.Icon = frame:CreateTexture() end
+    if template == "CommunitiesFrameTabTemplate" then frame.Icon = frame:CreateTexture() end
     frames[#frames + 1] = frame
     if name then _G[name] = frame end
     return frame
@@ -2041,14 +2040,17 @@ do
     local tab, host
     for _, frame in ipairs(frames) do
         if frame.parent == native then
-            if frame.template == "LargeSideTabButtonTemplate" then tab = frame end
+            if frame.template == "CommunitiesFrameTabTemplate" then tab = frame end
             if frame.scripts.OnUpdate then host = frame end
         end
     end
     assert(tab and host and tab.point[1] == "TOPLEFT" and tab.point[2] == native.GuildPreferredPlaySettingsTab)
+    assert(tab.kind == "CheckButton" and tab.point[3] == "BOTTOMLEFT" and tab.point[5] == -20)
     assert(tab.Icon.texture:find("Media\\Icon", 1, true))
-    local function clickTab() tab.mouseUp(tab, "LeftButton", true) end
-    tab.mouseUp(tab, "LeftButton", false)
+    local function clickTab()
+        tab.checked = not tab.checked
+        click(tab)
+    end
     assert(not tab.checked)
     clickTab()
     assert(panel:IsShown() and host:IsShown() and tab.checked)

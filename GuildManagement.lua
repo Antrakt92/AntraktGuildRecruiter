@@ -1218,6 +1218,7 @@ local function updateNativeTab()
     local tab = nativeGuild.tab
     tab:SetShown(available)
     tab:SetChecked(nativeGuild.active == true and panel:IsShown())
+    tab.tooltip = L("Управление гильдией")
     if not available then return end
     -- Match the spacing of the native guild tabs, including when a tab is hidden.
     for index = #nativeTabKeys, 1, -1 do
@@ -1266,19 +1267,18 @@ local function installNativeTab()
     local frame = CommunitiesFrame
     if not frame or not frame.ChatTab or not frame.RosterTab or inCombat()
         or type(RegisterStateDriver) ~= "function" then return false end
-    local tab = CreateFrame("Frame", nil, frame, "LargeSideTabButtonTemplate")
+    local tab = CreateFrame("CheckButton", nil, frame, "CommunitiesFrameTabTemplate")
     tab:SetPoint("TOPLEFT", frame.ChatTab, "BOTTOMLEFT", 0, -20)
-    tab:EnableMouse(true)
     tab.Icon:SetTexture("Interface\\AddOns\\GuildWelcomeForever\\Media\\Icon")
-    tab:SetFillToInterior(true, 30)
-    tab:SetCustomOnMouseUpHandler(function(_, mouseButton, upInside)
-        if mouseButton ~= "LeftButton" or not upInside or not nativeGuildSelected(frame) then return end
+    tab:RegisterForClicks("LeftButtonUp")
+    tab:SetScript("OnClick", function(self)
+        -- CheckButtons toggle on click. Selection reflects whether the panel is actually shown.
+        self:SetChecked(nativeGuild.active == true and panel:IsShown())
+        if not nativeGuildSelected(frame) then return end
         if nativeGuild.active or nativeGuild.pending then closeNativePage()
         elseif inCombat() then nativeGuild.pending = true
         else addon.OpenGuildManagement(nil, nativeGuild.page or "roster", frame) end
     end)
-    tab:HookScript("OnEnter", function(self) self.tooltipText = L("Управление гильдией") end)
-    tab.tooltipText = L("Управление гильдией")
     local host = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     host:Hide()
     host:SetPoint("TOPLEFT", frame, "TOPLEFT", 5, -28)
