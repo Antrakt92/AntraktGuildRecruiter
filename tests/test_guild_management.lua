@@ -2069,9 +2069,22 @@ do
     x = x + 24
     host.scripts.OnUpdate(host, 0.1)
     near((panel.point[4] - originalX) * panel.scale, 24)
+    members = { self }
+    self.classID, self.level = 1, 60
+    for index, classID in ipairs({ 2, 3, 4, 5, 7, 8, 9, 11, 0 }) do
+        members[#members + 1] = {
+            guid = ("Player-1-%08x"):format(200 + index), name = "Участник " .. string.char(64 + index),
+            classID = classID, level = index * 6, presence = 1,
+        }
+    end
+    emit("GUILD_ROSTER_UPDATE")
     click(panel.tabs.statistics)
     assert(panel.page == "statistics")
-    assert(panel.scale <= rosterScale and panel.scale * panel.height <= 365.001)
+    local stats = GuildRecruiterForeverClasses
+    assert(stats.entries[10] and stats.entries[10]:IsShown())
+    near(panel.scale, rosterScale)
+    assert(panel.scale * panel.height <= 365.001)
+    occupiesWidth()
     near(panel.scale * panel.point[4], x + 5)
     click(panel.tabs.roster)
     occupiesWidth()

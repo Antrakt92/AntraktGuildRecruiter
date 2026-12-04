@@ -16,8 +16,7 @@ local pendingAction, actionStatus
 local windowWidth, pageTop = 956, 66
 local rosterListTop, rosterRowHeight, rosterFooterHeight, rosterPadding = 153, 24, 31, 9
 -- Reserve space for the full class chart to keep the shared header in place.
-local activitySectionHeight = 66
-local maximumHeight = 519 + activitySectionHeight
+local maximumHeight = 466
 local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 648, 734, 103
 local journalTop, journalRowHeight, journalFooterHeight = 77, 25, 36
 local rosterColumns = {
@@ -1522,10 +1521,12 @@ local function buildActivity()
     return activityWindow
 end
 
-local chartsTop, chartRowHeight = 108 + activitySectionHeight, 24
-local classChartWidth, levelChartWidth = 444, 348
-local chartTop, chartBottom = 83, 10
-local plotBase, plotHeight, levelColumn = 166, 113, 47
+local chartsTop, chartRowHeight = 77, 20
+local classChartWidth, levelChartWidth = 444, 432
+local chartTop, chartBottom = 75, 5
+local plotBase, plotHeight, levelColumn = 106, 68, 61
+local levelOnlineY, levelPercentY = -129, -148
+local activityTop, activityHeight = 173, 96
 
 local function rightLabel(parent, x, y, width, text, font)
     local item = label(parent, x, y, width, text, font)
@@ -1646,7 +1647,7 @@ local function createLevelRange(parent)
 end
 
 local function metric(parent, x, title, highlight, withNote)
-    local metric = chartSection(parent, x, -31, 198, 58)
+    local metric = chartSection(parent, x, -17, 198, 54)
     label(metric, 0, 0, 196, title, "GameFontNormal")
     metric.value = label(metric, 0, -19, 63, "", "GameFontNormalLarge")
     metric.value:SetHeight(34)
@@ -1711,16 +1712,16 @@ local function levelCaption(parent, y)
 end
 
 local function createLevelColumn(parent, index)
-    local column = chartSection(parent, 57 + (index - 1) * levelColumn, 0, levelColumn, 231)
+    local column = chartSection(parent, 57 + (index - 1) * levelColumn, 0, levelColumn, 168)
     column.bar = column:CreateTexture(nil, "ARTWORK")
     column.bar:SetPoint("BOTTOM", column, "TOP", 0, -plotBase)
     column.bar:SetWidth(19)
     column.bar:SetColorTexture(index == 1 and 0.85 or 0.60, index == 1 and 0.67 or 0.54, index == 1 and 0.39 or 0.43, 1)
     column.total = levelCaption(column, 0)
     column.className = levelCaption(column, -plotBase - 3)
-    column.online = levelCaption(column, -195)
+    column.online = levelCaption(column, levelOnlineY)
     column.online:SetTextColor(0.68, 0.81, 0.67)
-    column.percent = levelCaption(column, -218)
+    column.percent = levelCaption(column, levelPercentY)
     column.percent:SetTextColor(0.71, 0.67, 0.60)
     return column
 end
@@ -1880,23 +1881,25 @@ renderClasses = function()
         paintLevelColumn(column, band, levelDenominator, levelMaximum)
         if not ownsRender() then return end
     end
-    local chartHeight = math.max(hasLevels and 245 or 0, chartTop + #statistics.classes * chartRowHeight + chartBottom)
+    local chartHeight = math.max(hasMembers and activityTop + activityHeight or 0,
+        chartTop + #statistics.classes * chartRowHeight + chartBottom)
     frame.classChart:SetHeight(chartHeight)
     frame.levelChart:SetHeight(chartHeight)
-    local height = hasMembers and (chartsTop + chartHeight + 12) or (chartsTop - activitySectionHeight)
+    local height = hasMembers and (chartsTop + chartHeight + 8) or chartsTop
     frame:SetHeight(height)
     sizePage("statistics", pageTop + height)
     if ownsRender() then frame.roster = current end
 end
 
 local function buildActivityPeriod(frame)
-    local section = chartSection(frame, 76, -103, windowWidth - 152, activitySectionHeight - 4)
+    local section = chartSection(frame, 504, -chartsTop - activityTop, levelChartWidth, activityHeight)
+    Window.Rule(section, 0, 0, 2)
     section.days, section.presets, section.counts = 7, {}, {}
-    label(section, 0, -1, 268, "Активность", "GameFontNormalLarge")
-    local edit = input(section, 206, -28, 42, 3)
+    label(section, 0, -5, 268, "Активность", "GameFontNormalLarge")
+    local edit = input(section, 206, -26, 42, 3)
     section.edit = edit
     edit:SetNumeric(true)
-    label(section, 255, -30, 55, "дн.", "GameFontNormal")
+    label(section, 255, -29, 55, "дн.", "GameFontNormal")
     local function selectDays(days)
         local changed = section.days ~= days
         section.days = days
@@ -1917,7 +1920,7 @@ local function buildActivityPeriod(frame)
     end)
     for index, value in ipairs({ 1, 2, 7, 30 }) do
         local days = value
-        local preset = button(section, (index - 1) * 46, -28, 41, tostring(days), function()
+        local preset = button(section, (index - 1) * 46, -26, 41, tostring(days), function()
             selectDays(days)
             if edit:HasFocus() then edit:ClearFocus() end
         end)
@@ -1925,9 +1928,9 @@ local function buildActivityPeriod(frame)
         section.presets[days] = preset
     end
     for index, caption in ipairs({ "За период", "Неактивные", "Без данных" }) do
-        local count = chartSection(section, 352 + (index - 1) * 153, 0, 144, 60)
+        local count = chartSection(section, (index - 1) * 144, -54, 138, 42)
         label(count, 0, -1, 144, caption, "GameFontNormal")
-        count.value = label(count, 0, -24, 126, "", "GameFontNormalLarge")
+        count.value = label(count, 0, -16, 126, "", "GameFontNormalLarge")
         count.value:SetHeight(26)
         Locale.Font(count.value, 22)
         section.counts[index] = count
@@ -1947,16 +1950,15 @@ local function buildClasses()
         frame.summary = label(frame, 20, -1, windowWidth - 40)
         frame.summary:SetTextColor(0.73, 0.69, 0.61)
         frame.metrics = {
-            metric(frame, 76, "Всего", { 0.95, 0.91, 0.82 }),
-            metric(frame, 278, "Онлайн", { 0.72, 0.83, 0.69 }),
-            metric(frame, 480, "На 60-м уровне", { 0.92, 0.77, 0.52 }),
-            metric(frame, 682, "Средний уровень", { 0.95, 0.91, 0.82 }, true),
+            metric(frame, 20, "Всего", { 0.95, 0.91, 0.82 }),
+            metric(frame, 254, "Онлайн", { 0.72, 0.83, 0.69 }),
+            metric(frame, 488, "На 60-м уровне", { 0.92, 0.77, 0.52 }),
+            metric(frame, 722, "Средний уровень", { 0.95, 0.91, 0.82 }, true),
         }
-        Window.Rule(frame, 20, 20, -93)
+        Window.Rule(frame, 20, 20, -70)
         frame.activityPeriod = buildActivityPeriod(frame)
-        Window.Rule(frame, 20, 20, -159)
-        frame.classChart = chartSection(frame, 76, -chartsTop, classChartWidth, 100)
-        frame.levelChart = chartSection(frame, 535, -chartsTop, levelChartWidth, 100)
+        frame.classChart = chartSection(frame, 20, -chartsTop, classChartWidth, 100)
+        frame.levelChart = chartSection(frame, 504, -chartsTop, levelChartWidth, 100)
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
         label(frame.classChart, 0, -30, 105, "Уровни")
         frame.levelRange = createLevelRange(frame.classChart)
@@ -1965,14 +1967,14 @@ local function buildClasses()
         rightLabel(frame.classChart, 287, -60, 52, "Всего", "GameFontNormal")
         rightLabel(frame.classChart, 340, -60, 48, "Онлайн", "GameFontNormal")
         rightLabel(frame.classChart, 395, -60, 44, "%", "GameFontNormal")
-        Window.Rule(frame.classChart, 0, 0, -80)
+        Window.Rule(frame.classChart, 0, 0, -73)
         frame.emptyClasses = label(frame.classChart, 4, -chartTop - 2, 430, "По выбранным фильтрам участников нет.")
 
         label(frame.levelChart, 0, -1, 300, "Уровни персонажей", "GameFontNormalLarge")
-        for _, y in ipairs({ -56, -111, -plotBase }) do Window.Rule(frame.levelChart, 57, 4, y) end
-        Window.Rule(frame.levelChart, 0, 4, -188)
-        label(frame.levelChart, 0, -195, 59, "Онлайн", "GameFontNormal")
-        frame.levelPercent = label(frame.levelChart, 0, -218, 59, "%", "GameFontNormal")
+        for _, y in ipairs({ -40, -73, -plotBase }) do Window.Rule(frame.levelChart, 57, 4, y) end
+        Window.Rule(frame.levelChart, 0, 4, -123)
+        label(frame.levelChart, 0, levelOnlineY, 59, "Онлайн", "GameFontNormal")
+        frame.levelPercent = label(frame.levelChart, 0, levelPercentY, 59, "%", "GameFontNormal")
         frame.entries, frame.levelEntries, frame.revision = {}, {}, 0
         classWindow = frame
     end
