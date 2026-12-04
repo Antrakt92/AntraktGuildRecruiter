@@ -9,6 +9,7 @@ local day, pageSize = 86400, 8
 local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
+local nativeGuild = {}
 local classWindow, classFilter, classLevelFilter, renderClasses
 local pendingAction, actionStatus
 local windowWidth, pageTop = 956, 66
@@ -1191,6 +1192,113 @@ local function fitRoster(frame)
     Window.Fit(frame, windowWidth, maximumHeight)
 end
 
+local function closeNativePage()
+    if nativeGuild.active and panel and panel:IsShown() and not inCombat() then panel:Hide() end
+end
+
+local function nativeGuildSelected(frame)
+    local key = guildContext()
+    if not key then return false end
+    local mode = call(frame.GetDisplayMode, frame)
+    local modes = COMMUNITIES_FRAME_DISPLAY_MODES
+    return (not modes or mode ~= modes.MINIMIZED)
+        and addon.GuildIdentity.ClubKey(call(frame.GetSelectedClubId, frame)) == key
+end
+
+local function updateNativeTab()
+    local frame = nativeGuild.frame
+    if not frame then return end
+    local available = nativeGuildSelected(frame)
+    if not available or (nativeGuild.active and call(frame.GetDisplayMode, frame) ~= nativeGuild.mode) then
+        closeNativePage()
+    end
+    nativeGuild.tab:SetShown(available)
+    nativeGuild.tab:SetEnabled(not nativeGuild.active and not inCombat())
+end
+
+local function placeNativePanel()
+    local host = nativeGuild.host
+    if not nativeGuild.active or not host:IsVisible() or inCombat() then return false end
+    local ok, left, bottom, width, height = pcall(host.GetRect, host)
+    if not ok then return false end
+    local hostScale, rootScale = host:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    for _, value in pairs({ left = left, bottom = bottom, width = width, height = height,
+        hostScale = hostScale, rootScale = rootScale }) do
+        if not readable(value, "number") or value ~= value or math.abs(value) == math.huge then return false end
+    end
+    if not left or not bottom or not width or not height or not hostScale or not rootScale
+        or width <= 0 or height <= 0 or hostScale <= 0 or rootScale <= 0 then return false end
+    local fit = math.min(1, width / windowWidth, height / maximumHeight)
+    local scale = fit * hostScale / rootScale
+    local x, y = (left + (width - windowWidth * fit) / 2) / fit, (bottom + height) / fit
+    local position = nativeGuild.position
+    if not position or position.scale ~= scale or position.x ~= x or position.y ~= y then
+        -- Mirror the host geometry against UIParent, keeping secure controls out of Blizzard's frame hierarchy.
+        panel:SetScale(scale)
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        nativeGuild.position = { scale = scale, x = x, y = y }
+    end
+    return true
+end
+
+local function installNativeTab()
+    if nativeGuild.frame then return true end
+    local frame = CommunitiesFrame
+    if not frame or not frame.ChatTab or not frame.RosterTab or inCombat()
+        or type(RegisterStateDriver) ~= "function" then return false end
+    local tab = button(frame, 0, 0, 170, "Управление гильдией", function()
+        if nativeGuildSelected(frame) then addon.OpenGuildManagement(nil, nativeGuild.page or "roster", frame) end
+    end)
+    tab:ClearAllPoints()
+    tab:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 15, 5)
+    tab:SetFrameLevel(frame:GetFrameLevel() + 55)
+    tab:SetTab()
+    local host = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    host:Hide()
+    host:SetPoint("TOPLEFT", frame, "TOPLEFT", 5, -28)
+    host:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -5, 33)
+    host:SetFrameLevel(frame:GetFrameLevel() + 50)
+    host:EnableMouse(true)
+    host:EnableMouseWheel(true)
+    Window.Style(host)
+    host:SetScript("OnUpdate", function(self, elapsed)
+        self.elapsed = (self.elapsed or 0) + elapsed
+        if self.elapsed < 0.1 then return end
+        self.elapsed = 0
+        placeNativePanel()
+    end)
+    nativeGuild.frame, nativeGuild.tab, nativeGuild.host = frame, tab, host
+    frame:HookScript("OnShow", updateNativeTab)
+    frame:HookScript("OnHide", closeNativePage)
+    for _, key in ipairs({ "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab" }) do
+        if frame[key] then frame[key]:HookScript("OnClick", closeNativePage) end
+    end
+    if type(hooksecurefunc) == "function" then
+        for _, method in ipairs({ "SetDisplayMode", "SelectClub" }) do
+            if type(frame[method]) == "function" then
+                hooksecurefunc(frame, method, updateNativeTab)
+            end
+        end
+    end
+    updateNativeTab()
+    return true
+end
+
+local function openNativeGuild()
+    local key, id = guildContext()
+    if not key then return end
+    if not CommunitiesFrame or not CommunitiesFrame:IsShown() then
+        if type(ToggleCommunitiesFrame) == "function" then call(ToggleCommunitiesFrame)
+        elseif GuildMicroButton then call(GuildMicroButton.Click, GuildMicroButton) end
+    end
+    if not installNativeTab() then return end
+    local frame = nativeGuild.frame
+    if not frame:IsShown() then return end
+    if addon.GuildIdentity.ClubKey(call(frame.GetSelectedClubId, frame)) ~= key then call(frame.SelectClub, frame, id) end
+    if nativeGuildSelected(frame) then return frame end
+end
+
 local function nextRank(current, includeAll)
     if not roster then return end
     local ranks = roster.ranks
@@ -1864,7 +1972,7 @@ showPage = function(page)
     return true
 end
 local function build()
-    local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate,SecureHandlerBaseTemplate")
+    local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate,SecureHandlerStateTemplate")
     frame:Hide()
     frame:SetSize(windowWidth, 466)
     frame.page = "roster"
@@ -1880,6 +1988,7 @@ local function build()
     label(header, 16, -10, 300, "Управление гильдией", "GameFontNormalLarge")
     frame.subtitle = label(header, 318, -11, windowWidth - 375)
     frame.subtitle:SetTextColor(0.73, 0.69, 0.61)
+    frame.dragHeader = header
     frame.close = button(frame, windowWidth - 44, -9, 28, "×", nil, "SecureHandlerClickTemplate")
     frame.close:RegisterForClicks("LeftButtonUp")
     frame.close:SetFrameRef("window", frame)
@@ -2104,6 +2213,11 @@ local function build()
     label(rules, 654, -7, 65, "дн.")
     label(rules, 16, -33, 716, "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
     frame:SetScript("OnHide", function()
+        if nativeGuild.active then
+            nativeGuild.page, nativeGuild.active, nativeGuild.position = frame.page, nil, nil
+            nativeGuild.host:Hide()
+            updateNativeTab()
+        end
         hideMemberTooltip()
         if activityWindow then activityWindow:Hide() end
         if classWindow then classWindow:Hide() end
@@ -2118,16 +2232,41 @@ local function build()
     return frame
 end
 
-function addon.OpenGuildManagement(fromFrame, page)
+function addon.OpenGuildManagement(fromFrame, page, nativeFrame)
     if not GuildWelcomeForeverDB or inCombat() then return false end
-    if not panel then
-        panel = build()
-    elseif not panel:IsShown() then
-        Window.Reflow(panel, fitRoster)
+    nativeFrame = nativeFrame or openNativeGuild()
+    if inCombat() then return false end
+    if not panel then panel = build() end
+    if nativeFrame and not nativeGuild.driver then
+        panel:SetAttribute("_onstate-guildbridge", [[
+            if newstate == "combat" and self:GetAttribute("guildrecruiterembedded") then self:Hide() end
+        ]])
+        nativeGuild.driver = pcall(RegisterStateDriver, panel, "guildbridge", "[combat] combat; idle")
     end
-    Window.MatchPosition(panel, fromFrame)
-    panel:Show()
-    showPage(page == "journal" and "journal" or "roster")
+    if nativeFrame and nativeGuild.driver then
+        panel:SetAttribute("guildrecruiterembedded", true)
+        panel.dragHeader:EnableMouse(false)
+        panel:SetFrameStrata(nativeFrame:GetFrameStrata())
+        panel:SetFrameLevel(nativeGuild.host:GetFrameLevel() + 5)
+        nativeGuild.active, nativeGuild.position = true, nil
+        nativeGuild.mode = call(nativeFrame.GetDisplayMode, nativeFrame)
+        nativeGuild.host:Show()
+        updateNativeTab()
+        panel:Show()
+        if not placeNativePanel() then panel:Hide() end
+    elseif nativeGuild.active then
+        panel:Hide()
+    end
+    if not nativeGuild.active then
+        panel:SetAttribute("guildrecruiterembedded", nil)
+        panel.dragHeader:EnableMouse(true)
+        panel:SetFrameStrata("DIALOG")
+        panel:SetFrameLevel(1)
+        Window.Reflow(panel, fitRoster)
+        Window.MatchPosition(panel, fromFrame)
+        panel:Show()
+    end
+    showPage(page and panel.tabs[page] and page or "roster")
     refresh()
     if not panel:IsShown() then return false end
     if addon.HideWelcome then addon.HideWelcome() end
@@ -2184,8 +2323,12 @@ local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "INITIAL_CLUBS_LOADED", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "CLUB_MEMBERS_UPDATED",
     "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_UPDATED", "CLUB_MEMBER_ROLE_UPDATED", "CLUB_MEMBER_PRESENCE_UPDATED",
     "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-    "GUILD_EVENT_LOG_UPDATE", "GUILD_RANKS_UPDATE" }) do events:RegisterEvent(event) end
+    "GUILD_EVENT_LOG_UPDATE", "GUILD_RANKS_UPDATE", "ADDON_LOADED" }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, clubId, memberId)
+    if event == "ADDON_LOADED" then
+        if clubId == "Blizzard_Communities" then installNativeTab() end
+        return
+    end
     if event == "GUILD_EVENT_LOG_UPDATE" then
         snapshot()
         importJournal()
@@ -2193,10 +2336,13 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         return
     end
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
-        if panel and panel:IsShown() then Window.Reflow(panel, fitRoster) end
+        if nativeGuild.active then placeNativePanel()
+        elseif panel and panel:IsShown() then Window.Reflow(panel, fitRoster) end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+        if event == "PLAYER_REGEN_ENABLED" then installNativeTab() end
+        updateNativeTab()
         render()
         renderActivity()
         renderClasses()
@@ -2212,6 +2358,8 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
             if not updateMembership(event, eventClub, memberId) then return end
         elseif guildContext() ~= eventClub then return end
     elseif event == "PLAYER_GUILD_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "INITIAL_CLUBS_LOADED" then
+        installNativeTab()
+        updateNativeTab()
         refresh()
         if event ~= "PLAYER_GUILD_UPDATE" then requestRoster() end
     end

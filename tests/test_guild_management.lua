@@ -86,14 +86,21 @@ function CreateFrame(_, name, parent, template)
     return frame
 end
 
-local drivers = {}
+local drivers, bridge = {}
 RegisterStateDriver = function(frame, attribute, condition)
+    if attribute == "guildbridge" then
+        assert(condition == "[combat] combat; idle")
+        assert(frame.template:find("SecureHandlerStateTemplate", 1, true))
+        bridge = frame
+        return
+    end
     assert(attribute == "visibility" and condition == "[combat] hide; show")
     drivers[#drivers + 1] = frame
 end
 
 local function driveVisibility()
     for _, frame in ipairs(drivers) do frame:SetShown(not combat) end
+    if bridge and combat and bridge.attributes.guildrecruiterembedded then bridge:Hide() end
 end
 
 local viewportWidth = 1280
@@ -1699,7 +1706,7 @@ do
     assert(panel:IsShown() and stats:IsShown(), "a blocked transition keeps the current windows open")
     local close = assert(panel.close)
     assert(close.template:find("SecureHandlerClickTemplate", 1, true))
-    assert(panel.template:find("SecureHandlerBaseTemplate", 1, true))
+    assert(panel.template:find("SecureHandlerStateTemplate", 1, true))
     assert(not close.scripts.OnClick and close:GetFrameRef("window") == panel)
     local clickSnippet = assert(loadstring(assert(close.attributes._onclick)))
     setfenv(clickSnippet, { self = close })
@@ -2006,4 +2013,66 @@ do
     QueryGuildEventLog = query
 end
 
-io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling and direct actions passed\n")
+do
+    combat, clubId = false, 100
+    local idle, minimized = {}, {}
+    COMMUNITIES_FRAME_DISPLAY_MODES = { MINIMIZED = minimized }
+    local native = CreateFrame("Frame", nil, UIParent)
+    CommunitiesFrame = native
+    native.ChatTab, native.RosterTab = CreateFrame("Button", nil, native), CreateFrame("Button", nil, native)
+    native.GuildBenefitsTab, native.GuildInfoTab, native.GuildPreferredPlaySettingsTab = false, false, false
+    local selected, mode = clubId, idle
+    native.GetSelectedClubId = function() return selected end
+    native.GetDisplayMode = function() return mode end
+    native.SelectClub = function(_, value) selected = value end
+    native.SetDisplayMode = function(_, value) mode = value end
+    hooksecurefunc = function(frame, method, handler)
+        local api = frame[method]
+        frame[method] = function(...) api(...) handler(...) end
+    end
+    local x = 70
+    methods.GetRect = function() return x, 130, 804, 365 end
+    emit("ADDON_LOADED", "Blizzard_Communities")
+    local tab, host
+    for _, frame in ipairs(frames) do
+        if frame.parent == native then
+            if frame.text == "Управление гильдией" then tab = frame end
+            if frame.scripts.OnUpdate then host = frame end
+        end
+    end
+    assert(tab and host and tab.point[1] == "BOTTOMLEFT" and tab:IsEnabled())
+    click(tab)
+    assert(panel:IsShown() and host:IsShown() and not tab:IsEnabled())
+    assert(panel.parent == UIParent and panel.point[1] == "TOPLEFT" and panel.point[2] == UIParent)
+    assert(panel.scale * panel.width <= 804 and panel.scale * panel.height <= 365)
+    local originalX = panel.point[4]
+    x = x + 24
+    host.scripts.OnUpdate(host, 0.1)
+    assert(math.abs((panel.point[4] - originalX) * panel.scale - 24) < 0.001)
+    click(panel.tabs.journal)
+    assert(panel.page == "journal" and host:IsShown())
+    native:SetDisplayMode(idle)
+    native:SelectClub(clubId)
+    assert(panel:IsShown(), "refreshing the same native view must preserve the addon tab")
+    click(native.ChatTab)
+    assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and tab:IsEnabled())
+    click(tab)
+    assert(panel.page == "journal" and panel:IsShown())
+    combat = true
+    driveVisibility()
+    emit("PLAYER_REGEN_DISABLED")
+    assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and not tab:IsEnabled())
+    combat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(tab:IsEnabled())
+    click(tab)
+    native:SetDisplayMode(minimized)
+    assert(not panel:IsShown() and not tab:IsShown())
+    native:SetDisplayMode(idle)
+    assert(tab:IsShown())
+    click(tab)
+    native:Hide()
+    assert(not panel:IsShown() and not host:IsShown())
+end
+
+io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling, direct actions and native guild tab passed\n")
