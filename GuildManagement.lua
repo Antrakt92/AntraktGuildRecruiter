@@ -1996,6 +1996,7 @@ showPage = function(page, view)
     if page ~= "recruitment" and addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(panel.pageHost) end
     if page ~= "welcome" and addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(panel.pageHost) end
     panel.page = page
+    panel.refresh:SetShown(not nativeGuild.active or page == "roster" or page == "statistics" or page == "journal")
     panel.rosterView:SetShown(page == "roster")
     panel.rules:SetShown(page == "rules")
     panel.historyView:SetShown(page == "history")
@@ -2039,7 +2040,7 @@ local function build()
     local header = CreateFrame("Frame", nil, frame)
     header:SetPoint("TOPLEFT")
     header:SetSize(windowWidth - 54, 35)
-    label(header, 16, -10, 300, "Управление гильдией", "GameFontNormalLarge")
+    frame.title = label(header, 16, -10, 300, "Управление гильдией", "GameFontNormalLarge")
     frame.subtitle = label(header, 318, -11, windowWidth - 375)
     frame.subtitle:SetTextColor(0.73, 0.69, 0.61)
     frame.dragHeader = header
@@ -2288,6 +2289,16 @@ local function build()
     return frame
 end
 
+local function arrangeManagementHeader(embedded)
+    panel.title:SetShown(not embedded)
+    panel.close:SetShown(not embedded)
+    panel.subtitle:ClearAllPoints()
+    panel.subtitle:SetPoint("TOPLEFT", panel.dragHeader, "TOPLEFT", embedded and 16 or 318, -11)
+    panel.subtitle:SetWidth(embedded and windowWidth - 156 or windowWidth - 375)
+    panel.refresh:ClearAllPoints()
+    panel.refresh:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, embedded and -7 or -36)
+end
+
 function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
     if not GuildWelcomeForeverDB or inCombat() then return false end
     nativeFrame = nativeFrame or openNativeGuild()
@@ -2329,6 +2340,7 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
         Window.MatchPosition(panel, fromFrame)
         panel:Show()
     end
+    arrangeManagementHeader(nativeGuild.active == true)
     if not showPage(target, view) then
         if not wasShown and not inCombat() then panel:Hide() end
         return false
