@@ -2054,7 +2054,7 @@ do
     assert(not tab.checked)
     clickTab()
     assert(panel:IsShown() and host:IsShown() and tab.checked)
-    assert(panel.strata == "DIALOG" and host.strata == "DIALOG")
+    assert(panel.strata == "FULLSCREEN" and host.strata == "DIALOG")
     assert(panel.parent == UIParent and panel.point[1] == "TOPLEFT" and panel.point[2] == UIParent)
     local function near(actual, expected) assert(math.abs(actual - expected) < 0.001) end
     local function occupiesWidth()
