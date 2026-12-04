@@ -19,6 +19,7 @@ local candidateCellWidth = (detailListWidth - candidateColumnGap) / candidateCol
 local whisperHeight, announcementHeight = 316, 378
 local statisticsHeight = 380
 local compactWidth, compactHeight = 328, 106
+local iconSize = 34
 local locationSettleSeconds = 2
 local chatConfirmationSeconds = 10
 local chatEchoLifetime = 300
@@ -40,7 +41,7 @@ local candidateLifetime = 300
 local pendingDraftLimit = 16
 local state = { tab = "candidates", page = 1 }
 local recentInviteLines, inviteLineRing, nextInviteLine = {}, {}, 1
-local panel, compact
+local panel, compact, mini, showCompact
 local paintSession, loadSettings, setInputActive, runNext, ensurePanel, resizePanel
 local tintButton
 local sessionMetricFormats = { "Очередь %d", "Отправлено %d", "Поисков %d" }
@@ -1478,6 +1479,11 @@ paintSession = function(compactOnly, replyCount)
         compact.dot:SetColorTexture(session.running and 0.31 or 0.44, session.running and 0.78 or 0.51,
             session.running and 0.60 or 0.56, 1)
         paintSessionToggle(compact.toggle, session.running, state.guild ~= nil)
+        if mini and mini:IsShown() then
+            if attention then mini:SetBackdropBorderColor(0.90, 0.66, 0.34, 1)
+            elseif session.running then mini:SetBackdropBorderColor(0.37, 0.73, 0.60, 1)
+            else mini:SetBackdropBorderColor(0.42, 0.40, 0.36, 1) end
+        end
     end
 end
 
@@ -1940,22 +1946,22 @@ local function activateCompact(request)
         Window.Style(bar, 35)
         local handle = CreateFrame("Frame", nil, bar)
         handle:SetPoint("TOPLEFT", 0, 0)
-        handle:SetSize(compactWidth - 111, 39)
+        handle:SetSize(compactWidth - 136, 39)
         bar.handle = handle
         bar.dot = handle:CreateTexture(nil, "ARTWORK")
         bar.dot:SetPoint("TOPLEFT", 12, -14)
         bar.dot:SetSize(7, 7)
         local title = label(handle, "Рекрутер гильдии", 15, "TOPLEFT", 25, -10)
-        title:SetWidth(compactWidth - 136)
+        title:SetWidth(compactWidth - 161)
         title:SetMaxLines(1)
         title:SetTextColor(0.96, 0.93, 0.86)
-        local statusPlate = bar:CreateTexture(nil, "BACKGROUND")
-        statusPlate:SetPoint("TOPLEFT", 12, -39)
-        statusPlate:SetPoint("TOPRIGHT", -12, -39)
-        statusPlate:SetHeight(20)
-        statusPlate:SetColorTexture(0.090, 0.087, 0.078, 1)
-        bar.detail = label(bar, "", 13, "TOPLEFT", 20, -42)
-        bar.detail:SetWidth(compactWidth - 40)
+        local divider = bar:CreateTexture(nil, "BORDER")
+        divider:SetPoint("TOPLEFT", 12, -38)
+        divider:SetPoint("TOPRIGHT", -12, -38)
+        divider:SetHeight(1)
+        divider:SetColorTexture(0.35, 0.31, 0.25, 0.65)
+        bar.detail = label(bar, "", 13, "TOPLEFT", 12, -43)
+        bar.detail:SetWidth(compactWidth - 24)
         bar.detail:SetMaxLines(1)
         bar.summaryButton = CreateFrame("Button", nil, bar)
         bar.summaryButton:SetSize(compactWidth - 24, 19)
@@ -1981,7 +1987,12 @@ local function activateCompact(request)
         tooltip(inviteButton, "Подтверждённые приглашения", function()
             return L("За сессию / известный итог. Старые записи доступны в /gmanage → Журнал гильдии.")
         end)
-        bar.toggle = button(bar, "Старт", 65, compactWidth - 109, -9, toggleSession, true)
+        bar.toggle = button(bar, "Старт", 65, compactWidth - 134, -9, toggleSession, true)
+        local collapse = button(bar, "-", 22, compactWidth - 65, -9, function()
+            showCompact(true)
+        end)
+        bar.minimize = collapse
+        tooltip(collapse, "Свернуть до значка")
         bar.expand = button(bar, "»", 28, compactWidth - 39, -9, function()
             addon.OpenRecruitment("settings")
         end)
@@ -2091,14 +2102,45 @@ local function activateCompact(request)
         compact = bar
     end
     if state.navigation ~= request then return end
-    Window.Fit(compact, compactWidth, compactHeight)
+    if GuildWelcomeForeverDB.recruitmentIconOnly == true and not mini then
+        local icon = CreateFrame("Frame", "GuildRecruiterForeverIcon", UIParent, "BackdropTemplate")
+        icon:Hide()
+        icon:SetSize(iconSize, iconSize)
+        icon:SetFrameStrata("LOW")
+        Window.Style(icon)
+        local hit = CreateFrame("Button", nil, icon)
+        hit:SetAllPoints()
+        hit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        local art = hit:CreateTexture(nil, "ARTWORK")
+        art:SetPoint("TOPLEFT", 3, -3)
+        art:SetPoint("BOTTOMRIGHT", -3, 3)
+        art:SetTexture("Interface\\AddOns\\GuildWelcomeForever\\Media\\Icon")
+        hit:SetScript("OnClick", function(_, mouseButton)
+            if mouseButton == "RightButton" then addon.OpenRecruitment("settings")
+            else showCompact(false) end
+        end)
+        icon.hit = hit
+        tooltip(hit, "Рекрутер гильдии", function()
+            return table.concat({ compact.detail:GetText(), compact.summary:GetText(), compact.invites:GetText(),
+                compact.quickReplies:GetText(), L("ЛКМ — плашка. ПКМ — настройки.") }, "\n")
+        end)
+        icon:SetScript("OnUpdate", updateVisibleStatus)
+        Window.Attach(icon, hit, GuildWelcomeForeverDB, "recruitmentIconPosition", { x = -0.34, y = -0.08 })
+        if not GuildWelcomeForeverDB.recruitmentIconPosition then Window.MatchPosition(icon, compact) end
+        mini = icon
+    end
+    local iconOnly = GuildWelcomeForeverDB.recruitmentIconOnly == true
+    local target, previous = iconOnly and mini or compact, iconOnly and compact or mini
+    Window.Fit(target, iconOnly and iconSize or compactWidth, iconOnly and iconSize or compactHeight)
     if state.navigation ~= request then return end
-    compact:Show()
-    if not compact:IsShown() or state.navigation ~= request then return end
+    target:Show()
+    if not target:IsShown() or state.navigation ~= request then return end
+    if previous then previous:Hide() end
+    if state.navigation ~= request then return end
     if addon.RequestPersonalGuildInvites then addon.RequestPersonalGuildInvites() end
     if state.navigation ~= request then return end
     paintSession(true)
-    if not compact:IsShown() or state.navigation ~= request then return end
+    if not target:IsShown() or state.navigation ~= request then return end
     if panel:IsShown() then
         local ok, reason = hidePanelWithoutBadge()
         if state.navigation ~= request then return end
@@ -2111,13 +2153,20 @@ local function activateCompact(request)
     return true
 end
 
-local function showCompact()
+showCompact = function(iconOnly)
     local request = beginNavigation()
-    local wasShown = compact and compact:IsShown()
+    local db = GuildWelcomeForeverDB
+    local previousMode = db and db.recruitmentIconOnly
+    if db and iconOnly ~= nil then db.recruitmentIconOnly = iconOnly and true or nil end
+    local wasShown, iconWasShown = compact and compact:IsShown(), mini and mini:IsShown()
     local ok, result = pcall(activateCompact, request)
     if state.navigation ~= request then return false end
-    if (not ok or not result) and not wasShown and compact and compact:IsShown() then
-        pcall(compact.Hide, compact)
+    if not ok or not result then
+        if db then db.recruitmentIconOnly = previousMode end
+        if not wasShown and compact and compact:IsShown() then pcall(compact.Hide, compact) end
+        if not iconWasShown and mini and mini:IsShown() then pcall(mini.Hide, mini) end
+        if wasShown and not compact:IsShown() then pcall(compact.Show, compact) end
+        if iconWasShown and not mini:IsShown() then pcall(mini.Show, mini) end
     end
     if state.navigation ~= request then return false end
     if not ok then
@@ -2140,7 +2189,7 @@ local function build()
     panel:EnableMouse(true)
     Window.Style(panel, 93 + navigationHeight)
     local handle = titleBar(panel, "Рекрутер гильдии", 362)
-    panel.collapse = button(panel, "«", 32, 370, -9, showCompact)
+    panel.collapse = button(panel, "«", 32, 370, -9, function() showCompact() end)
     Locale.Font(panel.collapse:GetFontString(), 18)
     tooltip(panel.collapse, "Свернуть до плашки")
     panel.navigation = {}
@@ -2625,6 +2674,7 @@ local function showRecruitment(view, request, fromFrame)
     if addon.HideWelcome then addon.HideWelcome() end
     if state.navigation ~= request then return false end
     if compact then compact:Hide() end
+    if mini then mini:Hide() end
     if state.navigation ~= request then return false end
     state.hideBadge = nil
     return true
@@ -2730,6 +2780,9 @@ local function reflowVisibleWindows()
     end
     if compact and compact:IsShown() then
         Window.Reflow(compact, function(frame) Window.Fit(frame, compactWidth, compactHeight) end)
+    end
+    if mini and mini:IsShown() then
+        Window.Reflow(mini, function(frame) Window.Fit(frame, iconSize, iconSize) end)
     end
 end
 
@@ -2975,13 +3028,14 @@ SlashCmdList.GUILDRECRUITERFOREVER = function(input)
     end
     if command == "compact" then
         state.hideBadge = nil
-        showCompact()
+        showCompact(false)
         return
     end
     if command == "hide" then
         state.hideBadge = true
         addon.HideRecruitment()
         if compact then compact:Hide() end
+        if mini then mini:Hide() end
         return
     end
     if command == "stop" then
@@ -2993,7 +3047,8 @@ SlashCmdList.GUILDRECRUITERFOREVER = function(input)
         if db then
             if panel then Window.Reset(panel, db, "recruitmentWindowPosition") end
             if compact then Window.Reset(compact, db, "recruitmentCompactPosition") end
-            db.recruitmentWindowPosition, db.recruitmentCompactPosition = nil, nil
+            if mini then Window.Reset(mini, db, "recruitmentIconPosition") end
+            db.recruitmentWindowPosition, db.recruitmentCompactPosition, db.recruitmentIconPosition = nil, nil, nil
         end
         return
     end
