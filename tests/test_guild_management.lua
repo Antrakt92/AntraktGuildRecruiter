@@ -74,6 +74,9 @@ function methods:HasFocus() return self.focus end
 function methods:HighlightText() self.highlight = true end
 function methods:GetName() return self.frameName end
 function methods:GetFrameLevel() return 1 end
+function methods:SetFrameStrata(value) self.strata = value end
+function methods:SetChecked(value) self.checked = value end
+function methods:SetCustomOnMouseUpHandler(handler) self.mouseUp = handler end
 
 function CreateFrame(_, name, parent, template)
     local frame = setmetatable({ frameName = name, parent = parent, template = template, shown = true,
@@ -81,6 +84,7 @@ function CreateFrame(_, name, parent, template)
         { __index = function(_, key) return methods[key] or (key:match("^%u") and noop or nil) end })
     frame.CreateFontString = function() return CreateFrame("FontString") end
     frame.CreateTexture = function() return CreateFrame("Texture") end
+    if template == "LargeSideTabButtonTemplate" then frame.Icon = frame:CreateTexture() end
     frames[#frames + 1] = frame
     if name then _G[name] = frame end
     return frame
@@ -2020,7 +2024,8 @@ do
     local native = CreateFrame("Frame", nil, UIParent)
     CommunitiesFrame = native
     native.ChatTab, native.RosterTab = CreateFrame("Button", nil, native), CreateFrame("Button", nil, native)
-    native.GuildBenefitsTab, native.GuildInfoTab, native.GuildPreferredPlaySettingsTab = false, false, false
+    native.GuildBenefitsTab, native.GuildInfoTab = false, false
+    native.GuildPreferredPlaySettingsTab = CreateFrame("Button", nil, native)
     local selected, mode = clubId, idle
     native.GetSelectedClubId = function() return selected end
     native.GetDisplayMode = function() return mode end
@@ -2031,18 +2036,23 @@ do
         frame[method] = function(...) api(...) handler(...) end
     end
     local x = 70
-    methods.GetRect = function() return x, 130, 804, 365 end
+    native.GetRect = function() return x, 130, 814, 426 end
     emit("ADDON_LOADED", "Blizzard_Communities")
     local tab, host
     for _, frame in ipairs(frames) do
         if frame.parent == native then
-            if frame.text == "Управление гильдией" then tab = frame end
+            if frame.template == "LargeSideTabButtonTemplate" then tab = frame end
             if frame.scripts.OnUpdate then host = frame end
         end
     end
-    assert(tab and host and tab.point[1] == "BOTTOMLEFT" and tab:IsEnabled())
-    click(tab)
-    assert(panel:IsShown() and host:IsShown() and not tab:IsEnabled())
+    assert(tab and host and tab.point[1] == "TOPLEFT" and tab.point[2] == native.GuildPreferredPlaySettingsTab)
+    assert(tab.Icon.texture:find("Media\\Icon", 1, true))
+    local function clickTab() tab.mouseUp(tab, "LeftButton", true) end
+    tab.mouseUp(tab, "LeftButton", false)
+    assert(not tab.checked)
+    clickTab()
+    assert(panel:IsShown() and host:IsShown() and tab.checked)
+    assert(panel.strata == "DIALOG" and host.strata == "DIALOG")
     assert(panel.parent == UIParent and panel.point[1] == "TOPLEFT" and panel.point[2] == UIParent)
     assert(panel.scale * panel.width <= 804 and panel.scale * panel.height <= 365)
     local originalX = panel.point[4]
@@ -2055,22 +2065,35 @@ do
     native:SelectClub(clubId)
     assert(panel:IsShown(), "refreshing the same native view must preserve the addon tab")
     click(native.ChatTab)
-    assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and tab:IsEnabled())
-    click(tab)
+    assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and not tab.checked)
+    clickTab()
     assert(panel.page == "journal" and panel:IsShown())
+    clickTab()
+    assert(not panel:IsShown() and not tab.checked)
+    clickTab()
     combat = true
     driveVisibility()
     emit("PLAYER_REGEN_DISABLED")
-    assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and not tab:IsEnabled())
+    assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and not tab.checked)
+    clickTab()
+    click(native.ChatTab)
     combat = false
     emit("PLAYER_REGEN_ENABLED")
-    assert(tab:IsEnabled())
-    click(tab)
+    assert(not panel:IsShown(), "choosing a native tab cancels a pending open")
+    combat = true
+    clickTab()
+    assert(not panel:IsShown() and not tab.checked)
+    combat = false
+    emit("PLAYER_REGEN_ENABLED")
+    assert(panel:IsShown() and tab.checked)
     native:SetDisplayMode(minimized)
     assert(not panel:IsShown() and not tab:IsShown())
     native:SetDisplayMode(idle)
     assert(tab:IsShown())
-    click(tab)
+    native.GuildPreferredPlaySettingsTab:Hide()
+    native:SetDisplayMode(idle)
+    assert(tab.point[2] == native.RosterTab)
+    clickTab()
     native:Hide()
     assert(not panel:IsShown() and not host:IsShown())
 end
