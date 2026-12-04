@@ -10,9 +10,11 @@ local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
 local nativeGuild = {}
+local placeNativePanel
 local classWindow, classFilter, classLevelFilter, renderClasses
 local pendingAction, actionStatus
 local windowWidth, pageTop = 956, 66
+local rosterListTop, rosterRowHeight, rosterFooterHeight, rosterPadding = 153, 24, 31, 9
 -- Reserve space for the full class chart to keep the shared header in place.
 local activitySectionHeight = 66
 local maximumHeight = 519 + activitySectionHeight
@@ -827,16 +829,17 @@ local function setRuleFields()
 end
 
 local function sizePage(page, height)
-    if panel.page == page and not inCombat() and panel:GetHeight() ~= height then panel:SetHeight(height) end
+    if panel.page ~= page or inCombat() then return end
+    if panel:GetHeight() ~= height then panel:SetHeight(height) end
+    if nativeGuild.active then placeNativePanel() end
 end
 
 local function layoutFooter(visibleRows)
-    local footerHeight = 31
-    local listHeight = math.max(1, visibleRows) * 24
+    local listHeight = math.max(1, visibleRows) * rosterRowHeight
     if inCombat() then return end
     panel.wheelArea:SetHeight(listHeight)
-    panel.footer:SetHeight(footerHeight)
-    sizePage("roster", 153 + listHeight + 4 + footerHeight + 5)
+    panel.footer:SetHeight(rosterFooterHeight)
+    sizePage("roster", rosterListTop + listHeight + rosterFooterHeight + rosterPadding)
 end
 
 local function tenureText(member)
@@ -1234,7 +1237,7 @@ local function updateNativeTab()
     end
 end
 
-local function placeNativePanel()
+placeNativePanel = function()
     local host = nativeGuild.host
     if not nativeGuild.active or not host:IsVisible() or inCombat() then return false end
     local frame = nativeGuild.frame
@@ -1248,9 +1251,16 @@ local function placeNativePanel()
     if not left or not bottom or not width or not height or not hostScale or not rootScale
         or width <= 10 or height <= 61 or hostScale <= 0 or rootScale <= 0 then return false end
     left, bottom, width, height = left + 5, bottom + 33, width - 10, height - 61
-    local fit = math.min(1, width / windowWidth, height / maximumHeight)
+    local pageHeight = panel:GetHeight()
+    if panel.page == "roster" then
+        -- Keep the roster scale steady while members are removed or filtered out.
+        pageHeight = rosterListTop + pageSize * rosterRowHeight + rosterFooterHeight + rosterPadding
+    end
+    if not readable(pageHeight, "number") or pageHeight <= 0 or pageHeight ~= pageHeight
+        or pageHeight == math.huge then return false end
+    local fit = math.min(1, width / windowWidth, height / pageHeight)
     local scale = fit * hostScale / rootScale
-    local x, y = (left + (width - windowWidth * fit) / 2) / fit, (bottom + height) / fit
+    local x, y = left / fit, (bottom + height) / fit
     local position = nativeGuild.position
     if not position or position.scale ~= scale or position.x ~= x or position.y ~= y then
         -- Mirror the host geometry against UIParent, keeping secure controls out of Blizzard's frame hierarchy.
@@ -2120,8 +2130,8 @@ local function build()
     end
     frame.empty = label(rosterView, 20, -156, 625)
     local wheelArea = CreateFrame("Frame", nil, rosterView)
-    wheelArea:SetPoint("TOPLEFT", 16, -153)
-    wheelArea:SetSize(windowWidth - 32, pageSize * 24)
+    wheelArea:SetPoint("TOPLEFT", 16, -rosterListTop)
+    wheelArea:SetSize(windowWidth - 32, pageSize * rosterRowHeight)
     wheelArea:SetFrameLevel(frame:GetFrameLevel())
     wheelArea:EnableMouseWheel(true)
     wheelArea:SetScript("OnMouseWheel", scrollWithWheel)
@@ -2129,8 +2139,8 @@ local function build()
     frame.rows = {}
     for index = 1, pageSize do
         local row = CreateFrame("Button", nil, rosterView)
-        local y = -153 - (index - 1) * 24
-        row:SetSize(windowWidth - 32, 23)
+        local y = -rosterListTop - (index - 1) * rosterRowHeight
+        row:SetSize(windowWidth - 32, rosterRowHeight - 1)
         row:SetPoint("TOPLEFT", 16, y)
         row:EnableMouseWheel(true)
         row:SetScript("OnMouseWheel", scrollWithWheel)
@@ -2274,6 +2284,7 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame)
         panel.dragHeader:EnableMouse(false)
         panel:SetFrameStrata("DIALOG")
         panel:SetFrameLevel(nativeGuild.host:GetFrameLevel() + 5)
+        panel:SetBackdropBorderColor(0, 0, 0, 0)
         nativeGuild.active, nativeGuild.position = true, nil
         nativeGuild.mode = call(nativeFrame.GetDisplayMode, nativeFrame)
         nativeGuild.host:Show()
@@ -2288,6 +2299,7 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame)
         panel.dragHeader:EnableMouse(true)
         panel:SetFrameStrata("DIALOG")
         panel:SetFrameLevel(1)
+        panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1)
         Window.Reflow(panel, fitRoster)
         Window.MatchPosition(panel, fromFrame)
         panel:Show()

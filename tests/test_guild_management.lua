@@ -2056,11 +2056,26 @@ do
     assert(panel:IsShown() and host:IsShown() and tab.checked)
     assert(panel.strata == "DIALOG" and host.strata == "DIALOG")
     assert(panel.parent == UIParent and panel.point[1] == "TOPLEFT" and panel.point[2] == UIParent)
-    assert(panel.scale * panel.width <= 804 and panel.scale * panel.height <= 365)
+    local function near(actual, expected) assert(math.abs(actual - expected) < 0.001) end
+    local function occupiesWidth()
+        near(panel.scale * panel.width, 804)
+        near(panel.scale * panel.point[4], x + 5)
+        near(panel.scale * panel.point[5], 130 + 426 - 28)
+    end
+    local rosterScale = panel.scale
+    occupiesWidth()
+    assert(panel.scale * panel.height <= 365)
     local originalX = panel.point[4]
     x = x + 24
     host.scripts.OnUpdate(host, 0.1)
-    assert(math.abs((panel.point[4] - originalX) * panel.scale - 24) < 0.001)
+    near((panel.point[4] - originalX) * panel.scale, 24)
+    click(panel.tabs.statistics)
+    assert(panel.page == "statistics")
+    assert(panel.scale <= rosterScale and panel.scale * panel.height <= 365.001)
+    near(panel.scale * panel.point[4], x + 5)
+    click(panel.tabs.roster)
+    occupiesWidth()
+    near(panel.scale, rosterScale)
     click(panel.tabs.journal)
     assert(panel.page == "journal" and host:IsShown())
     native:SetDisplayMode(idle)
