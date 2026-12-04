@@ -562,6 +562,7 @@ end
 
 local function buildPanel()
     panel = CreateFrame("Frame", "GuildWelcomeForeverPanel", UIParent, "BackdropTemplate")
+    panel.workspace = false
     panel:Hide()
     panel:SetSize(panelWidth, panelHeight)
     panel:SetPoint("CENTER")
@@ -576,6 +577,7 @@ local function buildPanel()
     Locale.Bind(title, "Приветствие в гильдии")
     local close = makeButton(panel, "×", 28, function() panel:Hide() end)
     close:SetPoint("TOPRIGHT", -12, -8)
+    panel.close = close
 
     local hint = makeLabel(panel, 13)
     hint:SetPoint("TOPLEFT", 16, -46)
@@ -643,6 +645,7 @@ local function buildPanel()
     if addon and addon.OpenRecruitment then
         local recruitment = makeButton(panel, "Рекрутинг", 102, function() addon.OpenRecruitment() end)
         recruitment:SetPoint("TOPRIGHT", -48, -8)
+        panel.recruitment = recruitment
     end
     panel:SetScript("OnHide", function()
         cancelDraft()
@@ -653,6 +656,7 @@ local function buildPanel()
         local handle = CreateFrame("Frame", nil, panel)
         handle:SetPoint("TOPLEFT", 0, 0)
         handle:SetSize(300, 41)
+        panel.dragHeader = handle
         window.Attach(panel, handle, db, "welcomeWindowPosition")
     end
 end
@@ -782,29 +786,49 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
     end
 end)
 
-local function openWelcome()
+local function openWelcome(workspace)
     if not db then return false end
-    if panel and panel:IsShown() then return true end
+    if not workspace and addon.OpenGuildWorkspace then
+        local embedded = addon.OpenGuildWorkspace("welcome")
+        if embedded ~= nil then return embedded end
+    end
+    workspace = workspace or false
+    if panel and panel:IsShown() and panel.workspace == workspace then return true end
     currentGuild()
     if not panel then buildPanel() end
-    if addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
+    if panel.workspace ~= workspace then
+        addon.RecruitmentWindow.Dock(panel, workspace)
+        panel:SetWidth(workspace and workspace.contentWidth or panelWidth)
+        if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
+        else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
+        panel.close:SetShown(not workspace)
+        if panel.recruitment then panel.recruitment:SetShown(not workspace) end
+        if panel.dragHeader then panel.dragHeader:EnableMouse(not workspace) end
+    end
+    if workspace then workspace.welcome = panel
+    elseif addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
     refresh()
     panel:Show()
     if not panel:IsShown() then return false end
-    if addon.HideGuildManagement and addon.HideGuildManagement() == false then
+    if not workspace and addon.HideGuildManagement and addon.HideGuildManagement() == false then
         panel:Hide()
         return false
     end
     if not panel:IsShown() then return false end
-    if addon.HideRecruitment then addon.HideRecruitment() end
+    if not workspace and addon.HideRecruitment then addon.HideRecruitment() end
     return true
 end
 
 addon.OpenWelcome = openWelcome
 addon.HideWelcome = function() if panel then panel:Hide() end end
+addon.HideEmbeddedWelcome = function(workspace)
+    if panel and panel.workspace == workspace then panel:Hide() end
+end
 SLASH_GUILDWELCOMEFOREVER1 = "/gwelcome"
 SlashCmdList.GUILDWELCOMEFOREVER = function()
-    if panel and panel:IsShown() then panel:Hide() else openWelcome() end
+    if panel and panel:IsShown() then
+        if panel.workspace then addon.HideGuildManagement() else panel:Hide() end
+    else openWelcome() end
 end
 Locale.Observe(refresh)
 Locale.ObserveMessages(function()

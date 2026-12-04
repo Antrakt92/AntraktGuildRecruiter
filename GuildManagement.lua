@@ -1198,7 +1198,7 @@ end
 local nativeTabKeys = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab" }
 
 local function closeNativePage()
-    nativeGuild.pending = nil
+    nativeGuild.pending, nativeGuild.pendingView = nil, nil
     if nativeGuild.active and panel and panel:IsShown() and not inCombat() then panel:Hide() end
 end
 
@@ -1286,7 +1286,7 @@ local function installNativeTab()
         self:SetChecked(nativeGuild.active == true and panel:IsShown())
         if not nativeGuildSelected(frame) then return end
         if nativeGuild.active or nativeGuild.pending then closeNativePage()
-        elseif inCombat() then nativeGuild.pending = true
+        elseif inCombat() then nativeGuild.pending = nativeGuild.page or "roster"
         else addon.OpenGuildManagement(nil, nativeGuild.page or "roster", frame) end
     end)
     local host = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -1979,7 +1979,7 @@ local function buildClasses()
     return classWindow
 end
 
-showPage = function(page)
+showPage = function(page, view)
     if not panel:IsShown() or inCombat() then return false end
     if panel.page ~= page then
         hideMemberTooltip()
@@ -1991,6 +1991,10 @@ showPage = function(page)
     if page == "journal" then buildActivity()
     elseif page == "statistics" then buildClasses() end
     if not panel:IsShown() or inCombat() then return false end
+    if page == "recruitment" and not addon.OpenRecruitment(view, nil, panel.pageHost) then return false end
+    if page == "welcome" and not addon.OpenWelcome(panel.pageHost) then return false end
+    if page ~= "recruitment" and addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(panel.pageHost) end
+    if page ~= "welcome" and addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(panel.pageHost) end
     panel.page = page
     panel.rosterView:SetShown(page == "roster")
     panel.rules:SetShown(page == "rules")
@@ -2005,7 +2009,17 @@ showPage = function(page)
     render()
     renderActivity()
     renderClasses()
+    if page == "recruitment" or page == "welcome" then
+        local content = page == "recruitment" and panel.pageHost.recruitment or panel.pageHost.welcome
+        sizePage(page, pageTop + content:GetHeight())
+    end
     return true
+end
+
+function addon.ResizeGuildWorkspace(workspace, page, content)
+    if nativeGuild.active and panel.pageHost == workspace and panel:IsShown() and panel.page == page then
+        sizePage(page, pageTop + content:GetHeight())
+    end
 end
 local function build()
     local frame = CreateFrame("Frame", "GuildRecruiterForeverManagement", UIParent, "BackdropTemplate,SecureHandlerStateTemplate")
@@ -2015,6 +2029,10 @@ local function build()
     local rosterView = CreateFrame("Frame", nil, frame)
     rosterView:SetAllPoints()
     frame.rosterView = rosterView
+    frame.pageHost = CreateFrame("Frame", nil, frame)
+    frame.pageHost.contentWidth = windowWidth
+    frame.pageHost:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -pageTop)
+    frame.pageHost:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT")
     frame:SetFrameStrata("DIALOG")
     frame:EnableMouse(true)
     Window.Style(frame, 62)
@@ -2037,27 +2055,27 @@ local function build()
         requestJournal(true)
         renderActivity()
     end)
-    if addon.OpenRecruitment then
-        frame.back = button(frame, 16, -36, 142, "Рекрутинг", function()
-            if not inCombat() then addon.OpenRecruitment("settings", frame) end
-        end)
-    end
     frame.tabs = {}
-    local tabX = frame.back and 168 or 16
+    local tabX = 16
     for _, spec in ipairs({
-        { "roster", "Состав гильдии", 124 }, { "statistics", "Статистика гильдии", 159 },
-        { "journal", "Журнал гильдии", 130 }, { "history", "История", 93 }, { "rules", "Правила", 93 },
+        { "recruitment", "Рекрутинг", 100, addon.OpenRecruitment }, { "welcome", "Приветствия", 106, addon.OpenWelcome },
+        { "roster", "Состав гильдии", 120 }, { "statistics", "Статистика гильдии", 142 },
+        { "journal", "Журнал гильдии", 128 }, { "history", "История", 82 }, { "rules", "Правила", 78 },
     }) do
         local page = spec[1]
-        local tab = button(frame, tabX, -36, spec[3], spec[2], function()
-            if page == "statistics" and not inCombat() then snapshot() end
-            if not showPage(page) then return end
-            if page == "journal" then requestJournal(true)
-            elseif page == "statistics" then requestRoster() end
-        end)
-        tab:SetTab()
-        frame.tabs[page] = tab
-        tabX = tabX + spec[3] + 6
+        if (page ~= "recruitment" and page ~= "welcome") or spec[4] then
+            local tab = button(frame, tabX, -36, spec[3], spec[2], function()
+                if inCombat() then return end
+                if page == "statistics" then snapshot() end
+                if not nativeGuild.active and spec[4] then spec[4]() return end
+                if not showPage(page) then return end
+                if page == "journal" then requestJournal(true)
+                elseif page == "statistics" then requestRoster() end
+            end)
+            tab:SetTab()
+            frame.tabs[page] = tab
+            tabX = tabX + spec[3] + 6
+        end
     end
     frame.filters = {}
     local x = 16
@@ -2249,6 +2267,8 @@ local function build()
     label(rules, 654, -7, 65, "дн.")
     label(rules, 16, -33, 716, "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
     frame:SetScript("OnHide", function()
+        if addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(frame.pageHost) end
+        if addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(frame.pageHost) end
         if nativeGuild.active then
             nativeGuild.page, nativeGuild.active, nativeGuild.position = frame.page, nil, nil
             nativeGuild.host:Hide()
@@ -2268,11 +2288,14 @@ local function build()
     return frame
 end
 
-function addon.OpenGuildManagement(fromFrame, page, nativeFrame)
+function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
     if not GuildWelcomeForeverDB or inCombat() then return false end
     nativeFrame = nativeFrame or openNativeGuild()
     if inCombat() then return false end
     if not panel then panel = build() end
+    local wasShown = panel:IsShown()
+    local target = page and panel.tabs[page] and page or "roster"
+    local dockedPage = target == "recruitment" or target == "welcome"
     if nativeFrame and not nativeGuild.driver then
         panel:SetAttribute("_onstate-guildbridge", [[
             if newstate == "combat" and self:GetAttribute("guildrecruiterembedded") then self:Hide() end
@@ -2295,6 +2318,7 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame)
         panel:Hide()
     end
     if not nativeGuild.active then
+        if dockedPage then return false end
         panel:SetAttribute("guildrecruiterembedded", nil)
         panel.dragHeader:EnableMouse(true)
         panel:SetFrameStrata("DIALOG")
@@ -2304,14 +2328,30 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame)
         Window.MatchPosition(panel, fromFrame)
         panel:Show()
     end
-    showPage(page and panel.tabs[page] and page or "roster")
+    if not showPage(target, view) then
+        if not wasShown and not inCombat() then panel:Hide() end
+        return false
+    end
     refresh()
     if not panel:IsShown() then return false end
-    if addon.HideWelcome then addon.HideWelcome() end
-    if addon.HideRecruitment then addon.HideRecruitment() end
+    if target ~= "welcome" and addon.HideWelcome then addon.HideWelcome() end
+    if target ~= "recruitment" and addon.HideRecruitment then addon.HideRecruitment() end
     requestRoster()
     requestJournal(page == "journal")
     return true
+end
+
+function addon.OpenGuildWorkspace(page, view)
+    if not CommunitiesFrame and type(ToggleCommunitiesFrame) ~= "function" and not GuildMicroButton then return end
+    if not guildContext() then return end
+    if inCombat() then
+        if nativeGuild.frame and nativeGuild.frame:IsShown() and nativeGuildSelected(nativeGuild.frame) then
+            nativeGuild.pending, nativeGuild.pendingView = page, view
+        end
+        return false
+    end
+    local nativeFrame = openNativeGuild()
+    if nativeFrame then return addon.OpenGuildManagement(nil, page, nativeFrame, view) end
 end
 
 function addon.HideGuildManagement()
@@ -2382,9 +2422,10 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         if event == "PLAYER_REGEN_ENABLED" then installNativeTab() end
         updateNativeTab()
         if event == "PLAYER_REGEN_ENABLED" and nativeGuild.pending then
-            nativeGuild.pending = nil
+            local page, view = nativeGuild.pending, nativeGuild.pendingView
+            nativeGuild.pending, nativeGuild.pendingView = nil, nil
             if nativeGuild.frame:IsShown() then
-                addon.OpenGuildManagement(nil, nativeGuild.page or "roster", nativeGuild.frame)
+                addon.OpenGuildManagement(nil, page, nativeGuild.frame, view)
             end
         end
         render()

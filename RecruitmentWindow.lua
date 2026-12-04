@@ -19,6 +19,7 @@ function layout.Style(frame, headerHeight)
     edge:SetPoint("TOPRIGHT", -1, -1)
     edge:SetHeight(1)
     edge:SetColorTexture(0.49, 0.39, 0.26, 1)
+    return header
 end
 
 function layout.Rule(parent, left, right, y)
@@ -27,6 +28,7 @@ function layout.Rule(parent, left, right, y)
     line:SetPoint("TOPRIGHT", -right, y)
     line:SetHeight(1)
     line:SetColorTexture(0.25, 0.23, 0.20, 1)
+    return line
 end
 
 local tabMarks = setmetatable({}, { __mode = "k" })
@@ -252,6 +254,7 @@ local function stopAndSave(frame, state)
 end
 
 function layout.Reflow(frame, beforeRestore)
+    if frame.workspace then return true end
     local state = attached[frame]
     if not state then return false end
     local request = {}
@@ -284,6 +287,17 @@ function layout.Reflow(frame, beforeRestore)
     end
     state.placed = true
     return true
+end
+
+function layout.Dock(frame, workspace)
+    workspace = workspace or false
+    if frame.workspace == workspace then return end
+    frame.workspace = workspace
+    frame:SetParent(workspace or UIParent)
+    frame:SetScale(1)
+    frame:SetClampedToScreen(not workspace)
+    frame:ClearAllPoints()
+    if workspace then frame:SetPoint("TOPLEFT", workspace, "TOPLEFT") end
 end
 
 function layout.MatchPosition(frame, source)

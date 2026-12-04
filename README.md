@@ -14,7 +14,7 @@ Open **Guild statistics** in Guild Management to see the roster size, online cou
 
 On the compact badge, click **Greet** next to **Replies** to draft a short guild greeting in your message language. Press **Enter** to send it.
 
-Click **−** to minimize the badge to a movable icon. Hover for status, left-click for the badge, or right-click for settings. In the standard **Guild & Communities** window, use the **Guild Management** tab to open the roster, statistics, log, history, and rules.
+Click **−** to minimize the badge to a movable icon. Hover for status, left-click for the badge, or right-click for settings. Use the **Guild Management** tab on the right of **Guild & Communities** to switch between recruitment, greetings, roster, statistics, log, history, and rules. Recruitment has separate tabs for the whisper template and General chat announcements.
 
 In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
 
@@ -72,7 +72,7 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 ## Управление гильдией
 
-Вкладка **Управление гильдией** под штатными иконками справа открывает состав, статистику, журнал, историю и правила. Кнопка **Состав гильдии** в настройках рекрутера и команда `/gmanage` открывают состав напрямую. В составе видны размер гильдии и число игроков онлайн. Вкладки **К повышению** и **Неактивные** показывают, кто подходит под правила. Кнопка **Все ранги** переключает фильтр по рангу.
+Вкладка **Управление гильдией** под штатными иконками справа объединяет рекрутинг, приветствия, состав, статистику, журнал, историю и правила. В рекрутинге **Текст лички** и **Общий чат** открываются в отдельных вкладках. Команда `/gmanage` открывает состав напрямую. В составе видны размер гильдии и число игроков онлайн. Вкладки **К повышению** и **Неактивные** показывают, кто подходит под правила. Кнопка **Все ранги** переключает фильтр по рангу.
 
 Кнопка **Статистика гильдии** открывает диаграммы классов и уровней, средний уровень, число игроков онлайн и число персонажей 60-го уровня. Средний уровень считается по персонажам, чей уровень известен. Перетащи ручки ползунка «Уровни», чтобы пересчитать состав по классам. Нажми на класс, чтобы открыть его участников с тем же диапазоном уровней. Если клиент загрузил часть состава, рядом со статистикой указано, сколько участников удалось прочитать.
 

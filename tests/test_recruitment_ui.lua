@@ -93,7 +93,10 @@ if not keyboardFallback then
 end
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:SetWidth(width) self.width = width end
+function methods:SetHeight(height) self.height = height end
 function methods:SetPoint(...) self.point = { ... } end
+function methods:SetParent(parent) self.parent = parent end
+function methods:GetFrameLevel() return 1 end
 function methods:SetHitRectInsets(...) self.hitInsets = { ... } end
 function methods:SetBackdropColor(...) self.backdropColor = { ... } end
 function methods:SetFrameStrata(strata) self.strata = strata end
@@ -110,7 +113,7 @@ function methods:HookScript(event, action)
     end
 end
 
-function CreateFrame(_, name, parent)
+function CreateFrame(_, name, parent, template)
     local frame = setmetatable({ name = name, parent = parent, scripts = {}, events = {} }, {
         __index = function(_, key)
             if key == "entry" or key == "rankBy" then return nil end
@@ -119,6 +122,8 @@ function CreateFrame(_, name, parent)
     })
     frame.CreateFontString = function(self) return CreateFrame("FontString", nil, self) end
     frame.CreateTexture = frame.CreateFontString
+    frame.template = template
+    if template == "CommunitiesFrameTabTemplate" then frame.Icon = frame:CreateTexture() end
     frames[#frames + 1] = frame
     if name then _G[name] = frame end
     return frame
@@ -1085,10 +1090,67 @@ if fullRuntime then
         local management = GuildRecruiterForeverManagement
         equal(management.shown, true)
         equal(panel.shown, false)
-        click(management.back)
+        click(management.tabs.recruitment)
         equal(management.shown, false)
         equal(panel.shown, true)
         click(panel.collapse)
+        do
+            local previousClub, previousDriver = C_Club, RegisterStateDriver
+            C_Club = { GetGuildClubId = function() return 81 end }
+            RegisterStateDriver = noop
+            local native = CreateFrame("Frame", nil, UIParent)
+            native.ChatTab, native.RosterTab = CreateFrame("Button", nil, native), CreateFrame("Button", nil, native)
+            native.GuildBenefitsTab, native.GuildInfoTab, native.GuildPreferredPlaySettingsTab = false, false, false
+            native.ChatTab:Show()
+            native.RosterTab:Show()
+            native.ChatTab:SetScript("OnClick", noop)
+            native.GetRect = function() return 40, 100, 814, 426 end
+            native.GetSelectedClubId = function() return 81 end
+            native.GetDisplayMode = function() return 1 end
+            native:Show()
+            CommunitiesFrame = native
+            click(badge.expand)
+            local host = management.pageHost
+            local welcome
+            equal(management.shown, true)
+            equal(management.page, "recruitment")
+            equal(panel.parent, host)
+            equal(panel.width, host.contentWidth)
+            equal(panel.advancedView.shown, true)
+            equal(panel.navigation.whisper.shown, true)
+            equal(panel.navigation.general.shown, true)
+            equal(panel.openManagement.shown, false)
+            equal(panel.collapse.shown, false)
+            click(panel.navigation.whisper)
+            equal(panel.whisperView.shown, true)
+            equal(panel.navigation.whisper.selected, true)
+            click(panel.navigation.general)
+            equal(panel.generalView.shown, true)
+            click(management.tabs.welcome)
+            welcome = assert(GuildWelcomeForeverPanel)
+            equal(management.page, "welcome")
+            equal(welcome.parent, host)
+            equal(welcome.shown, true)
+            equal(panel.shown, false)
+            click(management.tabs.roster)
+            equal(management.page, "roster")
+            equal(welcome.shown, false)
+            equal(management.shown, true)
+            assert(addon.OpenRecruitment("replies"))
+            equal(panel.parent, host)
+            equal(panel.navigation.replies.selected, true)
+            click(native.ChatTab)
+            equal(management.shown, false)
+            equal(panel.shown, false)
+            native:Hide()
+            CommunitiesFrame, C_Club, RegisterStateDriver = nil, previousClub, previousDriver
+            assert(addon.OpenRecruitment("settings"))
+            equal(panel.parent, UIParent)
+            equal(panel.width, 420)
+            equal(panel.collapse.shown, true)
+            equal(panel.navigation.whisper.shown, false)
+            click(panel.collapse)
+        end
         local testedGuild = "Гильдия перед проверкой прав"
         guild = testedGuild
         local testedName, mutedName = "Старый Отклик", "Тихий Отклик"

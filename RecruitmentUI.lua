@@ -1723,7 +1723,7 @@ local function titleBar(frame, title, width)
 end
 
 local function divider(frame, y)
-    Window.Rule(frame, 18, 18, y)
+    return Window.Rule(frame, 18, 18, y)
 end
 
 local function fitRecruiter(frame)
@@ -1734,7 +1734,8 @@ resizePanel = function(rowCount, candidateView)
     local listBottom, statusTop, buttonsTop
     local height = panelHeight
     if panel.settingsView:IsShown() then
-        height = panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
+        height = panel.workspace and 298
+            or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
     elseif panel.generalView:IsShown() then height = announcementHeight
     elseif panel.statisticsView:IsShown() then height = statisticsHeight
     elseif panel.whisperView:IsShown() then height = whisperHeight
@@ -1745,10 +1746,13 @@ resizePanel = function(rowCount, candidateView)
         buttonsTop = statusTop + 34
         height = rowCount > 0 and buttonsTop + 38 or statusTop + 40
     end
-    height = height + navigationHeight
-    if panel.currentHeight == height then return end
-    panel.currentHeight = height
-    panel:SetSize(panelWidth, height)
+    height = height + (panel.workspace and 0 or navigationHeight)
+    local width = panel.workspace and panel.workspace.contentWidth or panelWidth
+    if panel.currentHeight ~= height or panel:GetWidth() ~= width then
+        panel.currentHeight = height
+        panel:SetSize(width, height)
+        if panel.workspace then addon.ResizeGuildWorkspace(panel.workspace, "recruitment", panel) end
+    end
     if not listBottom or panel.currentHeight ~= height then return end
     for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.command }) do
         item:ClearAllPoints()
@@ -1907,6 +1911,7 @@ local function showView(tab, request)
     request = request or beginNavigation()
     if state.navigation ~= request then return false end
     if tab == "settings" then tab = nil end
+    panel.currentView = tab or "settings"
     local isDetails = tab == "candidates" or tab == "replies"
     if not clearViewFocus(request, not isDetails) then return false end
     for _, view in ipairs({
@@ -1917,7 +1922,7 @@ local function showView(tab, request)
         view[1]:SetShown(view[2])
         if state.navigation ~= request then return false end
     end
-    local active = (isDetails or tab == "statistics") and tab or "settings"
+    local active = (isDetails or tab == "statistics" or panel.workspace) and tab or "settings"
     for name, control in pairs(panel.navigation) do
         control.selected = name == active
         tintButton(control, false)
@@ -2142,7 +2147,9 @@ local function activateCompact(request)
     paintSession(true)
     if not target:IsShown() or state.navigation ~= request then return end
     if panel:IsShown() then
-        local ok, reason = hidePanelWithoutBadge()
+        local ok, reason
+        if panel.workspace then ok = addon.HideGuildManagement()
+        else ok, reason = hidePanelWithoutBadge() end
         if state.navigation ~= request then return end
         if panel:IsShown() then
             if not ok then error(reason, 0) end
@@ -2180,6 +2187,7 @@ end
 
 local function build()
     local panel = CreateFrame("Frame", "GuildRecruiterForeverPanel", UIParent, "BackdropTemplate")
+    panel.workspace = false
     panel:Hide()
     panel.elapsed = 0
     panel:SetSize(panelWidth, panelHeight + navigationHeight)
@@ -2187,8 +2195,9 @@ local function build()
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
-    Window.Style(panel, 93 + navigationHeight)
+    panel.headerFill = Window.Style(panel, 93 + navigationHeight)
     local handle = titleBar(panel, "Рекрутер гильдии", 362)
+    panel.dragHeader = handle
     panel.collapse = button(panel, "«", 32, 370, -9, function() showCompact() end)
     Locale.Font(panel.collapse:GetFontString(), 18)
     tooltip(panel.collapse, "Свернуть до плашки")
@@ -2201,9 +2210,20 @@ local function build()
         local name, text, width = unpack(tab)
         local control = button(panel, text, width, x, -42, function() showView(name) end)
         control.navigation = true
+        control.tabX = x
         Window.MarkTab(control)
         panel.navigation[name] = control
         x = x + width + 6
+    end
+    for _, tab in ipairs({ { "whisper", "Текст лички" }, { "general", "Общий чат" } }) do
+        local name, text = unpack(tab)
+        local control = button(panel, text, 124, x, -42, function() showView(name) end)
+        control.navigation = true
+        control.tabX = x
+        Window.MarkTab(control)
+        control:Hide()
+        panel.navigation[name] = control
+        x = x + 130
     end
     local function view()
         local content = CreateFrame("Frame", nil, panel)
@@ -2278,16 +2298,20 @@ local function build()
         metric:SetTextColor(0.78, 0.75, 0.68)
         panel.sessionMetrics[index] = metric
     end
-    divider(panel, -94 - navigationHeight)
+    panel.sessionRule = divider(panel, -94 - navigationHeight)
 
     local function settingsHeading(text, y)
         local heading = label(settingsView, text, 14, "TOPLEFT", 18, y)
         heading:SetTextColor(0.78, 0.73, 0.63)
+        return heading
     end
     local advanced = CreateFrame("Frame", nil, settingsView)
     panel.advancedView, panel.advancedHeight = advanced, 166
     advanced:SetSize(panelWidth, panel.advancedHeight)
     advanced:Hide()
+    panel.workspaceHeading = label(settingsView, "Дополнительно", 14, "TOPLEFT", 468, -108)
+    panel.workspaceHeading:SetTextColor(0.78, 0.73, 0.63)
+    panel.workspaceHeading:Hide()
 
     settingsHeading("Поиск кандидатов", -108)
     label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
@@ -2378,15 +2402,15 @@ local function build()
     panel.showOnLogin:SetScript("OnClick", function(self)
         GuildWelcomeForeverDB.showRecruitmentBadge = self:GetChecked() == true
     end)
-    divider(settingsView, -209)
-    settingsHeading("Сообщения", -223)
+    panel.messageRule = Window.Rule(settingsView, 18, 18, -209)
+    panel.messageHeading = settingsHeading("Сообщения", -223)
     panel.openWhisper = button(settingsView, "Текст лички", 134, 116, -217, function() showView("whisper") end)
     panel.openGeneral = button(settingsView, "", 143, 259, -217, function() showView("general") end)
 
     local menuEnd = 251
     if addon.OpenGuildManagement or addon.OpenWelcome then
-        divider(settingsView, -257)
-        settingsHeading("Гильдия", -271)
+        panel.guildRule = Window.Rule(settingsView, 18, 18, -257)
+        panel.guildHeading = settingsHeading("Гильдия", -271)
         if addon.OpenGuildManagement then
             panel.openManagement = button(settingsView, "Состав гильдии", 134, 116, -265, function() addon.OpenGuildManagement(panel) end)
         end
@@ -2396,6 +2420,7 @@ local function build()
         menuEnd = 299
     end
     panel.settingsHeight = menuEnd + 46
+    panel.advancedOffset = -menuEnd - 40
     local detailHeight = detailListTop + detailRowHeight + (detailRowsPerPage - 1) * detailRowStep + 45 + 34 + 38
     panel.fitHeight = math.max(panel.settingsHeight + panel.advancedHeight, detailHeight, statisticsHeight,
         whisperHeight, announcementHeight) + navigationHeight
@@ -2618,7 +2643,8 @@ local function build()
     panel:SetScript("OnHide", function(self)
         local request = state.navigation
         if not clearViewFocus(request, true) then return end
-        if self.suppressBadgeOnHide ~= true and not state.hideBadge and GuildWelcomeForeverDB.showRecruitmentBadge ~= false then
+        if not self.workspace and self.suppressBadgeOnHide ~= true and not state.hideBadge
+            and GuildWelcomeForeverDB.showRecruitmentBadge ~= false then
             showCompact()
         end
     end)
@@ -2643,7 +2669,56 @@ ensurePanel = function(request)
     return not request or state.navigation == request
 end
 
-local function showRecruitment(view, request, fromFrame)
+local function arrangeRecruitment(workspace)
+    workspace = workspace or false
+    if panel.workspace == workspace then return end
+    local advanced = panel.advancedView
+    if not panel.workspace then panel.standaloneAdvanced = advanced:IsShown() end
+    Window.Dock(panel, workspace)
+    if workspace then workspace.recruitment = panel end
+    local inset = workspace and 0 or navigationHeight
+    local function topLeft(control, x, y)
+        control:ClearAllPoints()
+        control:SetPoint("TOPLEFT", panel, "TOPLEFT", x, y)
+    end
+    for _, control in pairs(panel.navigation) do topLeft(control, control.tabX, -8 - inset) end
+    for _, view in ipairs({ panel.settingsView, panel.detailsView, panel.whisperView,
+        panel.generalView, panel.statisticsView }) do
+        view:ClearAllPoints()
+        view:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -inset)
+        view:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT")
+    end
+    topLeft(panel.sessionDot, 18, -53 - inset)
+    topLeft(panel.sessionStatus, 32, -48 - inset)
+    topLeft(panel.sessionToggle, 299, -42 - inset)
+    for index, metric in ipairs(panel.sessionMetrics) do
+        topLeft(metric, 18 + (index - 1) * 130, -74 - inset)
+    end
+    panel.sessionRule:ClearAllPoints()
+    panel.sessionRule:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -94 - inset)
+    panel.sessionRule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, -94 - inset)
+    panel.headerFill:SetHeight(93 + inset)
+    if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
+    else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
+    panel.dragHeader:SetShown(not workspace)
+    panel.dragHeader:EnableMouse(not workspace)
+    panel.collapse:SetShown(not workspace)
+    panel.advancedToggle:SetShown(not workspace)
+    panel.workspaceHeading:SetShown(not not workspace)
+    panel.navigation.whisper:SetShown(not not workspace)
+    panel.navigation.general:SetShown(not not workspace)
+    for _, key in ipairs({ "messageRule", "messageHeading", "openWhisper", "openGeneral",
+        "guildRule", "guildHeading", "openManagement", "openWelcome" }) do
+        if panel[key] then panel[key]:SetShown(not workspace) end
+    end
+    advanced:ClearAllPoints()
+    advanced:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", workspace and 450 or 0,
+        workspace and -126 or panel.advancedOffset)
+    advanced:SetShown(not not workspace or panel.standaloneAdvanced == true)
+    return true
+end
+
+local function showRecruitment(view, request, fromFrame, workspace)
     if not ensurePanel(request) then
         if state.navigation == request then
             print(L("Рекрутинг: настройки ещё не загрузились. Попробуй после входа персонажем."))
@@ -2655,8 +2730,9 @@ local function showRecruitment(view, request, fromFrame)
     elseif state.tab == "candidates" and state.candidatesAt and not hasFreshCandidates() then
         display(L("Список кандидатов устарел. Обнови поиск /who."))
     end
+    if arrangeRecruitment(workspace) and not view then view = panel.currentView end
     if state.navigation ~= request or (view and not showView(view, request)) then return false end
-    if not panel:IsShown() then
+    if not panel:IsShown() and not workspace then
         fitRecruiter(panel)
         Window.MatchPosition(panel, fromFrame)
     end
@@ -2669,21 +2745,27 @@ local function showRecruitment(view, request, fromFrame)
         addon.RequestPersonalGuildInvites()
         if state.navigation ~= request then return false end
     end
-    if addon.HideGuildManagement and addon.HideGuildManagement() == false then return false end
+    if not workspace and addon.HideGuildManagement and addon.HideGuildManagement() == false then return false end
     if state.navigation ~= request then return false end
-    if addon.HideWelcome then addon.HideWelcome() end
+    if not workspace and addon.HideWelcome then addon.HideWelcome() end
     if state.navigation ~= request then return false end
-    if compact then compact:Hide() end
-    if mini then mini:Hide() end
+    if not workspace then
+        if compact then compact:Hide() end
+        if mini then mini:Hide() end
+    end
     if state.navigation ~= request then return false end
     state.hideBadge = nil
     return true
 end
 
-function addon.OpenRecruitment(view, fromFrame)
+function addon.OpenRecruitment(view, fromFrame, workspace)
+    if not workspace and addon.OpenGuildWorkspace then
+        local embedded = addon.OpenGuildWorkspace("recruitment", view)
+        if embedded ~= nil then return embedded end
+    end
     local request = beginNavigation()
     local wasShown = panel and panel:IsShown()
-    local ok, result = pcall(showRecruitment, view, request, fromFrame)
+    local ok, result = pcall(showRecruitment, view, request, fromFrame, workspace)
     if state.navigation ~= request then return false end
     if (not ok or not result) and not wasShown and panel and panel:IsShown() then
         pcall(hidePanelWithoutBadge)
@@ -2701,7 +2783,14 @@ end
 
 function addon.HideRecruitment()
     beginNavigation()
-    if panel then panel:Hide() end
+    if panel and panel:IsShown() then
+        if panel.workspace then return addon.HideGuildManagement() end
+        panel:Hide()
+    end
+end
+
+function addon.HideEmbeddedRecruitment(workspace)
+    if panel and panel.workspace == workspace then panel:Hide() end
 end
 
 function addon.OnGuildJoin(name, clubID, guildName)
