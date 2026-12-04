@@ -1736,9 +1736,9 @@ resizePanel = function(rowCount, candidateView)
     if panel.settingsView:IsShown() then
         height = panel.workspace and 298
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
-    elseif panel.generalView:IsShown() then height = panel.workspace and 288 or announcementHeight
+    elseif panel.generalView:IsShown() then height = panel.workspace and 344 or announcementHeight
     elseif panel.statisticsView:IsShown() then height = statisticsHeight
-    elseif panel.whisperView:IsShown() then height = whisperHeight
+    elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
         listBottom = detailListTop + detailRowHeight + (math.max(1, rowCount) - 1) * detailRowStep
         local hasPreview = candidateView and rowCount > 0
@@ -2371,6 +2371,16 @@ local function build()
     panel.example = label(whisper, "", 14, "TOPLEFT", 18, -186)
     panel.example:SetWidth(384)
     panel.example:SetMaxLines(3)
+    local function previewSurface(view, y)
+        local background = view:CreateTexture(nil, "BACKGROUND")
+        background:SetPoint("TOPLEFT", 18, y)
+        background:SetPoint("TOPRIGHT", -18, y)
+        background:SetHeight(66)
+        background:SetColorTexture(0.105, 0.100, 0.089, 1)
+        background:Hide()
+        return background
+    end
+    panel.whisperPreviewSurface = previewSurface(whisper, -175)
     panel.saveWhisper = button(whisper, "Сохранить", 96, 306, -240, saveWhisper, true)
     panel.resetWhisper = button(whisper, "По умолчанию", 124, 176, -240, function() saveWhisper(nil, true) end)
     panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -275)
@@ -2517,7 +2527,7 @@ local function build()
             self:SetChecked(model:IsAnnouncementEnabled())
         end
     end)
-    label(general, "Интервал", 14, "TOPLEFT", 18, -144)
+    panel.intervalLabel = label(general, "Интервал", 14, "TOPLEFT", 18, -144)
     panel.announcementIntervals = {}
     for index, value in ipairs(Model.AnnouncementIntervals) do
         local minutes = value
@@ -2560,6 +2570,7 @@ local function build()
     panel.announcementPreview = label(general, "", 14, "TOPLEFT", 18, -280)
     panel.announcementPreview:SetWidth(384)
     panel.announcementPreview:SetMaxLines(3)
+    panel.generalPreviewSurface = previewSurface(general, -220)
     panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -330)
     panel.announcementHistory:SetWidth(282)
     panel.announcementHistory:SetMaxLines(1)
@@ -2707,17 +2718,40 @@ local function arrangeRecruitment(workspace)
     panel.sessionRule:ClearAllPoints()
     panel.sessionRule:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -94 - inset)
     panel.sessionRule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, -94 - inset)
-    local general = panel.generalView
-    local shiftX, shiftY = workspace and 450 or 0, workspace and 110 or 0
-    for _, item in ipairs({
-        { panel.announcementLabel, 18, -215 }, { panel.announcementSet, 18, -232 },
-        { panel.announcementTemplate, 22, -249 }, { panel.resetAnnouncement, 278, -211 },
-        { panel.announcementPreview, 18, -280 }, { panel.announcementHistory, 18, -330 },
-        { panel.saveAnnouncement, 306, -324 }, { panel.generalNotice, 18, -348 },
-    }) do
-        item[1]:ClearAllPoints()
-        item[1]:SetPoint("TOPLEFT", general, "TOPLEFT", item[2] + shiftX, item[3] + shiftY)
+    local general, whisper = panel.generalView, panel.whisperView
+    local width = workspace and workspace.contentWidth or panelWidth
+    local function position(control, view, x, y, dockX, dockY)
+        control:ClearAllPoints()
+        control:SetPoint("TOPLEFT", view, "TOPLEFT", workspace and dockX or x, workspace and dockY or y)
     end
+    position(panel.template, whisper, 22, -134, 18, -136)
+    position(panel.whisperSet, whisper, 18, -165, 18, -253)
+    position(panel.example, whisper, 18, -186, 30, -185)
+    position(panel.resetWhisper, whisper, 176, -240, width - 244, -250)
+    position(panel.saveWhisper, whisper, 306, -240, width - 114, -250)
+    position(panel.whisperNotice, whisper, 18, -275, 18, -273)
+    position(panel.intervalLabel, general, 18, -144, 283, -111)
+    for index, minutes in ipairs(Model.AnnouncementIntervals) do
+        position(panel.announcementIntervals[minutes], general, 118 + (index - 1) * 72, -134,
+            365 + (index - 1) * 72, -104)
+    end
+    position(panel.announcementCountdown, general, 18, -178, 18, -140)
+    position(panel.announcementLabel, general, 18, -215, 18, -165)
+    position(panel.announcementSet, general, 18, -232, 18, -293)
+    position(panel.announcementTemplate, general, 22, -249, 18, -187)
+    position(panel.resetAnnouncement, general, 278, -211, width - 244, -290)
+    position(panel.announcementPreview, general, 18, -280, 30, -230)
+    position(panel.announcementHistory, general, 18, -330, 18, -312)
+    position(panel.saveAnnouncement, general, 306, -324, width - 114, -290)
+    position(panel.generalNotice, general, 18, -348, 360, -293)
+    for _, editor in ipairs({ panel.template, panel.announcementTemplate }) do
+        editor:SetWidth(workspace and width - 36 or 379)
+    end
+    for _, preview in ipairs({ panel.example, panel.announcementPreview }) do
+        preview:SetWidth(workspace and width - 60 or 384)
+    end
+    panel.whisperPreviewSurface:SetShown(not not workspace)
+    panel.generalPreviewSurface:SetShown(not not workspace)
     panel.announcementRule:SetShown(not workspace)
     panel.headerFill:SetHeight(93 + inset)
     if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
