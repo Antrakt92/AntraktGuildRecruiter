@@ -1736,7 +1736,7 @@ resizePanel = function(rowCount, candidateView)
     if panel.settingsView:IsShown() then
         height = panel.workspace and 298
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
-    elseif panel.generalView:IsShown() then height = announcementHeight
+    elseif panel.generalView:IsShown() then height = panel.workspace and 288 or announcementHeight
     elseif panel.statisticsView:IsShown() then height = statisticsHeight
     elseif panel.whisperView:IsShown() then height = whisperHeight
     elseif panel.detailsView:IsShown() then
@@ -2324,7 +2324,7 @@ local function build()
     panel.zone:SetScript("OnClick", saveManualPreferences)
     divider(advanced, 0)
     label(advanced, "Личек за раунд", 14, "TOPLEFT", 18, -14)
-    panel.perRound = input(advanced, 34, 128, -6, 1)
+    panel.perRound = input(advanced, 34, 180, -6, 1)
     panel.perRound:SetNumeric(true)
     label(advanced, "Пауза, сек.", 14, "TOPLEFT", 225, -14)
     panel.delay = input(advanced, 37, 307, -6, 2)
@@ -2521,8 +2521,8 @@ local function build()
     end
     panel.announcementCountdown = label(general, "", 15, "TOPLEFT", 18, -178)
     panel.announcementCountdown:SetTextColor(0.98, 0.84, 0.56)
-    divider(general, -203)
-    label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -215)
+    panel.announcementRule = divider(general, -203)
+    panel.announcementLabel = label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -215)
     panel.announcementSet = label(general, "", 13, "TOPLEFT", 18, -232)
     panel.announcementSet:SetTextColor(0.73, 0.69, 0.61)
     panel.announcementTemplate = input(general, 379, 22, -249, 255)
@@ -2697,6 +2697,18 @@ local function arrangeRecruitment(workspace)
     panel.sessionRule:ClearAllPoints()
     panel.sessionRule:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -94 - inset)
     panel.sessionRule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, -94 - inset)
+    local general = panel.generalView
+    local shiftX, shiftY = workspace and 450 or 0, workspace and 110 or 0
+    for _, item in ipairs({
+        { panel.announcementLabel, 18, -215 }, { panel.announcementSet, 18, -232 },
+        { panel.announcementTemplate, 22, -249 }, { panel.resetAnnouncement, 278, -211 },
+        { panel.announcementPreview, 18, -280 }, { panel.announcementHistory, 18, -330 },
+        { panel.saveAnnouncement, 306, -324 }, { panel.generalNotice, 18, -348 },
+    }) do
+        item[1]:ClearAllPoints()
+        item[1]:SetPoint("TOPLEFT", general, "TOPLEFT", item[2] + shiftX, item[3] + shiftY)
+    end
+    panel.announcementRule:SetShown(not workspace)
     panel.headerFill:SetHeight(93 + inset)
     if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
     else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end

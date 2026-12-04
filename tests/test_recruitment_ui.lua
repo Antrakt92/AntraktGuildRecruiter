@@ -1126,6 +1126,9 @@ if fullRuntime then
             equal(panel.navigation.whisper.selected, true)
             click(panel.navigation.general)
             equal(panel.generalView.shown, true)
+            equal(panel.announcementTemplate.point[2], panel.generalView)
+            assert(panel.announcementTemplate.point[4] > panel.width / 2 - 20)
+            assert(management.scale * management.width > 803)
             click(management.tabs.welcome)
             welcome = assert(GuildWelcomeForeverPanel)
             equal(management.page, "welcome")
@@ -1149,6 +1152,7 @@ if fullRuntime then
             equal(panel.width, 420)
             equal(panel.collapse.shown, true)
             equal(panel.navigation.whisper.shown, false)
+            equal(panel.announcementTemplate.point[4], 22)
             click(panel.collapse)
         end
         local testedGuild = "Гильдия перед проверкой прав"

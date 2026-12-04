@@ -2305,7 +2305,8 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
     if nativeFrame and nativeGuild.driver then
         panel:SetAttribute("guildrecruiterembedded", true)
         panel.dragHeader:EnableMouse(false)
-        panel:SetFrameStrata("DIALOG")
+        -- The native cover belongs to a different frame tree, whose dialog can be raised independently.
+        panel:SetFrameStrata("FULLSCREEN")
         panel:SetFrameLevel(nativeGuild.host:GetFrameLevel() + 5)
         panel:SetBackdropBorderColor(0, 0, 0, 0)
         nativeGuild.active, nativeGuild.position = true, nil

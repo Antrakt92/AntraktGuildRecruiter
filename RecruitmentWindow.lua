@@ -294,6 +294,7 @@ function layout.Dock(frame, workspace)
     if frame.workspace == workspace then return end
     frame.workspace = workspace
     frame:SetParent(workspace or UIParent)
+    frame:SetFrameStrata(workspace and "FULLSCREEN" or "DIALOG")
     frame:SetScale(1)
     frame:SetClampedToScreen(not workspace)
     frame:ClearAllPoints()

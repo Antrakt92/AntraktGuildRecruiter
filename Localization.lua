@@ -6,6 +6,7 @@ local english = {
     ["Публиковать в «Общем»"] = "Post in General",
     ["Интервал"] = "Interval",
     ["%d мин"] = "%d min",
+    ["Общий чат"] = "General chat",
     ["Общий чат · %d мин"] = "General · %d min",
     ["По умолчанию"] = "Reset to default",
     ["Клиент отклонил объявление."] = "The client rejected the announcement.",

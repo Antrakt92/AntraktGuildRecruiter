@@ -97,6 +97,7 @@ for _, key in ipairs(Locale.Options) do
             assert(stats ~= "Guild statistics" and stats ~= "Статистика гильдии", key .. " must localize guild statistics")
         end
         assert(Locale.Text("На 60-м уровне"):find("60", 1, true))
+        if key ~= "ruRU" then assert(Locale.Text("Общий чат") ~= "Общий чат") end
         assert(Locale.Text("Загружено участников: %d"):format(73):find("73", 1, true))
         assert(Locale.Text("В диапазоне: %d"):format(42):find("42", 1, true))
         assert(Locale.Text("%s состава"):format("25.0%"):find("25.0%", 1, true))
