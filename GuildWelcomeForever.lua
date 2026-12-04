@@ -580,6 +580,7 @@ local function buildPanel()
     panel.close = close
 
     local hint = makeLabel(panel, 13)
+    panel.hint = hint
     hint:SetPoint("TOPLEFT", 16, -46)
     hint:SetWidth(panelWidth - 166)
     hint:SetMaxLines(1)
@@ -606,6 +607,12 @@ local function buildPanel()
     panel.preview:SetPoint("TOPLEFT", 16, -115)
     panel.preview:SetPoint("TOPRIGHT", -16, -115)
     panel.preview:SetMaxLines(3)
+    panel.previewSurface = panel:CreateTexture(nil, "BACKGROUND")
+    panel.previewSurface:SetPoint("TOPLEFT", 16, -115)
+    panel.previewSurface:SetPoint("TOPRIGHT", -16, -115)
+    panel.previewSurface:SetHeight(63)
+    panel.previewSurface:SetColorTexture(0.105, 0.100, 0.089, 1)
+    panel.previewSurface:Hide()
     panel.status = makeLabel(panel, 14)
     panel.status:SetPoint("BOTTOMLEFT", 16, 56)
     panel.length = makeLabel(panel, 13)
@@ -798,7 +805,15 @@ local function openWelcome(workspace)
     if not panel then buildPanel() end
     if panel.workspace ~= workspace then
         addon.RecruitmentWindow.Dock(panel, workspace)
-        panel:SetWidth(workspace and workspace.contentWidth or panelWidth)
+        panel:SetSize(workspace and workspace.contentWidth or panelWidth, workspace and 245 or panelHeight)
+        panel.hint:SetWidth(workspace and workspace.contentWidth - 32 or panelWidth - 166)
+        panel.previewSurface:SetShown(not not workspace)
+        panel.preview:ClearAllPoints()
+        panel.preview:SetPoint("TOPLEFT", workspace and 28 or 16, workspace and -123 or -115)
+        panel.preview:SetPoint("TOPRIGHT", workspace and -28 or -16, workspace and -123 or -115)
+        panel.resetTemplate:ClearAllPoints()
+        if workspace then panel.resetTemplate:SetPoint("BOTTOMLEFT", 130, 14)
+        else panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38) end
         if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
         else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
         panel.close:SetShown(not workspace)
