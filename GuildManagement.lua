@@ -14,6 +14,7 @@ local placeNativePanel
 local classWindow, classFilter, classLevelFilter, renderClasses
 local pendingAction, actionStatus
 local windowWidth, pageTop = 956, 66
+local nativeSideInset, nativeTopInset, nativeBottomInset = 5, 28, 4
 local rosterListTop, rosterRowHeight, rosterFooterHeight, rosterPadding = 153, 24, 31, 9
 -- Reserve space for the full class chart to keep the shared header in place.
 local maximumHeight = 466
@@ -1248,8 +1249,10 @@ placeNativePanel = function()
         if not readable(value, "number") or value ~= value or math.abs(value) == math.huge then return false end
     end
     if not left or not bottom or not width or not height or not hostScale or not rootScale
-        or width <= 10 or height <= 61 or hostScale <= 0 or rootScale <= 0 then return false end
-    left, bottom, width, height = left + 5, bottom + 33, width - 10, height - 61
+        or width <= 2 * nativeSideInset or height <= nativeTopInset + nativeBottomInset
+        or hostScale <= 0 or rootScale <= 0 then return false end
+    left, bottom = left + nativeSideInset, bottom + nativeBottomInset
+    width, height = width - 2 * nativeSideInset, height - nativeTopInset - nativeBottomInset
     local pageHeight = panel:GetHeight()
     if panel.page == "roster" then
         -- Keep the roster scale steady while members are removed or filtered out.
@@ -1290,13 +1293,14 @@ local function installNativeTab()
     end)
     local host = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     host:Hide()
-    host:SetPoint("TOPLEFT", frame, "TOPLEFT", 5, -28)
-    host:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -5, 33)
+    host:SetPoint("TOPLEFT", frame, "TOPLEFT", nativeSideInset, -nativeTopInset)
+    host:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -nativeSideInset, nativeBottomInset)
     -- Match the Group Finder overlay strata. Native chat controls can use very high frame levels.
     host:SetFrameStrata("DIALOG")
     host:EnableMouse(true)
     host:EnableMouseWheel(true)
     Window.Style(host)
+    host:SetBackdropBorderColor(0, 0, 0, 0)
     host:SetScript("OnUpdate", function(self, elapsed)
         self.elapsed = (self.elapsed or 0) + elapsed
         if self.elapsed < 0.1 then return end
