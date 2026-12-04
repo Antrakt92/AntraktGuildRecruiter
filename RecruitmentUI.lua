@@ -2314,6 +2314,15 @@ local function build()
     panel.workspaceHeading:Hide()
 
     settingsHeading("Поиск кандидатов", -108)
+    panel.settingsGroups = {}
+    for index = 1, 2 do
+        local group = settingsView:CreateTexture(nil, "BACKGROUND")
+        group:SetPoint("TOPLEFT", settingsView, "TOPLEFT", index == 1 and 10 or 460, -101)
+        group:SetSize(436, 190)
+        group:SetColorTexture(0.105, 0.100, 0.089, 1)
+        group:Hide()
+        panel.settingsGroups[index] = group
+    end
     label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
     panel.minimum = input(settingsView, 35, 75, -127, 2)
     label(settingsView, "–", 14, "TOPLEFT", 118, -134)
@@ -2367,7 +2376,7 @@ local function build()
     panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -275)
     panel.whisperNotice:SetWidth(384)
     panel.whisperNotice:SetMaxLines(2)
-    label(settingsView, "Не писать повторно", 14, "TOPLEFT", 18, -155)
+    panel.repeatHeading = label(settingsView, "Не писать повторно", 14, "TOPLEFT", 18, -155)
     panel.repeatButtons = {}
     local x = 18
     for _, choice in ipairs(repeatChoices) do
@@ -2380,6 +2389,7 @@ local function build()
             refresh()
         end)
         control.caption = caption
+        control.settingX = x
         panel.repeatButtons[key] = control
         x = x + width + 4
     end
@@ -2690,9 +2700,9 @@ local function arrangeRecruitment(workspace)
     end
     topLeft(panel.sessionDot, 18, -53 - inset)
     topLeft(panel.sessionStatus, 32, -48 - inset)
-    topLeft(panel.sessionToggle, 299, -42 - inset)
+    topLeft(panel.sessionToggle, workspace and workspace.contentWidth - 121 or 299, -42 - inset)
     for index, metric in ipairs(panel.sessionMetrics) do
-        topLeft(metric, 18 + (index - 1) * 130, -74 - inset)
+        topLeft(metric, (workspace and 325 or 18) + (index - 1) * 130, workspace and -50 or -74 - inset)
     end
     panel.sessionRule:ClearAllPoints()
     panel.sessionRule:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -94 - inset)
@@ -2717,6 +2727,13 @@ local function arrangeRecruitment(workspace)
     panel.collapse:SetShown(not workspace)
     panel.advancedToggle:SetShown(not workspace)
     panel.workspaceHeading:SetShown(not not workspace)
+    for _, group in ipairs(panel.settingsGroups) do group:SetShown(not not workspace) end
+    panel.repeatHeading:ClearAllPoints()
+    panel.repeatHeading:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", 18, workspace and -177 or -155)
+    for _, control in pairs(panel.repeatButtons) do
+        control:ClearAllPoints()
+        control:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", control.settingX, workspace and -197 or -173)
+    end
     panel.navigation.whisper:SetShown(not not workspace)
     panel.navigation.general:SetShown(not not workspace)
     for _, key in ipairs({ "messageRule", "messageHeading", "openWhisper", "openGeneral",
