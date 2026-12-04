@@ -1704,7 +1704,7 @@ local function checkOption(parent, text, x, y, width)
     local caption = label(parent, text, 14, "TOPLEFT", x + 30, y - 7)
     caption:SetWidth(width - 30)
     caption:SetMaxLines(1)
-    return control
+    return control, caption
 end
 
 local function titleBar(frame, title, width)
@@ -1734,7 +1734,7 @@ resizePanel = function(rowCount, candidateView)
     local listBottom, statusTop, buttonsTop
     local height = panelHeight
     if panel.settingsView:IsShown() then
-        height = panel.workspace and 298
+        height = panel.workspace and 292
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
     elseif panel.generalView:IsShown() then height = panel.workspace and 344 or announcementHeight
     elseif panel.statisticsView:IsShown() then height = statisticsHeight
@@ -2309,33 +2309,35 @@ local function build()
     panel.advancedView, panel.advancedHeight = advanced, 166
     advanced:SetSize(panelWidth, panel.advancedHeight)
     advanced:Hide()
-    panel.workspaceHeading = label(settingsView, "Дополнительно", 14, "TOPLEFT", 468, -108)
+    panel.workspaceHeading = label(settingsView, "Оповещения и язык", 14, "TOPLEFT", 468, -108)
     panel.workspaceHeading:SetTextColor(0.78, 0.73, 0.63)
     panel.workspaceHeading:Hide()
 
     settingsHeading("Поиск кандидатов", -108)
-    panel.settingsGroups = {}
+    panel.pacingHeading = settingsHeading("Темп отправки", -230)
+    panel.pacingHeading:Hide()
+    panel.settingsRules = {}
     for index = 1, 2 do
         local group = settingsView:CreateTexture(nil, "BACKGROUND")
-        group:SetPoint("TOPLEFT", settingsView, "TOPLEFT", index == 1 and 10 or 460, -101)
-        group:SetSize(436, 190)
-        group:SetColorTexture(0.105, 0.100, 0.089, 1)
+        group:SetPoint("TOPLEFT", settingsView, "TOPLEFT", index == 1 and 18 or 468, -126)
+        group:SetSize(420, 1)
+        group:SetColorTexture(0.25, 0.23, 0.20, 1)
         group:Hide()
-        panel.settingsGroups[index] = group
+        panel.settingsRules[index] = group
     end
-    label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
+    panel.levelsLabel = label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
     panel.minimum = input(settingsView, 35, 75, -127, 2)
-    label(settingsView, "–", 14, "TOPLEFT", 118, -134)
+    panel.levelsDash = label(settingsView, "–", 14, "TOPLEFT", 118, -134)
     panel.maximum = input(settingsView, 35, 133, -127, 2)
     panel.minimum:SetNumeric(true)
     panel.maximum:SetNumeric(true)
-    panel.zone = checkOption(settingsView, "Только текущая зона", 225, -127, 177)
+    panel.zone, panel.zoneCaption = checkOption(settingsView, "Только текущая зона", 225, -127, 177)
     panel.zone:SetScript("OnClick", saveManualPreferences)
-    divider(advanced, 0)
-    label(advanced, "Личек за раунд", 14, "TOPLEFT", 18, -14)
+    panel.advancedRule = divider(advanced, 0)
+    panel.perRoundLabel = label(advanced, "Личек за раунд", 14, "TOPLEFT", 18, -14)
     panel.perRound = input(advanced, 34, 180, -6, 1)
     panel.perRound:SetNumeric(true)
-    label(advanced, "Пауза, сек.", 14, "TOPLEFT", 225, -14)
+    panel.delayLabel = label(advanced, "Пауза, сек.", 14, "TOPLEFT", 225, -14)
     panel.delay = input(advanced, 37, 307, -6, 2)
     panel.delay:SetNumeric(true)
     for _, editor in ipairs({ panel.minimum, panel.maximum, panel.perRound, panel.delay }) do
@@ -2761,12 +2763,20 @@ local function arrangeRecruitment(workspace)
     panel.collapse:SetShown(not workspace)
     panel.advancedToggle:SetShown(not workspace)
     panel.workspaceHeading:SetShown(not not workspace)
-    for _, group in ipairs(panel.settingsGroups) do group:SetShown(not not workspace) end
-    panel.repeatHeading:ClearAllPoints()
-    panel.repeatHeading:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", 18, workspace and -177 or -155)
+    panel.pacingHeading:SetShown(not not workspace)
+    panel.advancedRule:SetShown(not workspace)
+    for _, rule in ipairs(panel.settingsRules) do rule:SetShown(not not workspace) end
+    local settings = panel.settingsView
+    position(panel.levelsLabel, settings, 18, -135, 18, -145)
+    position(panel.levelsDash, settings, 118, -134, 118, -144)
+    position(panel.minimum, settings, 75, -127, 75, -137)
+    position(panel.maximum, settings, 133, -127, 133, -137)
+    position(panel.zone, settings, 225, -127, 225, -137)
+    position(panel.zoneCaption, settings, 255, -134, 255, -144)
+    position(panel.repeatHeading, settings, 18, -155, 18, -175)
     for _, control in pairs(panel.repeatButtons) do
         control:ClearAllPoints()
-        control:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", control.settingX, workspace and -197 or -173)
+        control:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", control.settingX, workspace and -191 or -173)
     end
     panel.navigation.whisper:SetShown(not not workspace)
     panel.navigation.general:SetShown(not not workspace)
@@ -2776,7 +2786,16 @@ local function arrangeRecruitment(workspace)
     end
     advanced:ClearAllPoints()
     advanced:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", workspace and 450 or 0,
-        workspace and -126 or panel.advancedOffset)
+        workspace and -101 or panel.advancedOffset)
+    for _, row in ipairs({
+        { panel.perRoundLabel, 18, -14, -261 }, { panel.perRound, 180, -6, -253 },
+        { panel.delayLabel, 225, -14, -261 }, { panel.delay, 307, -6, -253 },
+    }) do
+        local control, x, standaloneY, dockY = unpack(row)
+        local parent = workspace and settings or advanced
+        control:SetParent(parent)
+        position(control, parent, x, standaloneY, x, dockY)
+    end
     advanced:SetShown(not not workspace or panel.standaloneAdvanced == true)
     return true
 end
