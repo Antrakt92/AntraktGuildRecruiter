@@ -58,6 +58,10 @@ function methods:SetScale(value)
 end
 function methods:GetEffectiveScale() return self.scale or 1 end
 function methods:SetText(text) self.text = text end
+function methods:SetFontString(caption) self.caption = caption end
+function methods:GetFontString() return self.caption end
+function methods:SetFont(path, size) self.fontPath, self.fontSize = path, size return true end
+function methods:GetFont() return self.fontPath, self.fontSize end
 function methods:SetTexture(texture) self.texture, self.atlas = texture, nil end
 function methods:SetAtlas(atlas) self.atlas, self.texture = atlas, nil end
 function methods:SetTexCoord(...) self.coords = { ... } end
@@ -204,6 +208,13 @@ local panel = assert(GuildRecruiterForeverManagement)
 assert(panel:IsShown() and requests == 2)
 driveVisibility()
 assert(rowFor(panel, member.name).remove:IsVisible())
+do
+    local row = assert(rowFor(panel, member.name))
+    assert(row.name.fontSize == 16 and row.rank.fontSize == 16 and panel.headings.name.fontSize == 15)
+    assert(row.level.point[2] + row.level.width <= row.icon.point[2])
+    assert(row.icon.point[2] + row.icon.width <= row.class.point[2])
+    assert(row.note.point[2] + row.note.width <= row.width - row.actionGroup.width)
+end
 local compactHeight = panel.height
 assert(not panel.rules.shown and compactHeight < 300)
 click(panel.tabs.rules)
@@ -934,7 +945,8 @@ do
     assert(activity.entries[1].columns[3].text == "1")
     assert(not activity.entries[2].shown)
     assert(activity:GetHeight() == 138, "the journal should shrink for a one-row leaderboard")
-    assert(activity.previous.point[1] == "BOTTOMLEFT" and activity.personal.point[1] == "BOTTOMLEFT",
+    assert(activity.previous.point[1] == "BOTTOMRIGHT" and activity.previous.point[2] == activity
+        and activity.previous.point[4] == -59 and activity.personal.point[1] == "BOTTOMLEFT",
         "pagination and personal totals must follow the bottom of the journal")
     for index = 6, 13 do
         log[index] = { "quit", "Участник " .. index, nil, nil, 0, 0, 0, 1 }
@@ -1397,6 +1409,8 @@ do
     assert(stats.metrics[3].value.text == "≥ 1")
     assert(stats.metrics[4].value.text == "48.7" and stats.metrics[4].note.text == "По доступным данным")
     local hunter, mage, unknown = unpack(stats.entries)
+    assert(hunter.className.fontSize == 16 and hunter.total.fontSize == 16)
+    assert(stats.rangeSummary.width >= stats.classChart.width - 5 and stats.metrics[1].value.fontSize == 30)
     assert(hunter.className.text == "Охотник" and hunter.total.text == "2" and hunter.online.text == "1")
     assert(hunter.percent.text == "50.0%" and hunter.icon.shown and hunter.icon.coords[2] == 0.25)
     assert(hunter.icon.texture == "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes",
@@ -2063,8 +2077,23 @@ do
         near(panel.scale * panel.height, nativeHeight - 32)
         near(panel.scale * panel.point[4], x + 5)
         near(panel.scale * panel.point[5], 130 + nativeHeight - 28)
+        local right = 12
+        for _, button in ipairs(panel.tabOrder) do
+            near(button.point[4], right + 4)
+            assert(button.caption.fontSize == 16)
+            right = button.point[4] + button.width
+        end
+        near(right, panel.width - 16)
     end
     local rosterScale = panel.scale
+    occupiesWorkspace()
+    local statsCaption = panel.tabs.statistics.caption
+    statsCaption.GetUnboundedStringWidth = function() return 188 end
+    panel.tabs.rules.caption.GetUnboundedStringWidth = function() return secret end
+    assert(addon.Localization.Set("enUS"))
+    assert(panel.tabs.statistics.width >= 202)
+    assert(addon.Localization.Set("ruRU"))
+    statsCaption.GetUnboundedStringWidth = nil
     occupiesWorkspace()
     local originalX = panel.point[4]
     x = x + 24
@@ -2085,6 +2114,16 @@ do
     assert(stats.entries[10] and stats.entries[10]:IsShown())
     near(panel.scale, rosterScale)
     occupiesWorkspace()
+    local classWidth, levelWidth, rangeWidth = stats.classChart.width, stats.levelChart.width, stats.levelRange.trackWidth
+    nativeWidth, nativeHeight = 1050, 340
+    host.scripts.OnUpdate(host, 0.1)
+    occupiesWorkspace()
+    assert(stats.classChart.width > classWidth and stats.levelChart.width > levelWidth)
+    assert(stats.levelRange.trackWidth > rangeWidth and stats.entries[10].width == stats.classChart.width)
+    assert(stats.levelChart.point[2] + stats.levelChart.width <= panel.width - 19)
+    nativeWidth, nativeHeight = 814, 426
+    host.scripts.OnUpdate(host, 0.1)
+    assert(stats.classChart.width == classWidth and stats.levelChart.width == levelWidth)
     near(panel.scale * panel.point[4], x + 5)
     click(panel.tabs.roster)
     occupiesWorkspace()
@@ -2101,10 +2140,43 @@ do
     emit("UI_SCALE_CHANGED")
     occupiesWorkspace()
     assert(panel.rows[10]:IsShown())
+    nativeWidth, nativeHeight = 1100, 360
+    emit("DISPLAY_SIZE_CHANGED")
+    occupiesWorkspace()
+    near(panel.pageHost.contentWidth, panel.width)
     nativeWidth, nativeHeight = 814, 426
     emit("DISPLAY_SIZE_CHANGED")
     click(panel.tabs.journal)
     assert(panel.page == "journal" and host:IsShown())
+    log = {}
+    for index = 1, 13 do
+        log[index] = { "quit", ("Участник %s"):format(string.char(64 + index)), nil, nil, 0, 0, 0, index }
+    end
+    emit("GUILD_EVENT_LOG_UPDATE")
+    local journal = GuildRecruiterForeverActivity
+    click(journal.eventsTab)
+    assert(journal.capacity > 8 and journal.entries[9]:IsShown())
+    near(journal.entries[1].width, panel.width - 32)
+    near(journal.height, panel.height - 66)
+    click(journal.next)
+    assert(journal.page == 2 and journal.entries[1]:IsShown())
+    nativeHeight = 600
+    emit("DISPLAY_SIZE_CHANGED")
+    host.scripts.OnUpdate(host, 0.1)
+    assert(journal.capacity == 12 and journal.page == 1 and journal.entries[12]:IsShown(),
+        "resizing preserves access to the first previously visible entry")
+    journal.scripts.OnMouseWheel(journal, -1)
+    assert(journal.page == 2 and journal.entries[1]:IsShown() and not journal.entries[2]:IsShown())
+    nativeWidth, nativeHeight = 1100, 360
+    emit("DISPLAY_SIZE_CHANGED")
+    host.scripts.OnUpdate(host, 0.1)
+    near(journal.entries[1].width, panel.width - 32)
+    click(panel.tabs.rules)
+    assert(panel.ruleCaptions[2].width > 174)
+    assert(panel.ruleCaptions[2].point[3] > panel.ruleFields[2].point[3])
+    nativeWidth, nativeHeight = 814, 426
+    emit("DISPLAY_SIZE_CHANGED")
+    click(panel.tabs.journal)
     native:SetDisplayMode(idle)
     native:SelectClub(clubId)
     assert(panel:IsShown(), "refreshing the same native view must preserve the addon tab")

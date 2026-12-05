@@ -268,7 +268,7 @@ local function refresh()
     local previewLocale = valid and Locale.MessageLocale() or false
     if panel.previewLocale ~= previewLocale then
         panel.previewLocale = previewLocale
-        Locale.Font(panel.preview, 15, previewLocale or nil)
+        Locale.Font(panel.preview, panel.workspace and 17 or 15, previewLocale or nil)
     end
     if panel.previewRevision ~= revision then return end
     panel.preview:SetText(preview)
@@ -572,6 +572,7 @@ local function buildPanel()
     tinsert(UISpecialFrames, panel:GetName())
 
     local title = makeLabel(panel, 18)
+    panel.title = title
     title:SetPoint("TOPLEFT", 16, -14)
     title:SetTextColor(0.95, 0.91, 0.81)
     Locale.Bind(title, "Приветствие в гильдии")
@@ -638,6 +639,7 @@ local function buildPanel()
 
     editor:SetScript("OnEnterPressed", save)
     local saveButton = makeButton(panel, "Сохранить", 106, save)
+    panel.saveTemplate = saveButton
     saveButton:SetPoint("BOTTOMLEFT", 16, 14)
     panel.resetTemplate = makeButton(panel, "По умолчанию", 130, function() save(nil, true) end)
     panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38)
@@ -793,6 +795,50 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
     end
 end)
 
+local function arrangeWelcome(workspace)
+    local width = workspace and workspace.contentWidth or panelWidth
+    if panel.workspace == workspace then
+        if workspace and panel:GetWidth() ~= width then
+            panel:SetWidth(width)
+            panel.hint:SetWidth(width - 32)
+        end
+        return
+    end
+    addon.RecruitmentWindow.Dock(panel, workspace)
+    panel:SetSize(width, workspace and 245 or panelHeight)
+    panel.hint:SetWidth(workspace and width - 32 or panelWidth - 166)
+    local increase = workspace and 2 or 0
+    Locale.Font(panel.title, 18 + increase)
+    Locale.Font(panel.hint, 13 + increase)
+    Locale.Font(panel.length, 13 + increase)
+    Locale.Font(panel.status, 14 + increase)
+    Locale.Font(panel.editor, 14 + increase, panel.templateLocale)
+    Locale.Font(panel.preview, 15 + increase, panel.previewLocale or nil)
+    for _, button in ipairs({ panel.saveTemplate, panel.resetTemplate, panel.skip, panel.prepare }) do
+        Locale.Font(button:GetFontString(), 14 + increase)
+    end
+    panel.saveTemplate:SetWidth(workspace and 120 or 106)
+    panel.resetTemplate:SetWidth(workspace and 148 or 130)
+    panel.skip:SetWidth(workspace and 130 or 110)
+    panel.prepare:SetWidth(workspace and 172 or 150)
+    panel.previewSurface:SetShown(not not workspace)
+    panel.preview:ClearAllPoints()
+    panel.preview:SetPoint("TOPLEFT", workspace and 28 or 16, workspace and -123 or -115)
+    panel.preview:SetPoint("TOPRIGHT", workspace and -28 or -16, workspace and -123 or -115)
+    panel.resetTemplate:ClearAllPoints()
+    if workspace then panel.resetTemplate:SetPoint("LEFT", panel.saveTemplate, "RIGHT", 8, 0)
+    else panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38) end
+    if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
+    else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
+    panel.close:SetShown(not workspace)
+    if panel.recruitment then panel.recruitment:SetShown(not workspace) end
+    if panel.dragHeader then panel.dragHeader:EnableMouse(not workspace) end
+end
+
+function addon.ReflowDockedWelcome(workspace)
+    if panel and panel.workspace == workspace and panel:IsVisible() then arrangeWelcome(workspace) end
+end
+
 local function openWelcome(workspace)
     if not db then return false end
     if not workspace and addon.OpenGuildWorkspace then
@@ -803,23 +849,7 @@ local function openWelcome(workspace)
     if panel and panel:IsShown() and panel.workspace == workspace then return true end
     currentGuild()
     if not panel then buildPanel() end
-    if panel.workspace ~= workspace then
-        addon.RecruitmentWindow.Dock(panel, workspace)
-        panel:SetSize(workspace and workspace.contentWidth or panelWidth, workspace and 245 or panelHeight)
-        panel.hint:SetWidth(workspace and workspace.contentWidth - 32 or panelWidth - 166)
-        panel.previewSurface:SetShown(not not workspace)
-        panel.preview:ClearAllPoints()
-        panel.preview:SetPoint("TOPLEFT", workspace and 28 or 16, workspace and -123 or -115)
-        panel.preview:SetPoint("TOPRIGHT", workspace and -28 or -16, workspace and -123 or -115)
-        panel.resetTemplate:ClearAllPoints()
-        if workspace then panel.resetTemplate:SetPoint("BOTTOMLEFT", 130, 14)
-        else panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38) end
-        if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
-        else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
-        panel.close:SetShown(not workspace)
-        if panel.recruitment then panel.recruitment:SetShown(not workspace) end
-        if panel.dragHeader then panel.dragHeader:EnableMouse(not workspace) end
-    end
+    arrangeWelcome(workspace)
     if workspace then workspace.welcome = panel
     elseif addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
     refresh()
@@ -857,6 +887,6 @@ Locale.ObserveMessages(function()
     panel.templateLocale = locale
     panel.editor:SetText(panel.templateDrafts[locale] or model.GetWelcomeTemplate(db))
     if panel.templateLocale ~= locale or Locale.MessageLocale() ~= locale then return end
-    Locale.Font(panel.editor, 14, locale)
+    Locale.Font(panel.editor, panel.workspace and 16 or 14, locale)
     refresh()
 end)
