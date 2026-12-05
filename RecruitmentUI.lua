@@ -629,6 +629,7 @@ local function refresh()
     panel.saveAnnouncement:SetEnabled(publicSample ~= nil and publicText ~= publicSaved)
     panel.resetAnnouncement:SetEnabled(publicText ~= publicDefault or publicSaved ~= publicDefault)
     panel.generalNotice:SetText(state.announcementNotice or "")
+    panel.announcementLength:SetText(publicSample and L("%d / 255 байт"):format(#publicSample) or "")
     if isCandidate then
         if not paintPreview(panel.preview, selected and preview, selected and err, revision) then return end
     end
@@ -1759,9 +1760,9 @@ resizePanel = function(rowCount, candidateView)
     local previousMinimum = panel.minimumWorkspaceHeight
     local height = panelHeight
     if panel.settingsView:IsShown() then
-        height = panel.workspace and 292
+        height = panel.workspace and 369
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
-    elseif panel.generalView:IsShown() then height = panel.workspace and 344 or announcementHeight
+    elseif panel.generalView:IsShown() then height = panel.workspace and 378 or announcementHeight
     elseif panel.statisticsView:IsShown() then height = panel.workspace and 288 or statisticsHeight
     elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
@@ -2381,15 +2382,15 @@ local function build()
     panel.advancedView, panel.advancedHeight = advanced, 166
     advanced:SetSize(panelWidth, panel.advancedHeight)
     advanced:Hide()
-    panel.workspaceHeading = label(settingsView, "Оповещения и язык", 14, "TOPLEFT", 468, -108)
-    panel.workspaceHeading:SetTextColor(0.78, 0.73, 0.63)
-    panel.workspaceHeading:Hide()
-
-    settingsHeading("Поиск кандидатов", -108)
+    panel.searchHeading = settingsHeading("Поиск кандидатов", -108)
+    panel.notificationHeading = settingsHeading("Оповещения", -108)
     panel.pacingHeading = settingsHeading("Темп отправки", -230)
+    panel.languageHeading = settingsHeading("Язык и шаблоны", -230)
+    panel.notificationHeading:Hide()
     panel.pacingHeading:Hide()
+    panel.languageHeading:Hide()
     panel.settingsRules = {}
-    for index = 1, 2 do
+    for index = 1, 4 do
         local group = settingsView:CreateTexture(nil, "BACKGROUND")
         group:SetPoint("TOPLEFT", settingsView, "TOPLEFT", index == 1 and 18 or 468, -126)
         group:SetSize(420, 1)
@@ -2417,7 +2418,7 @@ local function build()
         editor:SetScript("OnEditFocusLost", saveManualPreferences)
     end
 
-    label(whisper, "Шаблон лички · {first}, {name}, {guild}", 14, "TOPLEFT", 18, -110)
+    panel.whisperLabel = label(whisper, "Шаблон лички · {first}, {name}, {guild}", 14, "TOPLEFT", 18, -110)
     panel.length = label(whisper, "", 13, "TOPRIGHT", -18, -110)
     panel.template = input(whisper, 379, 22, -134, 255)
     panel.template:SetScript("OnTextChanged", refresh)
@@ -2455,6 +2456,8 @@ local function build()
         return background
     end
     panel.whisperPreviewSurface = previewSurface(whisper, -175)
+    panel.whisperPreviewHeading = label(whisper, "Предпросмотр", 15, "TOPLEFT", 18, -175)
+    panel.whisperPreviewHeading:Hide()
     panel.saveWhisper = button(whisper, "Сохранить", 96, 306, -240, saveWhisper, true)
     panel.resetWhisper = button(whisper, "По умолчанию", 124, 176, -240, function() saveWhisper(nil, true) end)
     panel.whisperNotice = label(whisper, "", 13, "TOPLEFT", 18, -275)
@@ -2536,7 +2539,7 @@ local function build()
     end)
     panel.advancedToggle.indicator = label(panel.advancedToggle, "+", 14, "RIGHT", -8, 0)
     local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
-        label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
+        local title = label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
         local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
         menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
         menu:SetSize(384, 164)
@@ -2583,17 +2586,19 @@ local function build()
         refreshLanguage()
         Locale.Observe(refreshLanguage)
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
+        selector.settingLabel, selector.standaloneY = title, y
         return selector, menu
     end
     panel.language, panel.languageMenu = languagePicker("Язык интерфейса", -62, Locale.Get, Locale.Set)
     panel.messageLanguage, panel.messageLanguageMenu = languagePicker(
         "Набор шаблонов", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
     local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -124)
+    panel.templateHint = templateHint
     templateHint:SetWidth(384)
     templateHint:SetMaxLines(2)
     templateHint:SetTextColor(0.73, 0.69, 0.61)
 
-    panel.announcementEnabled = checkOption(general, "Публиковать в «Общем»", 18, -104, 384)
+    panel.announcementEnabled, panel.announcementEnabledCaption = checkOption(general, "Публиковать в «Общем»", 18, -104, 384)
     panel.announcementEnabled:SetScript("OnClick", function(self)
         local model, guildKey = state.model, state.guildKey
         local checked = self:GetChecked() == true
@@ -2648,6 +2653,10 @@ local function build()
     panel.announcementPreview:SetWidth(384)
     panel.announcementPreview:SetMaxLines(3)
     panel.generalPreviewSurface = previewSurface(general, -220)
+    panel.generalPreviewHeading = label(general, "Предпросмотр", 15, "TOPLEFT", 18, -220)
+    panel.generalPreviewHeading:Hide()
+    panel.announcementLength = label(general, "", 13, "TOPLEFT", 18, -275)
+    panel.announcementLength:Hide()
     panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -330)
     panel.announcementHistory:SetWidth(282)
     panel.announcementHistory:SetMaxLines(1)
@@ -2848,36 +2857,58 @@ local function arrangeRecruitment(workspace)
     for _, label in ipairs({ panel.preview, panel.status, panel.empty }) do
         label:SetWidth(workspace and width - 36 or detailListWidth)
     end
-    position(panel.template, whisper, 22, -134, 18, -136)
-    position(panel.whisperSet, whisper, 18, -165, 18, -253)
-    position(panel.example, whisper, 18, -186, 30, -185)
-    position(panel.resetWhisper, whisper, 176, -240, width - 244, -250)
-    position(panel.saveWhisper, whisper, 306, -240, width - 114, -250)
-    position(panel.whisperNotice, whisper, 18, -275, 18, -273)
-    position(panel.intervalLabel, general, 18, -144, 283, -111)
+    local leftWidth = math.floor((width - 56) * 0.53)
+    local rightX, rightWidth = 38 + leftWidth, width - 56 - leftWidth
+    local function layoutEditor(view, editor, caption, set, preview, surface, heading, bytes, reset, save, notice, public)
+        local y = public and -202 or -112
+        local originalY = public and -249 or -134
+        position(editor, view, 22, originalY, 18, y - 60)
+        position(caption, view, 18, public and -215 or -110, 18, y)
+        position(set, view, 18, public and -232 or -165, 18, y - 25)
+        position(reset, view, public and 278 or 176, public and -211 or -240, 18, y - 101)
+        position(save, view, 306, public and -324 or -240, 149, y - 101)
+        position(notice, view, 18, public and -348 or -275, 18, y - 132)
+        position(preview, view, 18, public and -280 or -186, rightX + 14, y - 44)
+        position(heading, view, 18, y, rightX + 14, y - 14)
+        editor:SetWidth(workspace and leftWidth or 379)
+        notice:SetWidth(workspace and leftWidth or (public and 280 or 384))
+        preview:SetWidth(workspace and rightWidth - 28 or 384)
+        preview:SetMaxLines(workspace and 5 or 3)
+        heading:SetShown(not not workspace)
+        surface:SetShown(not not workspace)
+        if workspace then
+            surface:ClearAllPoints()
+            surface:SetPoint("TOPLEFT", view, "TOPLEFT", rightX, y)
+            surface:SetSize(rightWidth, 142)
+            position(bytes, view, 18, -110, rightX + 14, y - 113)
+        elseif not public then
+            bytes:ClearAllPoints()
+            bytes:SetPoint("TOPRIGHT", view, "TOPRIGHT", -18, -110)
+        end
+    end
+    layoutEditor(whisper, panel.template, panel.whisperLabel, panel.whisperSet, panel.example,
+        panel.whisperPreviewSurface, panel.whisperPreviewHeading, panel.length, panel.resetWhisper,
+        panel.saveWhisper, panel.whisperNotice, false)
+    layoutEditor(general, panel.announcementTemplate, panel.announcementLabel, panel.announcementSet, panel.announcementPreview,
+        panel.generalPreviewSurface, panel.generalPreviewHeading, panel.announcementLength, panel.resetAnnouncement,
+        panel.saveAnnouncement, panel.generalNotice, true)
+    panel.announcementLength:SetShown(not not workspace)
+    panel.announcementEnabled:SetHitRectInsets(0, 26 - (workspace and leftWidth or 384), 0, 0)
+    panel.announcementEnabledCaption:SetWidth((workspace and leftWidth or 384) - 30)
+    position(panel.intervalLabel, general, 18, -144, rightX, -112)
+    local intervalWidth = math.min(100, (rightWidth - 18) / #Model.AnnouncementIntervals)
     for index, minutes in ipairs(Model.AnnouncementIntervals) do
         local interval = panel.announcementIntervals[minutes]
-        interval:SetWidth(workspace and 86 or 66)
-        position(interval, general, 118 + (index - 1) * 72, -134, 365 + (index - 1) * 92, -104)
+        interval:SetWidth(workspace and intervalWidth or 66)
+        position(interval, general, 118 + (index - 1) * 72, -134, rightX + (index - 1) * (intervalWidth + 6), -139)
     end
-    position(panel.announcementCountdown, general, 18, -178, 18, -140)
-    position(panel.announcementLabel, general, 18, -215, 18, -165)
-    position(panel.announcementSet, general, 18, -232, 18, -293)
-    position(panel.announcementTemplate, general, 22, -249, 18, -187)
-    position(panel.resetAnnouncement, general, 278, -211, width - 244, -290)
-    position(panel.announcementPreview, general, 18, -280, 30, -230)
-    position(panel.announcementHistory, general, 18, -330, 18, -312)
-    position(panel.saveAnnouncement, general, 306, -324, width - 114, -290)
-    position(panel.generalNotice, general, 18, -348, 360, -293)
-    for _, editor in ipairs({ panel.template, panel.announcementTemplate }) do
-        editor:SetWidth(workspace and width - 36 or 379)
-    end
-    for _, preview in ipairs({ panel.example, panel.announcementPreview }) do
-        preview:SetWidth(workspace and width - 60 or 384)
-    end
-    panel.whisperPreviewSurface:SetShown(not not workspace)
-    panel.generalPreviewSurface:SetShown(not not workspace)
-    panel.announcementRule:SetShown(not workspace)
+    position(panel.announcementCountdown, general, 18, -178, 18, -141)
+    position(panel.announcementHistory, general, 18, -330, 18, -169)
+    panel.announcementCountdown:SetWidth(workspace and leftWidth or 384)
+    panel.announcementHistory:SetWidth(workspace and leftWidth or 282)
+    panel.announcementRule:ClearAllPoints()
+    panel.announcementRule:SetPoint("TOPLEFT", general, "TOPLEFT", 18, workspace and -190 or -203)
+    panel.announcementRule:SetPoint("TOPRIGHT", general, "TOPRIGHT", -18, workspace and -190 or -203)
     panel.headerFill:SetHeight(93 + inset)
     if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
     else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
@@ -2885,18 +2916,23 @@ local function arrangeRecruitment(workspace)
     panel.dragHeader:EnableMouse(not workspace)
     panel.collapse:SetShown(not workspace)
     panel.advancedToggle:SetShown(not workspace)
-    panel.workspaceHeading:SetShown(not not workspace)
+    panel.notificationHeading:SetShown(not not workspace)
     panel.pacingHeading:SetShown(not not workspace)
+    panel.languageHeading:SetShown(not not workspace)
     panel.advancedRule:SetShown(not workspace)
     local settings = panel.settingsView
     local columnWidth = (width - 66) / 2
     local advancedX = 30 + columnWidth
-    position(panel.workspaceHeading, settings, 468, -108, advancedX + 18, -108)
-    for index, rule in ipairs(panel.settingsRules) do
+    for index, heading in ipairs({ panel.searchHeading, panel.notificationHeading, panel.pacingHeading, panel.languageHeading }) do
+        local x = index % 2 == 1 and 18 or advancedX + 18
+        local y = index <= 2 and -109 or -236
+        local rule = panel.settingsRules[index]
+        position(heading, settings, 18, -108, x, y)
+        heading:SetTextColor(workspace and 0.92 or 0.78, workspace and 0.86 or 0.73, workspace and 0.72 or 0.63)
         rule:SetShown(not not workspace)
         if workspace then
             rule:ClearAllPoints()
-            rule:SetPoint("TOPLEFT", settings, "TOPLEFT", index == 1 and 18 or advancedX + 18, -126)
+            rule:SetPoint("TOPLEFT", settings, "TOPLEFT", x, y - 21)
             rule:SetWidth(columnWidth)
         end
     end
@@ -2924,19 +2960,41 @@ local function arrangeRecruitment(workspace)
     advanced:ClearAllPoints()
     advanced:SetPoint("TOPLEFT", settings, "TOPLEFT", workspace and advancedX or 0,
         workspace and -101 or panel.advancedOffset)
-    local selectorWidth = workspace and columnWidth - 137 or 247
-    panel.language:SetWidth(selectorWidth)
-    panel.messageLanguage:SetWidth(selectorWidth)
-    panel.autoInviteCaption:SetWidth(workspace and math.floor(columnWidth / 2) - 42 or 165)
-    panel.showOnLoginCaption:SetWidth(workspace and math.floor(columnWidth / 2) - 42 or 147)
-    for _, row in ipairs({
-        { panel.perRoundLabel, 18, -14, -261 }, { panel.perRound, 180, -6, -253 },
-        { panel.delayLabel, 225, -14, -261 }, { panel.delay, 307, -6, -253 },
+    local selectorX = 184
+    local selectorWidth = workspace and columnWidth - selectorX + 18 or 247
+    for index, selector in ipairs({ panel.language, panel.messageLanguage }) do
+        local y = -164 - (index - 1) * 35
+        selector:SetWidth(selectorWidth)
+        position(selector, advanced, 155, selector.standaloneY, selectorX, y)
+        position(selector.settingLabel, advanced, 18, selector.standaloneY - 6, 18, y - 6)
+        selector.settingLabel:SetWidth(workspace and selectorX - 29 or 135)
+        local menu = index == 1 and panel.languageMenu or panel.messageLanguageMenu
+        menu:ClearAllPoints()
+        if workspace then menu:SetPoint("BOTTOMRIGHT", selector, "TOPRIGHT", 0, 4)
+        else menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, selector.standaloneY) end
+    end
+    position(panel.templateHint, advanced, 18, -124, 18, -236)
+    panel.templateHint:SetWidth(workspace and columnWidth or 384)
+    for index, option in ipairs({
+        { panel.autoInvite, panel.autoInviteCaption, 18, 195 },
+        { panel.showOnLogin, panel.showOnLoginCaption, 225, 177 },
     }) do
-        local control, x, standaloneY, dockY = unpack(row)
+        local control, caption, x, hitWidth = unpack(option)
+        local y = -36 - (index - 1) * 35
+        position(control, advanced, x, -36, 18, y)
+        position(caption, advanced, x + 30, -43, 48, y - 7)
+        hitWidth = workspace and columnWidth or hitWidth
+        caption:SetWidth(hitWidth - 30)
+        control:SetHitRectInsets(0, 26 - hitWidth, 0, 0)
+    end
+    for _, row in ipairs({
+        { panel.perRoundLabel, 18, -14, 18, -275 }, { panel.perRound, 180, -6, 184, -267 },
+        { panel.delayLabel, 225, -14, 18, -309 }, { panel.delay, 307, -6, 184, -301 },
+    }) do
+        local control, x, standaloneY, dockX, dockY = unpack(row)
         local parent = workspace and settings or advanced
         control:SetParent(parent)
-        position(control, parent, x, standaloneY, x, dockY)
+        position(control, parent, x, standaloneY, dockX, dockY)
     end
     advanced:SetShown(not not workspace or panel.standaloneAdvanced == true)
     return true
