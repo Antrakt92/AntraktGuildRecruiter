@@ -7,6 +7,7 @@ local english = {
     ["Интервал"] = "Interval",
     ["%d мин"] = "%d min",
     ["Общий чат"] = "General chat",
+    ["Все уровни"] = "All levels",
     ["Только просмотр"] = "View only",
     ["Журнал контактов"] = "Contact history",
     ["Темп отправки"] = "Whisper cadence",

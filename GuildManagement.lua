@@ -1738,7 +1738,8 @@ local classChartWidth, levelChartWidth = 444, 432
 local chartTop, chartBottom = 86, 5
 local plotBase, plotHeight, levelColumn = 106, 68, 61
 local levelOnlineY, levelPercentY = -129, -148
-local activityTop, activityHeight = 173, 96
+local activityTop, activityHeight = 173, 108
+local activityColors = { { 0.63, 0.80, 0.61 }, { 0.91, 0.70, 0.40 }, { 0.52, 0.49, 0.43 } }
 
 local function rightLabel(parent, x, y, width, text, font)
     local item = label(parent, x, y, width, text, font)
@@ -1905,7 +1906,7 @@ local function createClassRow(parent, index)
     row.total = rightLabel(row, 296, -2, 43)
     row.online = rightLabel(row, 345, -2, 43)
     row.online:SetTextColor(0.68, 0.81, 0.67)
-    row.percent = rightLabel(row, 395, -2, 44)
+    row.percent = rightLabel(row, 390, -2, 54)
     row.percent:SetTextColor(0.71, 0.67, 0.60)
     for _, field in ipairs({ row.className, row.total, row.online, row.percent }) do Locale.Font(field, 16) end
     local track = row:CreateTexture(nil, "ARTWORK")
@@ -1928,21 +1929,32 @@ local function levelCaption(parent, y)
 end
 
 local function createLevelColumn(parent, index)
-    local column = chartSection(parent, 57 + (index - 1) * levelColumn, 0, levelColumn, 168)
+    local column = CreateFrame("Button", nil, parent)
+    column:SetPoint("TOPLEFT", 57 + (index - 1) * levelColumn, -26)
+    column:SetSize(levelColumn, 142)
+    column.selected = column:CreateTexture(nil, "BACKGROUND")
+    column.selected:SetAllPoints()
+    column.selected:SetColorTexture(0.73, 0.56, 0.31, 0.17)
+    column.selected:Hide()
+    local hover = column:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(0.73, 0.56, 0.31, 0.12)
     column.bar = column:CreateTexture(nil, "ARTWORK")
-    column.bar:SetPoint("BOTTOM", column, "TOP", 0, -plotBase)
-    column.bar:SetWidth(19)
+    column.bar:SetPoint("BOTTOM", column, "TOP", 0, 26 - plotBase)
+    column.bar:SetWidth(23)
     column.bar:SetColorTexture(index == 1 and 0.85 or 0.60, index == 1 and 0.67 or 0.54, index == 1 and 0.39 or 0.43, 1)
     column.total = levelCaption(column, 0)
-    column.className = levelCaption(column, -plotBase - 3)
-    column.online = levelCaption(column, levelOnlineY)
+    column.className = levelCaption(column, 26 - plotBase - 3)
+    column.online = levelCaption(column, 26 + levelOnlineY)
     column.online:SetTextColor(0.68, 0.81, 0.67)
-    column.percent = levelCaption(column, levelPercentY)
+    column.percent = levelCaption(column, 26 + levelPercentY)
     column.percent:SetTextColor(0.71, 0.67, 0.60)
     return column
 end
 
-local function paintLevelColumn(column, band, total, maximum)
+local function paintLevelColumn(column, band, total, maximum, selected)
+    column.band = band
+    column.selected:SetShown(selected)
     local height = maximum > 0 and math.floor(plotHeight * band.total / maximum + 0.5) or 0
     column.bar:SetHeight(math.max(1, height))
     column.bar:SetShown(band.total > 0)
@@ -1954,6 +1966,33 @@ local function paintLevelColumn(column, band, total, maximum)
     column.online:SetText(tostring(band.online))
     column.percent:SetText(total and ("%.1f%%"):format(100 * band.total / total) or "—")
     column.percent:SetShown(total ~= nil)
+end
+
+local function selectLevelRange(frame, minimum, maximum)
+    if not frame:IsVisible() or frame.roster ~= roster then return end
+    local range = frame.levelRange
+    if range.dragging or (range.minimum == minimum and range.maximum == maximum) then return end
+    range.minimum, range.maximum = minimum, maximum
+    paintLevelRange(range)
+    renderClasses()
+end
+
+local function paintActivity(activity, active, inactive, unknown)
+    local counts, total = { active, inactive, unknown }, active + inactive + unknown
+    local width, offset = activity:GetWidth(), 0
+    for index, value in ipairs(counts) do
+        local count, segment = activity.counts[index], activity.segments[index]
+        local share = total > 0 and value / total or 0
+        count.value:SetText(tostring(value))
+        count.share:SetText(share > 0 and ("%.1f%%"):format(share * 100) or "0%")
+        count:SetShown(index ~= 3 or value > 0)
+        segment:SetShown(share > 0)
+        if share > 0 then
+            segment:SetPoint("LEFT", activity.track, "LEFT", offset, 0)
+            segment:SetWidth(width * share)
+            offset = offset + width * share
+        end
+    end
 end
 
 local function paintChartRow(row, name, group, total, maximum, r, g, b)
@@ -2001,11 +2040,12 @@ local function arrangeStatColumns(frame, width)
         range.trackWidth = 248 + leftExtra
         range.track:SetWidth(range.trackWidth)
         anchorChartLeft(range.value, 378 + leftExtra, -30)
+        anchorChartLeft(frame.resetLevels, 326 + leftExtra, 0)
         paintLevelRange(range)
         local headings = frame.classHeadings
         anchorChartLeft(headings.total, 283 + leftExtra, -68)
         anchorChartLeft(headings.online, 344 + leftExtra, -68)
-        anchorChartLeft(headings.percent, 395 + leftExtra, -68)
+        anchorChartLeft(headings.percent, 390 + leftExtra, -68)
         local rightX = 504 + leftExtra
         frame.levelChart:SetWidth(levelChartWidth + rightExtra)
         anchorChartLeft(frame.levelChart, rightX, -chartsTop)
@@ -2065,6 +2105,7 @@ renderClasses = function()
     local denominator = statistics.complete and total or nil
     local levelDenominator = statistics.unknownLevel == 0 and denominator or nil
     local narrowed = range.minimum > 1 or range.maximum < Statistics.MaxLevel
+    frame.resetLevels:SetShown(hasLevels and narrowed)
     local classDenominator = denominator
     local rangeSummary = ""
     if narrowed then
@@ -2103,11 +2144,6 @@ renderClasses = function()
     local activity = frame.activityPeriod
     activity:SetShown(hasMembers)
     if hasMembers then
-        local active, inactive, unknown = Statistics.ActivityInWindow(statistics, activity.days)
-        activity.counts[1].value:SetText(tostring(active))
-        activity.counts[2].value:SetText(tostring(inactive))
-        activity.counts[3].value:SetText(tostring(unknown))
-        activity.counts[3]:SetShown(unknown > 0)
         for days, preset in pairs(activity.presets) do preset:SetEnabled(days ~= activity.days) end
     end
     frame.classChart:SetShown(hasMembers)
@@ -2120,6 +2156,7 @@ renderClasses = function()
     if panel.readOnly or not inCombat() then
         leftExtra, rightExtra = arrangeStatColumns(frame, math.max(windowWidth, panel:GetWidth()))
     end
+    if hasMembers then paintActivity(activity, Statistics.ActivityInWindow(statistics, activity.days)) end
     for index, group in ipairs(classes) do
         local row = frame.entries[index]
         if not row then
@@ -2134,7 +2171,7 @@ renderClasses = function()
             row.track:SetWidth(row.barWidth)
             anchorChartLeft(row.total, 296 + leftExtra, -2)
             anchorChartLeft(row.online, 345 + leftExtra, -2)
-            anchorChartLeft(row.percent, 395 + leftExtra, -2)
+            anchorChartLeft(row.percent, 390 + leftExtra, -2)
         end
         row:SetEnabled(panel.readOnly or not inCombat())
         renderClassRow(row, group, classDenominator, classMaximum)
@@ -2148,18 +2185,27 @@ renderClasses = function()
         local column = frame.levelEntries[index]
         if not column then
             column = createLevelColumn(frame.levelChart, index)
+            column:SetScript("OnClick", function(self)
+                local band = self.band
+                if not band then return end
+                if range.minimum == band.min and range.maximum == band.max then
+                    selectLevelRange(frame, 1, Statistics.MaxLevel)
+                else
+                    selectLevelRange(frame, band.min, band.max)
+                end
+            end)
             frame.levelEntries[index] = column
         end
         if column.layoutExtra ~= rightExtra and (panel.readOnly or not inCombat()) then
             column.layoutExtra = rightExtra
             local columnWidth = levelColumn + rightExtra / #statistics.levels
-            anchorChartLeft(column, 57 + (index - 1) * columnWidth, 0)
+            anchorChartLeft(column, 57 + (index - 1) * columnWidth, -26)
             column:SetWidth(columnWidth)
             for _, caption in ipairs({ column.total, column.className, column.online, column.percent }) do
                 caption:SetWidth(columnWidth)
             end
         end
-        paintLevelColumn(column, band, levelDenominator, levelMaximum)
+        paintLevelColumn(column, band, levelDenominator, levelMaximum, range.minimum == band.min and range.maximum == band.max)
         if not ownsRender() then return end
     end
     local chartHeight = math.max(hasMembers and activityTop + activityHeight or 0,
@@ -2176,6 +2222,12 @@ local function buildActivityPeriod(frame)
     local section = chartSection(frame, 504, -chartsTop - activityTop, levelChartWidth, activityHeight)
     Window.Rule(section, 0, 0, 2)
     section.days, section.presets, section.counts = 7, {}, {}
+    section.segments = {}
+    section.track = section:CreateTexture(nil, "BACKGROUND")
+    section.track:SetPoint("TOPLEFT", 0, -98)
+    section.track:SetPoint("TOPRIGHT", 0, -98)
+    section.track:SetHeight(6)
+    section.track:SetColorTexture(0.22, 0.20, 0.17, 1)
     label(section, 0, -5, 268, "Активность", "GameFontNormalLarge")
     local edit = input(section, 258, -26, 46, 3)
     section.edit = edit
@@ -2217,10 +2269,16 @@ local function buildActivityPeriod(frame)
         count.value = label(count, 0, -16, 126, "", "GameFontNormalLarge")
         count.value:SetHeight(26)
         Locale.Font(count.value, 22)
+        count.share = label(count, 67, -21, 65)
+        local color = activityColors[index]
+        count.value:SetTextColor(unpack(color))
+        count.share:SetTextColor(unpack(color))
+        local segment = section:CreateTexture(nil, "ARTWORK")
+        segment:SetHeight(6)
+        segment:SetColorTexture(color[1], color[2], color[3], 1)
+        section.segments[index] = segment
         section.counts[index] = count
     end
-    section.counts[1].value:SetTextColor(0.72, 0.83, 0.69)
-    section.counts[2].value:SetTextColor(0.92, 0.77, 0.52)
     return section
 end
 
@@ -2246,12 +2304,16 @@ local function buildClasses()
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
         label(frame.classChart, 0, -30, 105, "Уровни")
         frame.levelRange = createLevelRange(frame.classChart)
+        frame.resetLevels = button(frame.classChart, 326, 0, 118, "Все уровни", function()
+            selectLevelRange(frame, 1, Statistics.MaxLevel)
+        end)
+        frame.resetLevels:Hide()
         frame.rangeSummary = label(frame.classChart, 0, -50, classChartWidth - 5, nil, "GameFontNormal")
         Locale.Font(frame.rangeSummary, 15)
         frame.classHeadings = {
             total = rightLabel(frame.classChart, 283, -68, 56, "Всего", "GameFontNormal"),
             online = rightLabel(frame.classChart, 344, -68, 44, "Онлайн", "GameFontNormal"),
-            percent = rightLabel(frame.classChart, 395, -68, 44, "%", "GameFontNormal"),
+            percent = rightLabel(frame.classChart, 390, -68, 54, "%", "GameFontNormal"),
         }
         Window.Rule(frame.classChart, 0, 0, -84)
         frame.emptyClasses = label(frame.classChart, 4, -chartTop - 2, 430, "По выбранным фильтрам участников нет.")
