@@ -3823,7 +3823,11 @@ end
 do
     guild, clubID, guildMembership = "Guild for Local Scan Measurement", 12101, true
     combat, activeEdit, chatLocked, instanceType, zone = false, nil, false, "none", "Westfall"
-    byClub[tostring(clubID)] = { minimum = 1, maximum = 30, localZone = true, announcementEnabled = false }
+    byClub[tostring(clubID)] = { minimum = 1, maximum = 30, localZone = true, announcementEnabled = false,
+        contactInterval = "day", statistics = { startedAt = GetServerTime() - 300, whispers = 12 }, history = {
+            ["recent test contact"] = { name = "Recent Test Contact", contactedAt = GetServerTime() - 120 },
+            ["older test contact"] = { name = "Older Test Contact", contactedAt = GetServerTime() - 172800 },
+        } }
     emit("PLAYER_GUILD_UPDATE")
     assert(addon.OpenRecruitment("settings"))
     advance(20)
@@ -3855,6 +3859,15 @@ do
     workspace.contentHeight = 400
     addon.ReflowDockedRecruitment(workspace)
     assert(panel.height == 400 and not panel.rows[13]:IsShown(), "shrinking the guild window hides overflow rows")
+    assert(addon.OpenRecruitment("statistics", nil, workspace))
+    equal(panel.statSession[1]:GetText(), "0")
+    equal(panel.statValues[1]:GetText(), "12")
+    equal(panel.statValues[4]:GetText(), "49")
+    equal(panel.statScanned:GetText(), "49")
+    equal(panel.statValues[5]:GetText(), "2")
+    equal(panel.statValues[7]:GetText(), "1")
+    assert(panel.cooldownFill:IsShown() and panel.cooldownFill.width == panel.cooldownTrack.width / 2)
+
     assert(addon.OpenRecruitment("settings", nil, workspace))
     assert(panel.notificationHeading:IsShown() and panel.languageHeading:IsShown())
     assert(panel.perRound.point[5] < panel.minimum.point[5] and panel.language.point[5] < panel.autoInvite.point[5])
@@ -3872,6 +3885,9 @@ do
     panel.announcementTemplate:SetText(announcement)
 
     addon.ResizeGuildWorkspace = resize
+    assert(addon.OpenRecruitment("statistics"))
+    equal(panel.statValues[1]:GetText(), "0 / 12")
+    assert(not panel.statSession[1]:IsShown() and not panel.cooldownFill:IsShown() and not panel.statRows[9]:IsShown())
     assert(addon.OpenRecruitment("settings"))
     assert(not panel.notificationHeading:IsShown() and not panel.announcementLength:IsShown())
     zone = "Duskwood"
