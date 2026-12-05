@@ -218,7 +218,7 @@ end
 local compactHeight = panel.height
 assert(not panel.rules.shown and compactHeight < 300)
 click(panel.tabs.rules)
-assert(panel.rules.shown and panel.height < compactHeight and not panel.rosterView.shown)
+assert(panel.rules.shown and panel.height <= 466 and not panel.rosterView.shown)
 click(panel.tabs.roster)
 assert(not panel.rules.shown and panel.height == compactHeight and panel.rosterView.shown)
 assert(not panel.command and not panel.startReview and not panel.executeReview)
@@ -430,8 +430,14 @@ remove.scripts.PostClick(remove)
 advance(5)
 assert(rowFor(panel, member.name) and panel.actionStatus.text:find("не подтвердила", 1, true))
 
+local function ruleRow(rank)
+    for _, row in ipairs(panel.rules.rows) do
+        if row.rank == rank and row:IsShown() then return row end
+    end
+end
+
 local function setRule(index, value)
-    local field = panel.ruleFields[index]
+    local field = assert(ruleRow("Участник")).fields[index]
     field.scripts.OnEditFocusGained(field)
     field:SetText(tostring(value))
     field.scripts.OnEditFocusLost(field)
@@ -440,14 +446,20 @@ end
 click(panel.filters[1])
 click(assert(rowFor(panel, member.name)))
 click(panel.tabs.rules)
-assert(panel.ruleRank.text == "Участник")
+assert(ruleRow("Глава") and ruleRow("Участник"), "all available ranks are editable in the same list")
 setRule(1, 7)
 setRule(2, 3)
 setRule(3, 12)
-assert(panel.ruleFields[3]:GetText() == "12")
+assert(ruleRow("Участник").fields[3]:GetText() == "12")
 setRule(3, "")
-assert(panel.ruleFields[3]:GetText() == "")
+assert(ruleRow("Участник").fields[3]:GetText() == "")
 assert(GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].offline == nil)
+assert(ruleRow("Участник").inherited:GetText():find("общий", 1, true))
+local cancelField = ruleRow("Участник").fields[1]
+cancelField.scripts.OnEditFocusGained(cancelField)
+cancelField:SetText("123")
+cancelField.scripts.OnEscapePressed(cancelField)
+assert(cancelField:GetText() == "7" and GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].tenure == 7)
 setRule(3, 0)
 click(panel.tabs.roster)
 click(panel.filters[3])
@@ -818,8 +830,7 @@ panel.search:SetText(self.name)
 panel.search.scripts.OnTextChanged()
 click(assert(rowFor(panel, self.name)))
 click(panel.tabs.rules)
-assert(panel.ruleRank.text == "Глава")
-local tenureField = panel.ruleFields[1]
+local tenureField = assert(ruleRow("Глава")).fields[1]
 tenureField.scripts.OnEditFocusGained(tenureField)
 tenureField:SetText("123")
 local canReadMembership = IsInGuild
@@ -2227,8 +2238,29 @@ do
     host.scripts.OnUpdate(host, 0.1)
     near(journal.entries[1].width, panel.width - 32)
     click(panel.tabs.rules)
-    assert(panel.ruleCaptions[2].width > 174)
-    assert(panel.ruleCaptions[2].point[3] > panel.ruleFields[2].point[3])
+    near(panel.rules:GetHeight(), panel.height - 66)
+    assert(panel.rules.headings[2].width > 174)
+    local firstRule = panel.rules.rows[1]
+    near(panel.rules.headings[2].point[2], 16 + firstRule.fields[2].point[2])
+    assert(firstRule.name:GetText() == "Глава", "rules follow the in-game rank order")
+    local getCount, getRank = GuildControlGetNumRanks, GuildControlGetRankName
+    GuildControlGetNumRanks = function() return 12 end
+    GuildControlGetRankName = function(order) return order <= 4 and getRank(order) or "Rank " .. order end
+    emit("GUILD_ROSTER_UPDATE")
+    assert(panel.rules.scroll.shown and panel.rules.rows[1].rank == "Глава")
+    panel.rules.scripts.OnMouseWheel(panel.rules, -1)
+    assert(panel.rules.rows[1].rank == "Новобранец")
+    click(panel.rules.next)
+    assert(panel.rules.rows[panel.rules.capacity].rank == "Rank 12")
+    local lastField = panel.rules.rows[panel.rules.capacity].fields[3]
+    lastField.scripts.OnEditFocusGained(lastField)
+    lastField:SetText("18")
+    lastField.scripts.OnEditFocusLost(lastField)
+    assert(GuildWelcomeForeverDB.guildManagement[tostring(clubId)].rules["Rank 12"].offline == 18)
+    GuildControlGetNumRanks, GuildControlGetRankName = getCount, getRank
+    emit("GUILD_ROSTER_UPDATE")
+    assert(panel.rules.rows[1].rank == "Глава" and not panel.rules.scroll.shown)
+
     nativeWidth, nativeHeight = 814, 426
     emit("DISPLAY_SIZE_CHANGED")
     click(panel.tabs.journal)
