@@ -116,7 +116,9 @@ end
 function CreateFrame(_, name, parent, template)
     local frame = setmetatable({ name = name, parent = parent, scripts = {}, events = {} }, {
         __index = function(_, key)
-            if key == "entry" or key == "rankBy" then return nil end
+            if key == "entry" or key == "rankBy" or key == "openJournal"
+                or key == "openManagement" or key == "openWelcome" or key == "guildHeading"
+                or key == "guildRule" then return nil end
             return methods[key] or noop
         end,
     })
@@ -3839,6 +3841,21 @@ do
     GetRealZoneText = originalZone
     equal(panel.sessionMetrics[1].text, addon.Localization.Text("Очередь %d"):format(49))
     equal(zoneReads, 1, "one status paint observes the zone once for all candidates")
+    local workspace = CreateFrame("Frame", nil, UIParent)
+    workspace.contentWidth, workspace.contentHeight = 956, 630
+    local resize = addon.ResizeGuildWorkspace
+    addon.ResizeGuildWorkspace = function() end
+    assert(addon.OpenRecruitment("candidates", nil, workspace))
+    assert(panel.rows[13]:IsShown() and panel.height == 630, "tall guild windows render additional candidate rows")
+    local actionAnchor = panel.primary.point[3]
+    click(panel.next)
+    assert(panel.rows[1]:IsShown() and panel.primary.point[3] == actionAnchor,
+        "moving to the end of the list keeps actions in place")
+    workspace.contentHeight = 400
+    addon.ReflowDockedRecruitment(workspace)
+    assert(panel.height == 400 and not panel.rows[13]:IsShown(), "shrinking the guild window hides overflow rows")
+    addon.ResizeGuildWorkspace = resize
+    assert(addon.OpenRecruitment("settings"))
     zone = "Duskwood"
     panel.scripts.OnUpdate(panel, 0.6)
     equal(panel.sessionMetrics[1].text, addon.Localization.Text("Очередь %d"):format(0))

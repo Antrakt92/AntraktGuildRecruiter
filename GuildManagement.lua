@@ -6,7 +6,6 @@ local Window = addon.RecruitmentWindow
 local Statistics = addon.GuildStatistics
 local isSecret = issecretvalue or function() return false end
 local day, pageSize = 86400, 8
-local maxRosterRows = 12
 local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
@@ -20,7 +19,8 @@ local rosterListTop, rosterRowHeight, rosterFooterHeight, rosterPadding = 153, 2
 -- Reserve space for the full class chart to keep the shared header in place.
 local maximumHeight = 466
 local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 678, 774, 63
-local journalTop, journalRowHeight, journalFooterHeight, maxJournalRows = 77, 25, 36, 12
+local journalTop, journalRowHeight, listFooterHeight = 77, 25, 36
+local listView = {}
 local rosterColumns = {
     { "name", 4, 161, "Участник" }, { "level", 170, 35, "Ур." },
     { "class", 229, 100, "Класс" }, { "rank", 334, 106, "Ранг" },
@@ -51,7 +51,7 @@ local settingsRank, rankFilter, journalGuild, journalRequestedAt
 local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
 local journalActivity, activityWindow, journalReadRetried, journalDispatchRetried, journalNeedsRoster, renderActivity
 local badgeWantsJournal
-local historyIndex = 1
+local historyOffset = 0
 local snapshotGeneration = 0
 
 local promote = { command = "/gpromote", rankStep = -1, permission = "CanGuildPromote", label = "Повышение" }
@@ -317,7 +317,7 @@ local function noteAction(action, member, now)
     local history = profile.history
     table.insert(history, 1, { name = member.name, action = action.label, at = now })
     if #history > 30 then history[31] = nil end
-    historyIndex = 1
+    historyOffset = 0
 end
 
 local function updateTenure(member, saved, now)
@@ -341,7 +341,7 @@ local function snapshot()
         guild, profile, selection, observations, knownIds, removedIds, offset = key, nil, nil, {}, {}, {}, 0
         membershipEvents, classFilter, classLevelFilter = {}, nil, nil
         pendingAction, actionStatus, settingsRank, rankFilter, journalGuild = nil, nil, nil, nil, nil
-        journalRequestedAt, journalLastAttemptAt, historyIndex = nil, nil, 1
+        journalRequestedAt, journalLastAttemptAt, historyOffset = nil, nil, 0
         journalForceGuild, journalForceWait = nil, nil
         journalActivity, journalReadRetried, journalDispatchRetried, journalNeedsRoster = nil, nil, nil, nil
         if key then
@@ -879,9 +879,9 @@ end
 local function layoutFooter(visibleRows)
     local listHeight = math.max(1, visibleRows) * rosterRowHeight
     if inCombat() and not panel.readOnly then return end
-    panel.wheelArea:SetHeight(listHeight)
+    panel.wheelArea:SetHeight(nativeGuild.active and panel:GetHeight() - rosterListTop - rosterFooterHeight - rosterPadding or listHeight)
     panel.footer:SetHeight(rosterFooterHeight)
-    sizePage("roster", rosterListTop + listHeight + rosterFooterHeight + rosterPadding)
+    sizePage("roster", nativeGuild.active and maximumHeight or rosterListTop + listHeight + rosterFooterHeight + rosterPadding)
 end
 
 local function tenureText(member)
@@ -963,17 +963,11 @@ local function render()
             end
         end
         setRuleFields()
+        panel.rules:SetHeight(nativeGuild.active and panel:GetHeight() - pageTop or 112)
         sizePage("rules", pageTop + 112)
         return
     elseif panel.page == "history" then
-        local count = profile and math.min(#profile.history, 30) or 0
-        local last = profile and profile.history[historyIndex]
-        panel.history:SetText(type(last) == "table" and type(last.name) == "string" and type(last.action) == "string"
-            and integer(last.at, 1, timestamp() or 0)
-            and (("%d/%d · %s · %s · %s"):format(historyIndex, count, calendarDate(last.at), L(last.action), last.name))
-            or L("Нет записей."))
-        panel.historyNext:SetShown(count > 1)
-        sizePage("history", pageTop + 46)
+        listView.renderHistory()
         return
     elseif panel.page ~= "roster" then return end
     local permissions = {}
@@ -992,6 +986,9 @@ local function render()
     if not selected then selection = nil end
     local combat = inCombat()
     if roster ~= checkedRoster then return end
+    if not combat or panel.readOnly then
+        for index = #panel.rows + 1, math.min(visibleCapacity, #rows) do panel.addRosterRow(index) end
+    end
     local appearanceByClass = {}
     local showPromotion = filter == "promote"
     panel.headings.suggested:SetShown(showPromotion)
@@ -1259,6 +1256,74 @@ local function button(parent, x, y, width, text, click, secureTemplate, danger)
     return item
 end
 
+function listView.buildScroll(frame, top, refreshList)
+    local function move(amount)
+        local nextOffset = math.max(0, math.min(frame.offset + amount, frame.maxOffset or 0))
+        if nextOffset == frame.offset then return end
+        frame.offset = nextOffset
+        refreshList()
+    end
+    frame.offset, frame.capacity = 0, pageSize
+    frame.paging = label(frame, 0, 0, 98)
+    frame.paging:SetJustifyH("RIGHT")
+    frame.paging:ClearAllPoints()
+    frame.paging:SetPoint("BOTTOMRIGHT", -102, 10)
+    frame.previous = button(frame, 0, 0, 37, "‹", function() move(-frame.capacity) end)
+    frame.next = button(frame, 0, 0, 37, "›", function() move(frame.capacity) end)
+    frame.previous:ClearAllPoints()
+    frame.previous:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -59, 7)
+    frame.next:ClearAllPoints()
+    frame.next:SetPoint("BOTTOMRIGHT", -16, 7)
+    local scroll = CreateFrame("Slider", nil, frame)
+    frame.scroll = scroll
+    scroll:SetOrientation("VERTICAL")
+    scroll:SetWidth(8)
+    scroll:SetPoint("TOPRIGHT", -5, -top)
+    scroll:SetPoint("BOTTOMRIGHT", -5, listFooterHeight)
+    scroll:SetValueStep(1)
+    local track = scroll:CreateTexture(nil, "BACKGROUND")
+    track:SetAllPoints()
+    track:SetColorTexture(0.25, 0.22, 0.18, 0.65)
+    local thumb = scroll:CreateTexture(nil, "ARTWORK")
+    thumb:SetSize(8, 24)
+    thumb:SetColorTexture(0.64, 0.51, 0.34, 1)
+    scroll:SetThumbTexture(thumb)
+    scroll:EnableMouse(true)
+    scroll:SetScript("OnValueChanged", function(_, value)
+        if not frame.syncingScroll then move(frame.maxOffset - math.floor(value + 0.5) - frame.offset) end
+    end)
+    local function wheel(_, delta)
+        if delta ~= 0 then move(delta > 0 and -3 or 3) end
+    end
+    for _, widget in ipairs({ frame, scroll }) do
+        widget:EnableMouseWheel(true)
+        widget:SetScript("OnMouseWheel", wheel)
+    end
+end
+
+function listView.layoutScroll(frame, top, rowHeight, total)
+    local available = nativeGuild.active and panel:GetHeight() - pageTop
+    local capacity = available and math.max(1, math.floor((available - top - listFooterHeight) / rowHeight)) or pageSize
+    frame.capacity = capacity
+    frame.maxOffset = math.max(0, total - capacity)
+    frame.offset = math.min(frame.offset, frame.maxOffset)
+    frame.paging:SetText(total > 0 and ("%d–%d / %d"):format(frame.offset + 1,
+        math.min(frame.offset + capacity, total), total) or "0")
+    frame.paging:SetShown(total > 0)
+    frame.previous:SetShown(frame.maxOffset > 0)
+    frame.next:SetShown(frame.maxOffset > 0)
+    frame.previous:SetEnabled(frame.offset > 0)
+    frame.next:SetEnabled(frame.offset < frame.maxOffset)
+    frame.syncingScroll = true
+    frame.scroll:SetMinMaxValues(0, math.max(1, frame.maxOffset))
+    frame.scroll:SetValue(frame.maxOffset - frame.offset)
+    frame.scroll:SetShown(frame.maxOffset > 0)
+    frame.syncingScroll = false
+    local height = top + math.max(1, math.min(total, capacity)) * rowHeight + listFooterHeight
+    frame:SetHeight(available or height)
+    return height
+end
+
 local function configureActionButton(button, prepareClick, finishClick)
     button:RegisterForClicks("LeftButtonUp")
     button:SetAttribute("type1", "macro")
@@ -1378,14 +1443,14 @@ placeNativePanel = function()
     left, bottom = left + nativeSideInset, bottom + nativeBottomInset
     width, height = width - 2 * nativeSideInset, height - nativeTopInset - nativeBottomInset
     -- Reserve the normal page height so small lists and tab changes do not move the controls.
-    local requiredHeight = panel.page == "roster" and maximumHeight or math.max(maximumHeight, panel.pageHeight)
+    local fillsWorkspace = panel.page == "roster" or panel.page == "journal" or panel.page == "history"
+    local requiredHeight = fillsWorkspace and maximumHeight or math.max(maximumHeight, panel.pageHeight)
     local widthFit = width / windowWidth
     local fit = math.min(widthFit, height / requiredHeight)
     local scale = fit * hostScale / rootScale
     local x, y = left / fit, (bottom + height) / fit
     local logicalWidth, logicalHeight = fit == widthFit and windowWidth or width / fit, height / fit
-    local capacity = math.min(maxRosterRows, math.max(pageSize,
-        math.floor((logicalHeight - rosterListTop - rosterFooterHeight - rosterPadding) / rosterRowHeight)))
+    local capacity = math.max(pageSize, math.floor((logicalHeight - rosterListTop - rosterFooterHeight - rosterPadding) / rosterRowHeight))
     local widthChanged = math.abs(panel:GetWidth() - logicalWidth) >= 0.01
     local heightChanged = math.abs(panel:GetHeight() - logicalHeight) >= 0.01
     local rosterChanged = panel.rosterCapacity ~= capacity or widthChanged
@@ -1400,6 +1465,7 @@ placeNativePanel = function()
     if panel.pageHost.contentWidth ~= logicalWidth then
         panel.pageHost.contentWidth = logicalWidth
     end
+    panel.pageHost.contentHeight = logicalHeight - pageTop
     if widthChanged or heightChanged then panel.workspaceGeometryChanged = true end
     local position = nativeGuild.position
     if not position or position.scale ~= scale or position.x ~= x or position.y ~= y then
@@ -1585,20 +1651,11 @@ renderActivity = function()
             return a.name < b.name
         end)
     end
-    local capacity = pageSize
-    if nativeGuild.active then
-        capacity = math.min(maxJournalRows, math.max(pageSize,
-            math.floor((panel:GetHeight() - pageTop - journalTop - journalFooterHeight) / journalRowHeight)))
-    end
-    local oldCapacity = frame.capacity or pageSize
-    if oldCapacity ~= capacity then
-        frame.page = math.floor((frame.page - 1) * oldCapacity / capacity) + 1
-    end
-    frame.capacity = capacity
+    if frame.owner ~= owner then frame.owner, frame.offset = owner, 0 end
+    local height = listView.layoutScroll(frame, journalTop, journalRowHeight, #list)
+    for index = #frame.entries + 1, math.min(frame.capacity, #list) do frame.addRow(index) end
     arrangeJournal(frame, panel:GetWidth(), rankBy ~= nil)
-    local pages = math.max(1, math.ceil(#list / capacity))
     local statistics = #list > 0 and currentRoster and visibleData and rosterStatistics(currentRoster)
-    frame.page = math.max(1, math.min(frame.page, pages))
     local summary = L("Ждём данные журнала WoW. При необходимости нажми «Обновить».")
     if visibleData then
         summary = #list == 0 and L("В доступном журнале нет таких записей") or
@@ -1617,9 +1674,8 @@ renderActivity = function()
     frame.headings[2]:SetText(rankBy and L("Приглашения") or L("Действие"))
     frame.headings[3]:SetText(rankBy and L("Исключения") or L("Кого"))
     frame.headings[4]:SetText(rankBy and "" or L("Когда"))
-    local visible = 0
     for index, row in ipairs(frame.entries) do
-        local record = index <= capacity and list[(frame.page - 1) * capacity + index]
+        local record = index <= frame.capacity and list[frame.offset + index] or nil
         local first = record and byName[record.key or record.firstKey]
         local second = record and byName[record.secondKey]
         local firstLevel, firstAppearance = journalCharacter(first, statistics, appearances)
@@ -1629,7 +1685,6 @@ renderActivity = function()
         paintJournalCharacter(row.secondCharacter, secondLevel, secondAppearance)
         row:SetShown(record ~= nil)
         if record then
-            visible = visible + 1
             local age = record.age
             row.columns[1]:SetText(record.name or record.first or L("Неизвестно"))
             row.columns[2]:SetText(rankBy and tostring(record.invite) or L(activityLabels[record.kind]))
@@ -1639,25 +1694,20 @@ renderActivity = function()
                 or (age >= 3600 and (L("~%d ч. назад")):format(math.floor(age / 3600)) or L("Менее часа назад"))) or "")
         end
     end
-    frame.paging:SetText(("%d / %d"):format(frame.page, pages))
-    frame.previous:SetEnabled(frame.page > 1)
-    frame.next:SetEnabled(frame.page < pages)
-    local height = journalTop + math.max(1, visible) * journalRowHeight + journalFooterHeight
-    frame:SetHeight(nativeGuild.active and panel:GetHeight() - pageTop or height)
-    sizePage("journal", pageTop + height)
+    sizePage("journal", nativeGuild.active and maximumHeight or pageTop + height)
 end
 
 local function buildActivity()
     if not activityWindow then
         local frame = CreateFrame("Frame", not panel.readOnly and "GuildRecruiterForeverActivity" or nil, panel)
         frame:Hide()
-        frame:SetSize(windowWidth, journalTop + journalRowHeight + journalFooterHeight)
+        frame:SetSize(windowWidth, journalTop + journalRowHeight + listFooterHeight)
         frame:SetPoint("TOPLEFT", 0, -pageTop)
         frame:EnableMouse(true)
         frame.summary = label(frame, 16, -2, windowWidth - 32)
         Locale.Font(frame.summary, 16)
         local function choose(rankBy)
-            frame.rankBy, frame.page = rankBy, 1
+            frame.rankBy, frame.offset = rankBy, 0
             renderActivity()
         end
         frame.eventsTab = button(frame, 16, -26, 110, "События", function() choose(nil) end)
@@ -1675,15 +1725,15 @@ local function buildActivity()
             frame.personalStats:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -26)
             Locale.Font(frame.personalStats:GetFontString(), 16)
         end
-        frame.headings, frame.entries, frame.page, frame.revision = {}, {}, 1, 0
-        frame.capacity = pageSize
+        frame.headings, frame.entries, frame.revision = {}, {}, 0
         local left = { 16, 301, 464, 762 }
         local widths = { 279, 157, 292, 165 }
         for column, x in ipairs(left) do
             frame.headings[column] = label(frame, x, -56, widths[column], "", "GameFontNormal")
             Locale.Font(frame.headings[column], 16)
         end
-        for index = 1, maxJournalRows do
+        frame.addRow = function(index)
+            frame.layoutWidth = nil
             local row = CreateFrame("Frame", nil, frame)
             row:SetPoint("TOPLEFT", 16, -journalTop - (index - 1) * journalRowHeight)
             row:SetSize(windowWidth - 32, journalRowHeight - 1)
@@ -1708,22 +1758,7 @@ local function buildActivity()
             end
             frame.entries[index] = row
         end
-        frame.paging = label(frame, 592, 0, 50)
-        frame.previous = button(frame, 652, 0, 37, "‹", function() frame.page = frame.page - 1 renderActivity() end)
-        frame.next = button(frame, 695, 0, 37, "›", function() frame.page = frame.page + 1 renderActivity() end)
-        frame.previous:ClearAllPoints()
-        frame.previous:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -59, 7)
-        frame.next:ClearAllPoints()
-        frame.next:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 7)
-        frame.paging:ClearAllPoints()
-        frame.paging:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -102, 10)
-        frame:EnableMouseWheel(true)
-        frame:SetScript("OnMouseWheel", function(_, delta)
-            if delta ~= 0 then
-                frame.page = frame.page + (delta < 0 and 1 or -1)
-                renderActivity()
-            end
-        end)
+        listView.buildScroll(frame, journalTop, renderActivity)
         frame.personal = label(frame, 16, 0, 570)
         frame.personal:ClearAllPoints()
         frame.personal:SetPoint("BOTTOMLEFT", 16, 10)
@@ -1731,6 +1766,89 @@ local function buildActivity()
         activityWindow = frame
     end
     return activityWindow
+end
+
+do
+    local historyTop, historyRowHeight = 35, 25
+    local function arrangeHistoryRow(columns, width, verticalOffset)
+        local left = 0
+        for index, fraction in ipairs({ 0.50, 0.27, 0.23 }) do
+            local column = columns[index]
+            column:ClearAllPoints()
+            column:SetPoint("TOPLEFT", left + 6, verticalOffset)
+            column:SetWidth(width * fraction - 12)
+            left = left + width * fraction
+        end
+    end
+
+    function listView.buildHistory(parent)
+        local frame = CreateFrame("Frame", nil, parent)
+        frame:SetPoint("TOPLEFT", 0, -pageTop)
+        frame:SetPoint("TOPRIGHT", 0, -pageTop)
+        frame:Hide()
+        local header = CreateFrame("Frame", nil, frame)
+        header:SetPoint("TOPLEFT", 16, -5)
+        header:SetPoint("RIGHT", -16, 0)
+        header:SetHeight(22)
+        frame.headings, frame.entries = {}, {}
+        for index, key in ipairs({ "Участник", "Действие", "Когда" }) do
+            frame.headings[index] = label(header, 0, 0, 1, key, "GameFontNormal")
+            Locale.Font(frame.headings[index], 16)
+        end
+        frame.empty = label(frame, 22, -historyTop, 320, "Нет записей.")
+        Locale.Font(frame.empty, 16)
+        listView.buildScroll(frame, historyTop, function()
+            historyOffset = frame.offset
+            listView.renderHistory()
+        end)
+        return frame
+    end
+
+    function listView.renderHistory()
+        local frame = panel.historyView
+        local entries, now = profile and profile.history or {}, timestamp() or 0
+        local records = {}
+        for index = 1, math.min(#entries, 30) do
+            local entry = entries[index]
+            if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= ""
+                and type(entry.action) == "string" and integer(entry.at, 1, now) then
+                records[#records + 1] = entry
+            end
+        end
+        frame.offset = historyOffset
+        local height = listView.layoutScroll(frame, historyTop, historyRowHeight, #records)
+        historyOffset = frame.offset
+        local width = panel:GetWidth() - 32
+        arrangeHistoryRow(frame.headings, width, -2)
+        frame.empty:SetShown(#records == 0)
+        for index = #frame.entries + 1, math.min(frame.capacity, #records) do
+            local row = CreateFrame("Frame", nil, frame)
+            row:SetPoint("TOPLEFT", 16, -historyTop - (index - 1) * historyRowHeight)
+            row:SetHeight(historyRowHeight - 1)
+            local background = row:CreateTexture(nil, "BACKGROUND")
+            background:SetAllPoints()
+            Window.RowTint(background, index)
+            row.columns = {}
+            for column = 1, 3 do
+                row.columns[column] = label(row, 0, 0, 1)
+                Locale.Font(row.columns[column], 16)
+            end
+            frame.entries[index] = row
+        end
+        for index, row in ipairs(frame.entries) do
+            local entry = index <= frame.capacity and records[frame.offset + index] or nil
+            row:SetShown(entry ~= nil)
+            if entry then
+                row:SetWidth(width)
+                arrangeHistoryRow(row.columns, width, -3)
+                row.columns[1]:SetText(entry.name)
+                row.columns[2]:SetText(L(entry.action))
+                row.columns[3]:SetText(date("%d.%m.%Y  %H:%M", entry.at))
+            end
+        end
+        sizePage("history", nativeGuild.active and maximumHeight or pageTop + height)
+    end
+
 end
 
 local chartsTop, chartRowHeight = 77, 20
@@ -2363,14 +2481,14 @@ showPage = function(page, view)
     renderClasses()
     if page == "recruitment" or page == "welcome" then
         local content = page == "recruitment" and panel.pageHost.recruitment or panel.pageHost.welcome
-        sizePage(page, pageTop + content:GetHeight())
+        sizePage(page, pageTop + (content.minimumWorkspaceHeight or content:GetHeight()))
     end
     return true
 end
 
 function addon.ResizeGuildWorkspace(workspace, page, content)
     if nativeGuild.active and panel.pageHost == workspace and panel:IsShown() and panel.page == page then
-        sizePage(page, pageTop + content:GetHeight())
+        sizePage(page, pageTop + (content.minimumWorkspaceHeight or content:GetHeight()))
     end
 end
 local function buildRosterControls(frame, rosterView)
@@ -2560,7 +2678,8 @@ local function build(readOnly)
     wheelArea:SetScript("OnMouseWheel", scrollWithWheel)
     frame.wheelArea = wheelArea
     frame.rows = {}
-    for index = 1, maxRosterRows do
+    frame.addRosterRow = function(index)
+        frame.rosterWidth = nil
         local row = CreateFrame("Button", nil, rosterView)
         local y = -rosterListTop - (index - 1) * rosterRowHeight
         row:SetSize(windowWidth - 32, rosterRowHeight - 1)
@@ -2618,6 +2737,7 @@ local function build(readOnly)
         end)
         frame.rows[index] = row
     end
+    for index = 1, pageSize do frame.addRosterRow(index) end
     local footer = CreateFrame("Frame", nil, rosterView)
     footer:SetPoint("BOTTOMLEFT", 0, 5)
     footer:SetWidth(windowWidth)
@@ -2630,22 +2750,7 @@ local function build(readOnly)
     frame.previous:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -59, 0)
     frame.next:ClearAllPoints()
     frame.next:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -16, 0)
-    local history = CreateFrame("Frame", nil, frame)
-    history:SetSize(windowWidth, 46)
-    history:SetPoint("TOPLEFT", 0, -pageTop)
-    history:SetPoint("TOPRIGHT", 0, -pageTop)
-    history:Hide()
-    frame.historyView = history
-    frame.history = label(history, 16, -8, windowWidth - 165)
-    frame.history:SetPoint("TOPRIGHT", -149, -8)
-    Locale.Font(frame.history, 16)
-    frame.historyNext = button(history, windowWidth - 140, -5, 124, "Следующая ›", function()
-        local count = profile and math.min(#profile.history, 30) or 0
-        if count > 1 then historyIndex = historyIndex % count + 1 render() end
-    end)
-    frame.historyNext:ClearAllPoints()
-    frame.historyNext:SetPoint("TOPRIGHT", history, "TOPRIGHT", -16, -5)
-    Locale.Font(frame.historyNext:GetFontString(), 16)
+    frame.historyView = listView.buildHistory(frame)
     local rules = CreateFrame("Frame", nil, frame)
     rules:SetSize(windowWidth, 112)
     rules:SetPoint("TOPLEFT", 0, -pageTop)

@@ -15,6 +15,13 @@ local panelWidth, panelHeight = 420, 396
 local navigationHeight = 34
 local detailListTop, detailRowHeight, detailRowStep = 132, 22, 23
 local detailListWidth, candidateColumnGap = 384, 8
+
+local function detailCapacity(frame, candidateView)
+    local height = frame.workspace and frame.workspace.contentHeight
+    local reservedBelow = candidateView and 117 or 80
+    return height and math.max(detailRowsPerPage, math.floor((height - detailListTop - reservedBelow) / (detailRowStep + 2)))
+        or detailRowsPerPage
+end
 local whisperHeight, announcementHeight = 316, 378
 local statisticsHeight = 380
 local compactWidth, compactHeight = 328, 106
@@ -480,7 +487,14 @@ local function refresh()
     if state.refreshRevision ~= revision then return end
     if not isCandidate then state.displayedReplyCount = #list end
     local columns = isCandidate and candidateColumns or 1
-    local pageSize = isCandidate and candidatePageSize or detailRowsPerPage
+    local pageSize = detailCapacity(panel, isCandidate) * columns
+    if panel.displayedDetailTab == state.tab and panel.displayedPageSize ~= pageSize then
+        state.page = math.floor((state.page - 1) * panel.displayedPageSize / pageSize) + 1
+    end
+    panel.displayedDetailTab, panel.displayedPageSize = state.tab, pageSize
+    if panel.detailsView:IsShown() then
+        for index = #panel.rows + 1, math.min(pageSize, #list) do panel.addDetailRow(index) end
+    end
     local pages = math.max(1, math.ceil(#list / pageSize))
     state.page = math.min(state.page, pages)
     local first = (state.page - 1) * pageSize + 1
@@ -735,14 +749,15 @@ local function actionSelection()
 end
 
 local function advanceCandidate()
-    local first = (state.page - 1) * candidatePageSize + 1
+    local pageSize = detailCapacity(panel, true) * candidateColumns
+    local first = (state.page - 1) * pageSize + 1
     local candidates = state.model:GetCandidates(now(), runtimeClock())
     for offset = 0, #candidates - 1 do
         local index = (first + offset - 1) % #candidates + 1
         local candidate = candidates[index]
         if isAvailable(candidate) then
             state.selection = candidate.name
-            state.page = math.ceil(index / candidatePageSize)
+            state.page = math.ceil(index / pageSize)
             return
         end
     end
@@ -1741,6 +1756,7 @@ end
 
 resizePanel = function(rowCount, candidateView)
     local listBottom, statusTop, buttonsTop
+    local previousMinimum = panel.minimumWorkspaceHeight
     local height = panelHeight
     if panel.settingsView:IsShown() then
         height = panel.workspace and 292
@@ -1749,19 +1765,32 @@ resizePanel = function(rowCount, candidateView)
     elseif panel.statisticsView:IsShown() then height = panel.workspace and 288 or statisticsHeight
     elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
-        local rows = math.max(1, rowCount)
+        local rows = panel.workspace and detailCapacity(panel, candidateView) or math.max(1, rowCount)
         listBottom = detailListTop + detailRowHeight + (rows - 1) * detailRowStep + (panel.workspace and 2 * rows or 0)
         local hasPreview = candidateView and rowCount > 0
         statusTop = listBottom + (rowCount == 0 and 24 or hasPreview and 45 or 8)
         buttonsTop = statusTop + 34
         height = rowCount > 0 and buttonsTop + 38 or statusTop + 40
     end
-    height = height + (panel.workspace and 0 or navigationHeight)
+    if panel.workspace then
+        panel.minimumWorkspaceHeight = panel.detailsView:IsShown()
+            and (detailListTop + detailRowsPerPage * (detailRowStep + 2) + (candidateView and 117 or 80)) or height
+        height = math.max(panel.minimumWorkspaceHeight, panel.workspace.contentHeight or 0)
+        if listBottom then
+            buttonsTop = height - 38
+            statusTop = buttonsTop - 34
+        end
+    else
+        panel.minimumWorkspaceHeight = nil
+        height = height + navigationHeight
+    end
     local width = panel.workspace and panel.workspace.contentWidth or panelWidth
     if panel.currentHeight ~= height or panel:GetWidth() ~= width then
         panel.currentHeight = height
         panel:SetSize(width, height)
-        if panel.workspace then addon.ResizeGuildWorkspace(panel.workspace, "recruitment", panel) end
+    end
+    if panel.workspace and previousMinimum ~= panel.minimumWorkspaceHeight then
+        addon.ResizeGuildWorkspace(panel.workspace, "recruitment", panel)
     end
     if not listBottom or panel.currentHeight ~= height then return end
     for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.command }) do
@@ -2652,7 +2681,7 @@ local function build()
     panel.empty:SetWidth(384)
     panel.empty:SetMaxLines(2)
     panel.rows = {}
-    for index = 1, candidatePageSize do
+    panel.addDetailRow = function(index)
         local row = CreateFrame("Button", nil, details)
         row:Hide()
         row.background = row:CreateTexture(nil, "BACKGROUND")
@@ -2697,6 +2726,8 @@ local function build()
         end)
         panel.rows[index] = row
     end
+
+    for index = 1, candidatePageSize do panel.addDetailRow(index) end
 
     panel.preview = label(details, "", 14, "TOPLEFT", 18, -308)
     panel.preview:SetWidth(384)
@@ -2912,7 +2943,10 @@ local function arrangeRecruitment(workspace)
 end
 
 function addon.ReflowDockedRecruitment(workspace)
-    if panel and panel.workspace == workspace and panel:IsVisible() and arrangeRecruitment(workspace) then refresh() end
+    if panel and panel.workspace == workspace and panel:IsVisible() then
+        arrangeRecruitment(workspace)
+        refresh()
+    end
 end
 
 local function showRecruitment(view, request, fromFrame, workspace)
