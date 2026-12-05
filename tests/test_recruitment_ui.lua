@@ -1104,7 +1104,8 @@ if fullRuntime then
             native.ChatTab:Show()
             native.RosterTab:Show()
             native.ChatTab:SetScript("OnClick", noop)
-            native.GetRect = function() return 40, 100, 814, 426 end
+            local nativeWidth = 814
+            native.GetRect = function() return 40, 100, nativeWidth, 426 end
             native.GetSelectedClubId = function() return 81 end
             native.GetDisplayMode = function() return 1 end
             native:Show()
@@ -1124,9 +1125,23 @@ if fullRuntime then
             equal(panel.settingsRules[2].shown, true)
             equal(panel.perRound.parent, panel.settingsView)
             equal(panel.delay.parent, panel.settingsView)
-            assert(panel.sessionToggle.point[4] > panel.width - 130)
+            equal(panel.sessionToggle.point[4] + panel.sessionToggle.width, panel.width - 18)
             equal(panel.navigation.whisper.shown, true)
             equal(panel.navigation.general.shown, true)
+            equal(panel.navigation.settings:GetFontString().fontSize, 16)
+            assert(math.abs(panel.navigation.general.point[4] + panel.navigation.general.width - (panel.width - 18)) < 0.001)
+            equal(panel.minimum.fontSize, 16)
+            local originalWidth = host.contentWidth
+            nativeWidth = 934
+            emit("DISPLAY_SIZE_CHANGED")
+            addon.ReflowDockedRecruitment(host)
+            equal(panel.width, host.contentWidth)
+            assert(panel.width > originalWidth)
+            assert(math.abs(panel.navigation.general.point[4] + panel.navigation.general.width - (panel.width - 18)) < 0.001)
+            nativeWidth = 814
+            emit("DISPLAY_SIZE_CHANGED")
+            addon.ReflowDockedRecruitment(host)
+            equal(panel.width, originalWidth)
             equal(panel.openManagement.shown, false)
             equal(panel.collapse.shown, false)
             click(panel.navigation.whisper)
@@ -1147,7 +1162,17 @@ if fullRuntime then
             equal(welcome.parent, host)
             equal(welcome.shown, true)
             equal(welcome.previewSurface.shown, true)
-            equal(welcome.resetTemplate.point[1], "BOTTOMLEFT")
+            equal(welcome.resetTemplate.point[1], "LEFT")
+            equal(welcome.editor.fontSize, 16)
+            nativeWidth = 934
+            emit("DISPLAY_SIZE_CHANGED")
+            addon.ReflowDockedWelcome(host)
+            equal(welcome.width, host.contentWidth)
+            assert(welcome.width > originalWidth)
+            nativeWidth = 814
+            emit("DISPLAY_SIZE_CHANGED")
+            addon.ReflowDockedWelcome(host)
+            equal(welcome.width, originalWidth)
             equal(panel.shown, false)
             click(management.tabs.roster)
             equal(management.page, "roster")
@@ -1172,6 +1197,8 @@ if fullRuntime then
             assert(addon.OpenRecruitment("settings"))
             equal(panel.parent, UIParent)
             equal(panel.width, 420)
+            equal(panel.navigation.settings:GetFontString().fontSize, 14)
+            equal(panel.minimum.fontSize, 14)
             equal(panel.statRows[1].width, 396)
             equal(panel.openJournal.shown, true)
             equal(panel.empty.width, 384)

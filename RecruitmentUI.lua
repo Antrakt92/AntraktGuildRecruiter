@@ -461,7 +461,7 @@ local function paintPreview(control, message, reason, revision)
     local locale = message and panel.announcementLocale or nil
     if control.previewLocale ~= locale then
         control.previewLocale = locale
-        Locale.Font(control, 14, locale)
+        Locale.Font(control, panel.workspace and 16 or 14, locale)
         if state.refreshRevision ~= revision then return false end
     end
     control:SetText(message or reason or "")
@@ -522,6 +522,8 @@ local function refresh()
     local iconAppearance = {}
     local listWidth = panel.workspace and panel.workspace.contentWidth - 36 or detailListWidth
     local cellWidth = (listWidth - candidateColumnGap) / candidateColumns
+    local rowHeight = detailRowHeight + (panel.workspace and 2 or 0)
+    local rowStep = detailRowStep + (panel.workspace and 2 or 0)
     for index, row in ipairs(panel.rows) do
         local entry = index <= pageSize and list[first + index - 1] or nil
         local character = entry and (isCandidate and entry or entry.character)
@@ -544,8 +546,8 @@ local function refresh()
                 local column = (index - 1) % columns
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 18 + column * (cellWidth + candidateColumnGap),
-                    -detailListTop - (line - 1) * detailRowStep)
-                row:SetSize(isCandidate and cellWidth or listWidth, detailRowHeight)
+                    -detailListTop - (line - 1) * rowStep)
+                row:SetSize(isCandidate and cellWidth or listWidth, rowHeight)
                 row.replyClass:SetShown(layout == "replyCharacter")
                 row.replyLevel:SetShown(character ~= nil)
                 row.label:ClearAllPoints()
@@ -1747,7 +1749,8 @@ resizePanel = function(rowCount, candidateView)
     elseif panel.statisticsView:IsShown() then height = panel.workspace and 288 or statisticsHeight
     elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
-        listBottom = detailListTop + detailRowHeight + (math.max(1, rowCount) - 1) * detailRowStep
+        local rows = math.max(1, rowCount)
+        listBottom = detailListTop + detailRowHeight + (rows - 1) * detailRowStep + (panel.workspace and 2 * rows or 0)
         local hasPreview = candidateView and rowCount > 0
         statusTop = listBottom + (rowCount == 0 and 24 or hasPreview and 45 or 8)
         buttonsTop = statusTop + 34
@@ -1843,7 +1846,7 @@ local function loadMessageEditors(model, locale)
             and panel.announcementLocale == locale and Locale.MessageLocale() == locale
     end
     for _, control in ipairs({ panel.template, panel.announcementTemplate }) do
-        Locale.Font(control, 14, locale)
+        Locale.Font(control, panel.workspace and 16 or 14, locale)
         if not ownsEditors() then return false end
     end
     panel.template.messageLocale = locale
@@ -2194,7 +2197,29 @@ end
 
 local function build()
     local panel = CreateFrame("Frame", "GuildRecruiterForeverPanel", UIParent, "BackdropTemplate")
-    panel.workspace = false
+    local createLabel, createButton, createInput, createCheckOption = label, button, input, checkOption
+    panel.layoutFonts = {}
+    local function label(parent, text, size, ...)
+        local item = createLabel(parent, text, size, ...)
+        panel.layoutFonts[item] = size
+        return item
+    end
+    local function button(...)
+        local item = createButton(...)
+        panel.layoutFonts[item:GetFontString()] = 14
+        return item
+    end
+    local function input(...)
+        local item = createInput(...)
+        panel.layoutFonts[item] = 14
+        return item
+    end
+    local function checkOption(...)
+        local item, caption = createCheckOption(...)
+        panel.layoutFonts[caption] = 14
+        return item, caption
+    end
+    panel.workspace, panel.layoutWidth = false, panelWidth
     panel:Hide()
     panel.elapsed = 0
     panel:SetSize(panelWidth, panelHeight + navigationHeight)
@@ -2207,8 +2232,9 @@ local function build()
     panel.dragHeader = handle
     panel.collapse = button(panel, "«", 32, 370, -9, function() showCompact() end)
     Locale.Font(panel.collapse:GetFontString(), 18)
+    panel.layoutFonts[panel.collapse:GetFontString()] = 18
     tooltip(panel.collapse, "Свернуть до плашки")
-    panel.navigation = {}
+    panel.navigation, panel.navigationOrder = {}, {}
     local x = 18
     for _, tab in ipairs({
         { "settings", "Настройки", 94 }, { "candidates", "Кандидаты", 97 },
@@ -2218,8 +2244,10 @@ local function build()
         local control = button(panel, text, width, x, -42, function() showView(name) end)
         control.navigation = true
         control.tabX = x
+        control.tabWidth = width
         Window.MarkTab(control)
         panel.navigation[name] = control
+        panel.navigationOrder[#panel.navigationOrder + 1] = control
         x = x + width + 6
     end
     for _, tab in ipairs({ { "whisper", "Текст лички" }, { "general", "Общий чат" } }) do
@@ -2227,9 +2255,11 @@ local function build()
         local control = button(panel, text, 124, x, -42, function() showView(name) end)
         control.navigation = true
         control.tabX = x
+        control.tabWidth = 124
         Window.MarkTab(control)
         control:Hide()
         panel.navigation[name] = control
+        panel.navigationOrder[#panel.navigationOrder + 1] = control
         x = x + 130
     end
     local function view()
@@ -2418,7 +2448,8 @@ local function build()
         panel.repeatButtons[key] = control
         x = x + width + 4
     end
-    panel.autoInvite = checkOption(advanced, forever and "Оповещать об отклике" or "Автоинвайт", 18, -36, 195)
+    panel.autoInvite, panel.autoInviteCaption = checkOption(
+        advanced, forever and "Оповещать об отклике" or "Автоинвайт", 18, -36, 195)
     panel.autoInvite:SetScript("OnClick", function(self)
         local model, guildKey = state.model, state.guildKey
         local checked = self:GetChecked() == true
@@ -2432,7 +2463,7 @@ local function build()
         return forever and L("При новом отклике прозвучит сигнал. Команда /ginvite доступна в «Ответах».")
             or L("Срабатывает на +, го, go, погнали и кидай.")
     end)
-    panel.showOnLogin = checkOption(advanced, "Плашка при входе", 225, -36, 177)
+    panel.showOnLogin, panel.showOnLoginCaption = checkOption(advanced, "Плашка при входе", 225, -36, 177)
     panel.showOnLogin:SetChecked(GuildWelcomeForeverDB.showRecruitmentBadge ~= false)
     panel.showOnLogin:SetScript("OnClick", function(self)
         GuildWelcomeForeverDB.showRecruitmentBadge = self:GetChecked() == true
@@ -2506,7 +2537,9 @@ local function build()
         end
         local function paintLanguage(control, value)
             local messageAuto = messagePicker and value == "auto"
-            local font = Locale.Font(control:GetFontString(), 14, messageAuto and Locale.Resolve() or Locale.CaptionLocale(value))
+            local caption = control:GetFontString()
+            caption.recruitmentLocale = messageAuto and Locale.Resolve() or Locale.CaptionLocale(value)
+            local font = Locale.Font(caption, panel.workspace and 16 or 14, caption.recruitmentLocale)
             control:SetText(messageAuto and L("Авто (%s)"):format(Locale.Name(Locale.Resolve(), font)) or Locale.Name(value, font))
         end
         local function refreshLanguage()
@@ -2707,17 +2740,32 @@ end
 
 local function arrangeRecruitment(workspace)
     workspace = workspace or false
-    if panel.workspace == workspace then return end
+    local width = workspace and workspace.contentWidth or panelWidth
+    local changedMode = panel.workspace ~= workspace
+    if not changedMode and panel.layoutWidth == width then return end
+    panel.layoutWidth = width
     local advanced = panel.advancedView
-    if not panel.workspace then panel.standaloneAdvanced = advanced:IsShown() end
+    if changedMode and not panel.workspace then panel.standaloneAdvanced = advanced:IsShown() end
     Window.Dock(panel, workspace)
     if workspace then workspace.recruitment = panel end
+    if changedMode then
+        local increase = workspace and 2 or 0
+        for control, size in pairs(panel.layoutFonts) do
+            local locale = cleanString(control.messageLocale) or cleanString(control.previewLocale)
+                or cleanString(control.recruitmentLocale)
+            Locale.Font(control, size + increase, locale)
+        end
+    end
     local inset = workspace and 0 or navigationHeight
     local function topLeft(control, x, y)
         control:ClearAllPoints()
         control:SetPoint("TOPLEFT", panel, "TOPLEFT", x, y)
     end
-    for _, control in pairs(panel.navigation) do topLeft(control, control.tabX, -8 - inset) end
+    local tabWidth = (width - 36 - 5 * 6) / 6
+    for index, control in ipairs(panel.navigationOrder) do
+        control:SetSize(workspace and tabWidth or control.tabWidth, workspace and 28 or 26)
+        topLeft(control, workspace and 18 + (index - 1) * (tabWidth + 6) or control.tabX, -8 - inset)
+    end
     for _, view in ipairs({ panel.settingsView, panel.detailsView, panel.whisperView,
         panel.generalView, panel.statisticsView }) do
         view:ClearAllPoints()
@@ -2726,21 +2774,27 @@ local function arrangeRecruitment(workspace)
     end
     topLeft(panel.sessionDot, 18, -53 - inset)
     topLeft(panel.sessionStatus, 32, -48 - inset)
-    topLeft(panel.sessionToggle, workspace and workspace.contentWidth - 121 or 299, -42 - inset)
+    panel.sessionToggle:SetWidth(workspace and 120 or 103)
+    topLeft(panel.sessionToggle, workspace and width - 138 or 299, -42 - inset)
+    local metricsX = width * 0.34
+    local metricWidth = (width - 158 - metricsX) / #panel.sessionMetrics
+    panel.sessionStatus:SetWidth(workspace and metricsX - 56 or 259)
     for index, metric in ipairs(panel.sessionMetrics) do
-        topLeft(metric, (workspace and 325 or 18) + (index - 1) * 130, workspace and -50 or -74 - inset)
+        metric:SetWidth(workspace and metricWidth - 8 or 110)
+        topLeft(metric, workspace and metricsX + (index - 1) * metricWidth or 18 + (index - 1) * 130,
+            workspace and -50 or -74 - inset)
     end
     panel.sessionRule:ClearAllPoints()
     panel.sessionRule:SetPoint("TOPLEFT", panel, "TOPLEFT", 18, -94 - inset)
     panel.sessionRule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, -94 - inset)
     local general, whisper = panel.generalView, panel.whisperView
-    local width = workspace and workspace.contentWidth or panelWidth
     local function position(control, view, x, y, dockX, dockY)
         control:ClearAllPoints()
         control:SetPoint("TOPLEFT", view, "TOPLEFT", workspace and dockX or x, workspace and dockY or y)
     end
     local stats = panel.statisticsView
     local statColumnWidth = (width - 52) / 2
+    position(panel.contactsTitle, stats, 494, -105, 42 + statColumnWidth, -105)
     for index, row in ipairs(panel.statRows) do
         local column = index > 4 and 1 or 0
         local line = (index - 1) % 4
@@ -2771,8 +2825,9 @@ local function arrangeRecruitment(workspace)
     position(panel.whisperNotice, whisper, 18, -275, 18, -273)
     position(panel.intervalLabel, general, 18, -144, 283, -111)
     for index, minutes in ipairs(Model.AnnouncementIntervals) do
-        position(panel.announcementIntervals[minutes], general, 118 + (index - 1) * 72, -134,
-            365 + (index - 1) * 72, -104)
+        local interval = panel.announcementIntervals[minutes]
+        interval:SetWidth(workspace and 86 or 66)
+        position(interval, general, 118 + (index - 1) * 72, -134, 365 + (index - 1) * 92, -104)
     end
     position(panel.announcementCountdown, general, 18, -178, 18, -140)
     position(panel.announcementLabel, general, 18, -215, 18, -165)
@@ -2802,8 +2857,18 @@ local function arrangeRecruitment(workspace)
     panel.workspaceHeading:SetShown(not not workspace)
     panel.pacingHeading:SetShown(not not workspace)
     panel.advancedRule:SetShown(not workspace)
-    for _, rule in ipairs(panel.settingsRules) do rule:SetShown(not not workspace) end
     local settings = panel.settingsView
+    local columnWidth = (width - 66) / 2
+    local advancedX = 30 + columnWidth
+    position(panel.workspaceHeading, settings, 468, -108, advancedX + 18, -108)
+    for index, rule in ipairs(panel.settingsRules) do
+        rule:SetShown(not not workspace)
+        if workspace then
+            rule:ClearAllPoints()
+            rule:SetPoint("TOPLEFT", settings, "TOPLEFT", index == 1 and 18 or advancedX + 18, -126)
+            rule:SetWidth(columnWidth)
+        end
+    end
     position(panel.levelsLabel, settings, 18, -135, 18, -145)
     position(panel.levelsDash, settings, 118, -134, 118, -144)
     position(panel.minimum, settings, 75, -127, 75, -137)
@@ -2811,9 +2876,13 @@ local function arrangeRecruitment(workspace)
     position(panel.zone, settings, 225, -127, 225, -137)
     position(panel.zoneCaption, settings, 255, -134, 255, -144)
     position(panel.repeatHeading, settings, 18, -155, 18, -175)
-    for _, control in pairs(panel.repeatButtons) do
+    local repeatWidth = (columnWidth - 4 * (#repeatChoices - 1)) / #repeatChoices
+    for index, choice in ipairs(repeatChoices) do
+        local control = panel.repeatButtons[choice[1]]
+        control:SetWidth(workspace and repeatWidth or choice[3])
         control:ClearAllPoints()
-        control:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", control.settingX, workspace and -191 or -173)
+        control:SetPoint("TOPLEFT", settings, "TOPLEFT",
+            workspace and 18 + (index - 1) * (repeatWidth + 4) or control.settingX, workspace and -191 or -173)
     end
     panel.navigation.whisper:SetShown(not not workspace)
     panel.navigation.general:SetShown(not not workspace)
@@ -2822,8 +2891,13 @@ local function arrangeRecruitment(workspace)
         if panel[key] then panel[key]:SetShown(not workspace) end
     end
     advanced:ClearAllPoints()
-    advanced:SetPoint("TOPLEFT", panel.settingsView, "TOPLEFT", workspace and 450 or 0,
+    advanced:SetPoint("TOPLEFT", settings, "TOPLEFT", workspace and advancedX or 0,
         workspace and -101 or panel.advancedOffset)
+    local selectorWidth = workspace and columnWidth - 137 or 247
+    panel.language:SetWidth(selectorWidth)
+    panel.messageLanguage:SetWidth(selectorWidth)
+    panel.autoInviteCaption:SetWidth(workspace and math.floor(columnWidth / 2) - 42 or 165)
+    panel.showOnLoginCaption:SetWidth(workspace and math.floor(columnWidth / 2) - 42 or 147)
     for _, row in ipairs({
         { panel.perRoundLabel, 18, -14, -261 }, { panel.perRound, 180, -6, -253 },
         { panel.delayLabel, 225, -14, -261 }, { panel.delay, 307, -6, -253 },
@@ -2835,6 +2909,10 @@ local function arrangeRecruitment(workspace)
     end
     advanced:SetShown(not not workspace or panel.standaloneAdvanced == true)
     return true
+end
+
+function addon.ReflowDockedRecruitment(workspace)
+    if panel and panel.workspace == workspace and panel:IsVisible() and arrangeRecruitment(workspace) then refresh() end
 end
 
 local function showRecruitment(view, request, fromFrame, workspace)

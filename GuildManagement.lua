@@ -19,13 +19,13 @@ local nativeSideInset, nativeTopInset, nativeBottomInset = 5, 28, 4
 local rosterListTop, rosterRowHeight, rosterFooterHeight, rosterPadding = 153, 24, 31, 9
 -- Reserve space for the full class chart to keep the shared header in place.
 local maximumHeight = 466
-local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 648, 734, 103
-local journalTop, journalRowHeight, journalFooterHeight = 77, 25, 36
+local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 678, 774, 63
+local journalTop, journalRowHeight, journalFooterHeight, maxJournalRows = 77, 25, 36, 12
 local rosterColumns = {
-    { "name", 4, 163, "Участник" }, { "level", 173, 31, "Ур." },
-    { "class", 209, 98, "Класс" }, { "rank", 312, 107, "Ранг" },
-    { "age", 424, 124, "В гильдии" }, { "activity", 553, 90, "Активность" },
-    { "suggested", rankSuggestionX, 81, "Новый ранг" }, { "note", noteXWithSuggestion, noteDefaultWidth, "Заметка" },
+    { "name", 4, 161, "Участник" }, { "level", 170, 35, "Ур." },
+    { "class", 229, 100, "Класс" }, { "rank", 334, 106, "Ранг" },
+    { "age", 445, 139, "В гильдии" }, { "activity", 589, 84, "Активность" },
+    { "suggested", rankSuggestionX, 91, "Новый ранг" }, { "note", noteXWithSuggestion, noteDefaultWidth, "Заметка" },
 }
 local memberTooltip, hoveredMember
 local memberDetails
@@ -907,8 +907,23 @@ local function render()
     if panel.readOnly then subtitle = subtitle .. "  ·  " .. L("Только просмотр") end
     panel.subtitle:SetText(subtitle)
     if panel.page == "rules" then
+        local width = panel:GetWidth()
+        if panel.rules.layoutWidth ~= width then
+            panel.rules.layoutWidth = width
+            local columnWidth = (width - 68) / 4
+            panel.ruleRank:SetWidth(columnWidth)
+            for index, field in ipairs(panel.ruleFields) do
+                local x = 16 + index * (columnWidth + 12)
+                local caption = panel.ruleCaptions[index]
+                caption:ClearAllPoints()
+                caption:SetPoint("TOPLEFT", x, -9)
+                caption:SetWidth(columnWidth)
+                field:ClearAllPoints()
+                field:SetPoint("TOPLEFT", x, -34)
+            end
+        end
         setRuleFields()
-        sizePage("rules", pageTop + 72)
+        sizePage("rules", pageTop + 112)
         return
     elseif panel.page == "history" then
         local count = profile and math.min(#profile.history, 30) or 0
@@ -942,17 +957,37 @@ local function render()
     panel.headings.suggested:SetShown(showPromotion)
     local noteX = showPromotion and noteXWithSuggestion or rankSuggestionX
     local width = panel:GetWidth()
-    local noteWidth = noteXWithSuggestion + noteDefaultWidth - noteX + width - windowWidth
-    if panel.noteX ~= noteX or panel.rosterWidth ~= width then
+    local extra = math.max(0, width - windowWidth)
+    local nameExtra = math.floor(extra / 3)
+    if (not combat or panel.readOnly) and (panel.noteX ~= noteX or panel.rosterWidth ~= width) then
         panel.noteX, panel.rosterWidth = noteX, width
-        panel.headings.note:ClearAllPoints()
-        panel.headings.note:SetPoint("TOPLEFT", noteX + 16, -132)
-        panel.headings.note:SetWidth(noteWidth)
+        local function placeColumn(field, x, y, fieldWidth)
+            field:ClearAllPoints()
+            field:SetPoint("TOPLEFT", x, y)
+            field:SetWidth(fieldWidth)
+        end
+        local columns = {}
+        for index, column in ipairs(rosterColumns) do
+            local key, x, fieldWidth = column[1], column[2], column[3]
+            if key == "name" then
+                fieldWidth = fieldWidth + nameExtra
+            elseif key == "note" then
+                x = noteX + nameExtra
+                fieldWidth = noteXWithSuggestion + noteDefaultWidth - noteX + extra - nameExtra
+                    + (panel.readOnly and 82 or 0)
+            else
+                x = x + nameExtra
+            end
+            columns[index] = { key, x, fieldWidth }
+            placeColumn(panel.headings[key], x + 16, -131, fieldWidth)
+        end
         for _, row in ipairs(panel.rows) do
             row:SetWidth(width - 32)
-            row.note:ClearAllPoints()
-            row.note:SetPoint("TOPLEFT", noteX, -2)
-            row.note:SetWidth(noteWidth)
+            for _, column in ipairs(columns) do
+                placeColumn(row[column[1]], column[2], -2, column[3])
+            end
+            row.icon:ClearAllPoints()
+            row.icon:SetPoint("LEFT", 207 + nameExtra, 0)
         end
         panel.wheelArea:SetWidth(width - 32)
         panel.footer:SetWidth(width)
@@ -1245,6 +1280,41 @@ local function updateNativeTab()
     end
 end
 
+local function arrangeManagementTabs(frame, embedded)
+    local tabs = frame.tabOrder
+    local width = embedded and frame:GetWidth() or windowWidth
+    local gap, inset = embedded and 4 or 6, 16
+    local available = width - 2 * inset - (#tabs - 1) * gap
+    local minimumTotal = 0
+    for _, tab in ipairs(tabs) do
+        local caption = tab:GetFontString()
+        Locale.Font(caption, embedded and 16 or 14)
+        local measured = embedded and call(caption.GetUnboundedStringWidth, caption)
+        tab.minimumWidth = readable(measured, "number") and measured > 0 and measured < math.huge
+            and math.max(tab.baseWidth, measured + 14) or tab.baseWidth
+        minimumTotal = minimumTotal + tab.minimumWidth
+    end
+    local x = inset
+    for _, tab in ipairs(tabs) do
+        local tabWidth = tab.baseWidth
+        if embedded then
+            tabWidth = available >= minimumTotal
+                and tab.minimumWidth + (available - minimumTotal) * tab.baseWidth / frame.tabWidth
+                or available * tab.minimumWidth / minimumTotal
+        end
+        tab:ClearAllPoints()
+        tab:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -36)
+        tab:SetSize(tabWidth, embedded and 27 or 24)
+        local caption = tab:GetFontString()
+        caption:ClearAllPoints()
+        caption:SetPoint("LEFT", tab, "LEFT", 5, 0)
+        caption:SetPoint("RIGHT", tab, "RIGHT", -5, 0)
+        caption:SetJustifyH("CENTER")
+        caption:SetMaxLines(1)
+        x = x + tabWidth + gap
+    end
+end
+
 placeNativePanel = function()
     local host = nativeGuild.host
     if not nativeGuild.active or not host:IsVisible() or (inCombat() and not panel.readOnly) then return false end
@@ -1263,17 +1333,28 @@ placeNativePanel = function()
     width, height = width - 2 * nativeSideInset, height - nativeTopInset - nativeBottomInset
     -- Reserve the normal page height so small lists and tab changes do not move the controls.
     local requiredHeight = panel.page == "roster" and maximumHeight or math.max(maximumHeight, panel.pageHeight)
-    local fit = math.min(width / windowWidth, height / requiredHeight)
+    local widthFit = width / windowWidth
+    local fit = math.min(widthFit, height / requiredHeight)
     local scale = fit * hostScale / rootScale
     local x, y = left / fit, (bottom + height) / fit
-    local logicalWidth, logicalHeight = width / fit, height / fit
+    local logicalWidth, logicalHeight = fit == widthFit and windowWidth or width / fit, height / fit
     local capacity = math.min(maxRosterRows, math.max(pageSize,
         math.floor((logicalHeight - rosterListTop - rosterFooterHeight - rosterPadding) / rosterRowHeight)))
-    local rosterChanged = panel.rosterCapacity ~= capacity or panel:GetWidth() ~= logicalWidth
+    local widthChanged = math.abs(panel:GetWidth() - logicalWidth) >= 0.01
+    local heightChanged = math.abs(panel:GetHeight() - logicalHeight) >= 0.01
+    local rosterChanged = panel.rosterCapacity ~= capacity or widthChanged
     panel.rosterCapacity = capacity
     if panel:GetWidth() ~= logicalWidth or panel:GetHeight() ~= logicalHeight then
         panel:SetSize(logicalWidth, logicalHeight)
     end
+    if widthChanged then
+        arrangeManagementTabs(panel, true)
+        panel.subtitle:SetWidth(logicalWidth - 172)
+    end
+    if panel.pageHost.contentWidth ~= logicalWidth then
+        panel.pageHost.contentWidth = logicalWidth
+    end
+    if widthChanged or heightChanged then panel.workspaceGeometryChanged = true end
     local position = nativeGuild.position
     if not position or position.scale ~= scale or position.x ~= x or position.y ~= y then
         -- Mirror the host geometry against UIParent, keeping secure controls out of Blizzard's frame hierarchy.
@@ -1315,7 +1396,18 @@ local function installNativeTab()
         if self.elapsed < 0.1 then return end
         self.elapsed = 0
         local placed, changed = placeNativePanel()
-        if placed and changed and panel.page == "roster" then render() end
+        if not placed then return end
+        local geometryChanged = panel.workspaceGeometryChanged
+        panel.workspaceGeometryChanged = false
+        if panel.page == "roster" and (changed or geometryChanged) then
+            render()
+        elseif geometryChanged then
+            if panel.page == "journal" then renderActivity()
+            elseif panel.page == "statistics" then renderClasses()
+            elseif panel.page == "recruitment" and addon.ReflowDockedRecruitment then addon.ReflowDockedRecruitment(panel.pageHost)
+            elseif panel.page == "welcome" and addon.ReflowDockedWelcome then addon.ReflowDockedWelcome(panel.pageHost)
+            elseif panel.page == "history" or panel.page == "rules" then render() end
+        end
     end)
     nativeGuild.frame, nativeGuild.tab, nativeGuild.host = frame, tab, host
     frame:HookScript("OnShow", updateNativeTab)
@@ -1385,6 +1477,40 @@ local function paintJournalCharacter(cell, level, appearance)
     cell.name:SetWidth(cell.width - inset)
 end
 
+local function arrangeJournal(frame, width, rankBy)
+    if frame.layoutWidth == width and frame.layoutRank == rankBy then return end
+    frame.layoutWidth, frame.layoutRank = width, rankBy
+    frame:SetWidth(width)
+    frame.summary:SetWidth(width - 32)
+    frame.personal:SetWidth(width - 181)
+    local span = width - 32
+    local fractions = rankBy and { 0.48, 0.26, 0.26, 0 } or { 0.31, 0.18, 0.32, 0.19 }
+    for _, row in ipairs(frame.entries) do row:SetWidth(span) end
+    local x = 0
+    for column, fraction in ipairs(fractions) do
+        local columnWidth = span * fraction
+        local heading = frame.headings[column]
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", 16 + x, -56)
+        heading:SetWidth(math.max(1, columnWidth - 8))
+        heading:SetShown(fraction > 0)
+        for _, row in ipairs(frame.entries) do
+            local text = row.columns[column]
+            text:ClearAllPoints()
+            text:SetPoint("TOPLEFT", x, -3)
+            text:SetWidth(math.max(1, columnWidth - 8))
+            text:SetShown(fraction > 0)
+            local cell = column == 1 and row.firstCharacter or column == 3 and row.secondCharacter
+            if cell then
+                cell.x, cell.width = x, columnWidth - 8
+                cell.icon:ClearAllPoints()
+                cell.icon:SetPoint("LEFT", x, 0)
+            end
+        end
+        x = x + columnWidth
+    end
+end
+
 renderActivity = function()
     local frame = activityWindow
     if not frame or not frame:IsShown() then return end
@@ -1413,7 +1539,18 @@ renderActivity = function()
             return a.name < b.name
         end)
     end
-    local pages = math.max(1, math.ceil(#list / pageSize))
+    local capacity = pageSize
+    if nativeGuild.active then
+        capacity = math.min(maxJournalRows, math.max(pageSize,
+            math.floor((panel:GetHeight() - pageTop - journalTop - journalFooterHeight) / journalRowHeight)))
+    end
+    local oldCapacity = frame.capacity or pageSize
+    if oldCapacity ~= capacity then
+        frame.page = math.floor((frame.page - 1) * oldCapacity / capacity) + 1
+    end
+    frame.capacity = capacity
+    arrangeJournal(frame, panel:GetWidth(), rankBy ~= nil)
+    local pages = math.max(1, math.ceil(#list / capacity))
     local statistics = #list > 0 and currentRoster and visibleData and rosterStatistics(currentRoster)
     frame.page = math.max(1, math.min(frame.page, pages))
     local summary = L("Ждём данные журнала WoW. При необходимости нажми «Обновить».")
@@ -1436,7 +1573,7 @@ renderActivity = function()
     frame.headings[4]:SetText(rankBy and "" or L("Когда"))
     local visible = 0
     for index, row in ipairs(frame.entries) do
-        local record = list[(frame.page - 1) * pageSize + index]
+        local record = index <= capacity and list[(frame.page - 1) * capacity + index]
         local first = record and byName[record.key or record.firstKey]
         local second = record and byName[record.secondKey]
         local firstLevel, firstAppearance = journalCharacter(first, statistics, appearances)
@@ -1460,7 +1597,7 @@ renderActivity = function()
     frame.previous:SetEnabled(frame.page > 1)
     frame.next:SetEnabled(frame.page < pages)
     local height = journalTop + math.max(1, visible) * journalRowHeight + journalFooterHeight
-    frame:SetHeight(height)
+    frame:SetHeight(nativeGuild.active and panel:GetHeight() - pageTop or height)
     sizePage("journal", pageTop + height)
 end
 
@@ -1472,24 +1609,35 @@ local function buildActivity()
         frame:SetPoint("TOPLEFT", 0, -pageTop)
         frame:EnableMouse(true)
         frame.summary = label(frame, 16, -2, windowWidth - 32)
+        Locale.Font(frame.summary, 16)
         local function choose(rankBy)
             frame.rankBy, frame.page = rankBy, 1
             renderActivity()
         end
         frame.eventsTab = button(frame, 16, -26, 110, "События", function() choose(nil) end)
-        frame.invitesTab = button(frame, 132, -26, 155, "Топ приглашений", function() choose("invite") end)
-        frame.removalsTab = button(frame, 293, -26, 155, "Топ исключений", function() choose("remove") end)
-        for _, tab in ipairs({ frame.eventsTab, frame.invitesTab, frame.removalsTab }) do tab:SetTab() end
-        if addon.OpenRecruitment then
+        frame.invitesTab = button(frame, 132, -26, 180, "Топ приглашений", function() choose("invite") end)
+        frame.removalsTab = button(frame, 318, -26, 180, "Топ исключений", function() choose("remove") end)
+        for _, tab in ipairs({ frame.eventsTab, frame.invitesTab, frame.removalsTab }) do
+            tab:SetTab()
+            Locale.Font(tab:GetFontString(), 16)
+        end
+        if addon.OpenRecruitment and not panel.readOnly then
             frame.personalStats = button(frame, windowWidth - 165, -26, 149, "Мои итоги", function()
                 if not inCombat() then addon.OpenRecruitment("statistics", panel) end
             end)
+            frame.personalStats:ClearAllPoints()
+            frame.personalStats:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -26)
+            Locale.Font(frame.personalStats:GetFontString(), 16)
         end
         frame.headings, frame.entries, frame.page, frame.revision = {}, {}, 1, 0
+        frame.capacity = pageSize
         local left = { 16, 301, 464, 762 }
         local widths = { 279, 157, 292, 165 }
-        for column, x in ipairs(left) do frame.headings[column] = label(frame, x, -56, widths[column], "", "GameFontNormal") end
-        for index = 1, pageSize do
+        for column, x in ipairs(left) do
+            frame.headings[column] = label(frame, x, -56, widths[column], "", "GameFontNormal")
+            Locale.Font(frame.headings[column], 16)
+        end
+        for index = 1, maxJournalRows do
             local row = CreateFrame("Frame", nil, frame)
             row:SetPoint("TOPLEFT", 16, -journalTop - (index - 1) * journalRowHeight)
             row:SetSize(windowWidth - 32, journalRowHeight - 1)
@@ -1497,7 +1645,10 @@ local function buildActivity()
             background:SetAllPoints()
             Window.RowTint(background, index)
             row.columns = {}
-            for column, x in ipairs(left) do row.columns[column] = label(row, x - 16, -3, widths[column]) end
+            for column, x in ipairs(left) do
+                row.columns[column] = label(row, x - 16, -3, widths[column])
+                Locale.Font(row.columns[column], 16)
+            end
             for _, column in ipairs({ 1, 3 }) do
                 local x = left[column] - 16
                 local icon = row:CreateTexture(nil, "ARTWORK")
@@ -1515,11 +1666,11 @@ local function buildActivity()
         frame.previous = button(frame, 652, 0, 37, "‹", function() frame.page = frame.page - 1 renderActivity() end)
         frame.next = button(frame, 695, 0, 37, "›", function() frame.page = frame.page + 1 renderActivity() end)
         frame.previous:ClearAllPoints()
-        frame.previous:SetPoint("BOTTOMLEFT", windowWidth - 96, 7)
+        frame.previous:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -59, 7)
         frame.next:ClearAllPoints()
-        frame.next:SetPoint("BOTTOMLEFT", windowWidth - 53, 7)
+        frame.next:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 7)
         frame.paging:ClearAllPoints()
-        frame.paging:SetPoint("BOTTOMLEFT", windowWidth - 153, 10)
+        frame.paging:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -102, 10)
         frame:EnableMouseWheel(true)
         frame:SetScript("OnMouseWheel", function(_, delta)
             if delta ~= 0 then
@@ -1530,6 +1681,7 @@ local function buildActivity()
         frame.personal = label(frame, 16, 0, 570)
         frame.personal:ClearAllPoints()
         frame.personal:SetPoint("BOTTOMLEFT", 16, 10)
+        Locale.Font(frame.personal, 15)
         activityWindow = frame
     end
     return activityWindow
@@ -1537,7 +1689,7 @@ end
 
 local chartsTop, chartRowHeight = 77, 20
 local classChartWidth, levelChartWidth = 444, 432
-local chartTop, chartBottom = 75, 5
+local chartTop, chartBottom = 86, 5
 local plotBase, plotHeight, levelColumn = 106, 68, 61
 local levelOnlineY, levelPercentY = -129, -148
 local activityTop, activityHeight = 173, 96
@@ -1662,16 +1814,17 @@ end
 
 local function metric(parent, x, title, highlight, withNote)
     local metric = chartSection(parent, x, -17, 198, 54)
-    label(metric, 0, 0, 196, title, "GameFontNormal")
-    metric.value = label(metric, 0, -19, 63, "", "GameFontNormalLarge")
+    local caption = label(metric, 0, 0, 196, title, "GameFontNormal")
+    Locale.Font(caption, 16)
+    metric.value = label(metric, 0, -19, 73, "", "GameFontNormalLarge")
     metric.value:SetHeight(34)
-    Locale.Font(metric.value, 28)
+    Locale.Font(metric.value, 30)
     metric.value:SetTextColor(unpack(highlight))
     if withNote then
-        metric.note = label(metric, 67, -21, 130)
+        metric.note = label(metric, 79, -21, 118)
         metric.note:SetHeight(30)
         metric.note:SetMaxLines(2)
-        Locale.Font(metric.note, 12)
+        Locale.Font(metric.note, 13)
         metric.note:SetTextColor(0.71, 0.66, 0.57)
     end
     return metric
@@ -1702,15 +1855,17 @@ local function createClassRow(parent, index)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetPoint("LEFT", 4, 0)
     row.icon:SetSize(17, 17)
-    row.className = label(row, 27, -2, 128)
+    row.className = label(row, 27, -1, 142)
     row.total = rightLabel(row, 296, -2, 43)
     row.online = rightLabel(row, 345, -2, 43)
     row.online:SetTextColor(0.68, 0.81, 0.67)
     row.percent = rightLabel(row, 395, -2, 44)
     row.percent:SetTextColor(0.71, 0.67, 0.60)
+    for _, field in ipairs({ row.className, row.total, row.online, row.percent }) do Locale.Font(field, 16) end
     local track = row:CreateTexture(nil, "ARTWORK")
-    track:SetPoint("LEFT", 158, 0)
-    row.barWidth = 121
+    row.track = track
+    track:SetPoint("LEFT", 174, 0)
+    row.barWidth = 106
     track:SetSize(row.barWidth, 4)
     track:SetColorTexture(0.17, 0.16, 0.14, 1)
     row.bar = row:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -1722,6 +1877,7 @@ end
 local function levelCaption(parent, y)
     local item = label(parent, 0, y, levelColumn)
     item:SetJustifyH("CENTER")
+    Locale.Font(item, 16)
     return item
 end
 
@@ -1773,6 +1929,48 @@ local function renderClassRow(row, group, total, maximum)
     local color = group.color
     paintChartRow(row, group.name, group, total, maximum,
         color and color.r or 0.37, color and color.g or 0.67, color and color.b or 0.68)
+end
+
+local function anchorChartLeft(control, x, y)
+    control:ClearAllPoints()
+    control:SetPoint("TOPLEFT", x, y)
+end
+
+local function arrangeStatColumns(frame, width)
+    local extra = width - windowWidth
+    local leftExtra = math.floor(extra / 2)
+    local rightExtra = extra - leftExtra
+    if frame.layoutWidth ~= width then
+        frame.layoutWidth = width
+        frame:SetWidth(width)
+        frame.summary:SetWidth(width - 40)
+        for index, value in ipairs(frame.metrics) do
+            anchorChartLeft(value, 20 + (index - 1) * (234 + extra / 3), -17)
+        end
+        frame.classChart:SetWidth(classChartWidth + leftExtra)
+        frame.rangeSummary:SetWidth(classChartWidth + leftExtra - 5)
+        frame.emptyClasses:SetWidth(classChartWidth + leftExtra - 14)
+        local range = frame.levelRange
+        range:SetWidth(264 + leftExtra)
+        range.trackWidth = 248 + leftExtra
+        range.track:SetWidth(range.trackWidth)
+        anchorChartLeft(range.value, 378 + leftExtra, -30)
+        paintLevelRange(range)
+        local headings = frame.classHeadings
+        anchorChartLeft(headings.total, 283 + leftExtra, -68)
+        anchorChartLeft(headings.online, 344 + leftExtra, -68)
+        anchorChartLeft(headings.percent, 395 + leftExtra, -68)
+        local rightX = 504 + leftExtra
+        frame.levelChart:SetWidth(levelChartWidth + rightExtra)
+        anchorChartLeft(frame.levelChart, rightX, -chartsTop)
+        local activity = frame.activityPeriod
+        activity:SetWidth(levelChartWidth + rightExtra)
+        anchorChartLeft(activity, rightX, -chartsTop - activityTop)
+        for index, count in ipairs(activity.counts) do
+            anchorChartLeft(count, (index - 1) * (144 + rightExtra / 3), -54)
+        end
+    end
+    return leftExtra, rightExtra
 end
 
 local showPage
@@ -1871,12 +2069,25 @@ renderClasses = function()
     frame.levelPercent:SetShown(levelDenominator ~= nil)
     if not ownsRender() then return end
 
+    local leftExtra, rightExtra
+    if panel.readOnly or not inCombat() then
+        leftExtra, rightExtra = arrangeStatColumns(frame, math.max(windowWidth, panel:GetWidth()))
+    end
     for index, group in ipairs(classes) do
         local row = frame.entries[index]
         if not row then
             row = createClassRow(frame.classChart, index)
             row:SetScript("OnClick", function(self) openClassRoster(frame, self) end)
             frame.entries[index] = row
+        end
+        if row.layoutExtra ~= leftExtra and (panel.readOnly or not inCombat()) then
+            row.layoutExtra = leftExtra
+            row:SetWidth(classChartWidth + leftExtra)
+            row.barWidth = 106 + leftExtra
+            row.track:SetWidth(row.barWidth)
+            anchorChartLeft(row.total, 296 + leftExtra, -2)
+            anchorChartLeft(row.online, 345 + leftExtra, -2)
+            anchorChartLeft(row.percent, 395 + leftExtra, -2)
         end
         row:SetEnabled(panel.readOnly or not inCombat())
         renderClassRow(row, group, classDenominator, classMaximum)
@@ -1891,6 +2102,15 @@ renderClasses = function()
         if not column then
             column = createLevelColumn(frame.levelChart, index)
             frame.levelEntries[index] = column
+        end
+        if column.layoutExtra ~= rightExtra and (panel.readOnly or not inCombat()) then
+            column.layoutExtra = rightExtra
+            local columnWidth = levelColumn + rightExtra / #statistics.levels
+            anchorChartLeft(column, 57 + (index - 1) * columnWidth, 0)
+            column:SetWidth(columnWidth)
+            for _, caption in ipairs({ column.total, column.className, column.online, column.percent }) do
+                caption:SetWidth(columnWidth)
+            end
         end
         paintLevelColumn(column, band, levelDenominator, levelMaximum)
         if not ownsRender() then return end
@@ -1910,10 +2130,11 @@ local function buildActivityPeriod(frame)
     Window.Rule(section, 0, 0, 2)
     section.days, section.presets, section.counts = 7, {}, {}
     label(section, 0, -5, 268, "Активность", "GameFontNormalLarge")
-    local edit = input(section, 206, -26, 42, 3)
+    local edit = input(section, 258, -26, 46, 3)
     section.edit = edit
     edit:SetNumeric(true)
-    label(section, 255, -29, 55, "дн.", "GameFontNormal")
+    Locale.Font(edit, 16)
+    label(section, 311, -29, 73, "дн.", "GameFontNormal")
     local function selectDays(days)
         local changed = section.days ~= days
         section.days = days
@@ -1934,16 +2155,18 @@ local function buildActivityPeriod(frame)
     end)
     for index, value in ipairs({ 1, 2, 7, 30 }) do
         local days = value
-        local preset = button(section, (index - 1) * 46, -26, 41, tostring(days), function()
+        local preset = button(section, (index - 1) * 59, -26, 52, tostring(days), function()
             selectDays(days)
             if edit:HasFocus() then edit:ClearFocus() end
         end)
         preset:SetTab()
+        Locale.Font(preset:GetFontString(), 16)
         section.presets[days] = preset
     end
     for index, caption in ipairs({ "За период", "Неактивные", "Без данных" }) do
         local count = chartSection(section, (index - 1) * 144, -54, 138, 42)
-        label(count, 0, -1, 144, caption, "GameFontNormal")
+        local heading = label(count, 0, -1, 138, caption, "GameFontNormal")
+        Locale.Font(heading, 15)
         count.value = label(count, 0, -16, 126, "", "GameFontNormalLarge")
         count.value:SetHeight(26)
         Locale.Font(count.value, 22)
@@ -1976,12 +2199,14 @@ local function buildClasses()
         label(frame.classChart, 0, -1, 287, "Состав по классам", "GameFontNormalLarge")
         label(frame.classChart, 0, -30, 105, "Уровни")
         frame.levelRange = createLevelRange(frame.classChart)
-        frame.rangeSummary = label(frame.classChart, 0, -60, 283, nil, "GameFontNormal")
-        Locale.Font(frame.rangeSummary, 13)
-        rightLabel(frame.classChart, 287, -60, 52, "Всего", "GameFontNormal")
-        rightLabel(frame.classChart, 340, -60, 48, "Онлайн", "GameFontNormal")
-        rightLabel(frame.classChart, 395, -60, 44, "%", "GameFontNormal")
-        Window.Rule(frame.classChart, 0, 0, -73)
+        frame.rangeSummary = label(frame.classChart, 0, -50, classChartWidth - 5, nil, "GameFontNormal")
+        Locale.Font(frame.rangeSummary, 15)
+        frame.classHeadings = {
+            total = rightLabel(frame.classChart, 283, -68, 56, "Всего", "GameFontNormal"),
+            online = rightLabel(frame.classChart, 344, -68, 44, "Онлайн", "GameFontNormal"),
+            percent = rightLabel(frame.classChart, 395, -68, 44, "%", "GameFontNormal"),
+        }
+        Window.Rule(frame.classChart, 0, 0, -84)
         frame.emptyClasses = label(frame.classChart, 4, -chartTop - 2, 430, "По выбранным фильтрам участников нет.")
 
         label(frame.levelChart, 0, -1, 300, "Уровни персонажей", "GameFontNormalLarge")
@@ -2053,6 +2278,7 @@ local function build(readOnly)
     frame.rosterView = rosterView
     frame.pageHost = CreateFrame("Frame", nil, frame)
     frame.pageHost.contentWidth = windowWidth
+    frame.workspaceGeometryChanged = false
     frame.pageHost:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -pageTop)
     frame.pageHost:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT")
     frame:SetFrameStrata("DIALOG")
@@ -2081,7 +2307,7 @@ local function build(readOnly)
         requestJournal(true)
         renderActivity()
     end)
-    frame.tabs = {}
+    frame.tabs, frame.tabOrder, frame.tabWidth = {}, {}, 0
     local tabX = 16
     for _, spec in ipairs({
         { "recruitment", "Рекрутинг", 100, addon.OpenRecruitment }, { "welcome", "Приветствия", 106, addon.OpenWelcome },
@@ -2099,14 +2325,17 @@ local function build(readOnly)
                 elseif page == "statistics" and not inCombat() then requestRoster() end
             end)
             tab:SetTab()
+            tab.baseWidth = spec[3]
             frame.tabs[page] = tab
+            frame.tabOrder[#frame.tabOrder + 1] = tab
+            frame.tabWidth = frame.tabWidth + tab.baseWidth
             tabX = tabX + spec[3] + 6
         end
     end
     frame.filters = {}
     local x = 16
-    for index, choice in ipairs({ { "all", "Все", 52 }, { "age", "Стаж", 59 }, { "offline", "Неактивные", 119 },
-        { "new", "Новички", 77 }, { "promote", "К повышению", 128 } }) do
+    for index, choice in ipairs({ { "all", "Все", 60 }, { "age", "Стаж", 72 }, { "offline", "Неактивные", 133 },
+        { "new", "Новички", 97 }, { "promote", "К повышению", 150 } }) do
         local mode = choice[1]
         local control = button(rosterView, x, -67, choice[3], choice[2], function()
             frame.days:ClearFocus()
@@ -2114,6 +2343,7 @@ local function build(readOnly)
             render()
         end)
         control.mode = mode
+        Locale.Font(control:GetFontString(), 16)
         control:SetTab()
         frame.filters[index] = control
         x = x + choice[3] + 6
@@ -2122,10 +2352,11 @@ local function build(readOnly)
     frame.filterHint = label(rosterView, x + 4, -68, windowWidth - x - 20, nil, "GameFontDisableSmall")
     frame.filterHint:SetHeight(28)
     frame.filterHint:SetMaxLines(2)
-    frame.days = input(rosterView, 552, -99, 38, 3)
+    frame.days = input(rosterView, 602, -99, 40, 3)
+    Locale.Font(frame.days, 16)
     frame.days:SetNumeric(true)
     frame.days:SetText("7")
-    frame.daysLabel = label(rosterView, 360, -102, 186)
+    frame.daysLabel = label(rosterView, 421, -102, 175)
     frame.days:SetScript("OnEditFocusGained", function(self)
         if readOnly then return end
         self.thresholdEdit = { guild = guild, profile = profile, mode = filter }
@@ -2144,17 +2375,19 @@ local function build(readOnly)
         render()
     end)
     frame.days:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    frame.rankFilter = button(rosterView, 16, -99, 151, "Все ранги", function()
+    frame.rankFilter = button(rosterView, 16, -99, 171, "Все ранги", function()
         rankFilter, offset = nextRank(rankFilter, true), 0
         render()
     end)
-    frame.classFilter = button(rosterView, 600, -99, 147, "", function()
+    frame.classFilter = button(rosterView, 650, -99, 151, "", function()
         classFilter, classLevelFilter, offset, selection, actionStatus = nil, nil, 0, nil, nil
         render()
     end)
     frame.classFilter:Hide()
-    label(rosterView, 183, -102, 39, "Имя")
-    frame.search = input(rosterView, 221, -99, 129, 128)
+    local searchLabel = label(rosterView, 198, -102, 44, "Имя")
+    Locale.Font(searchLabel, 15)
+    frame.search = input(rosterView, 247, -99, 162, 128)
+    Locale.Font(frame.search, 16)
     frame.search:SetScript("OnTextChanged", function() offset = 0 render() end)
     frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.protection = button(rosterView, windowWidth - 140, -99, 124, "Защитить", function()
@@ -2173,9 +2406,16 @@ local function build(readOnly)
         frame.protection:Hide()
         frame.days:EnableMouse(false)
     end
+    frame.protection:ClearAllPoints()
+    frame.protection:SetPoint("TOPRIGHT", rosterView, "TOPRIGHT", -16, -99)
+    for _, control in ipairs({ frame.rankFilter, frame.classFilter, frame.protection }) do
+        Locale.Font(control:GetFontString(), 15)
+    end
     frame.headings = {}
     for _, column in ipairs(rosterColumns) do
-        frame.headings[column[1]] = label(rosterView, column[2] + 16, -132, column[3], column[4], "GameFontNormal")
+        local heading = label(rosterView, column[2] + 16, -131, column[3], column[4], "GameFontNormal")
+        Locale.Font(heading, 15)
+        frame.headings[column[1]] = heading
     end
     frame.empty = label(rosterView, 20, -156, 625)
     local wheelArea = CreateFrame("Frame", nil, rosterView)
@@ -2199,11 +2439,13 @@ local function build(readOnly)
         highlight:SetAllPoints()
         highlight:SetColorTexture(0.44, 0.75, 0.66, 0.11)
         for _, column in ipairs(rosterColumns) do
-            row[column[1]] = label(row, column[2], -2, column[3])
+            local field = label(row, column[2], -2, column[3])
+            Locale.Font(field, 16)
+            row[column[1]] = field
         end
         row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetPoint("LEFT", 190, 0)
-        row.icon:SetSize(15, 15)
+        row.icon:SetPoint("LEFT", 207, 0)
+        row.icon:SetSize(18, 18)
         row.note:SetTextColor(0.82, 0.73, 0.60)
         row:SetScript("OnEnter", showMemberTooltip)
         row:SetScript("OnLeave", hideMemberTooltip)
@@ -2257,28 +2499,44 @@ local function build(readOnly)
     local history = CreateFrame("Frame", nil, frame)
     history:SetSize(windowWidth, 46)
     history:SetPoint("TOPLEFT", 0, -pageTop)
+    history:SetPoint("TOPRIGHT", 0, -pageTop)
     history:Hide()
     frame.historyView = history
     frame.history = label(history, 16, -8, windowWidth - 165)
+    frame.history:SetPoint("TOPRIGHT", -149, -8)
+    Locale.Font(frame.history, 16)
     frame.historyNext = button(history, windowWidth - 140, -5, 124, "Следующая ›", function()
         local count = profile and math.min(#profile.history, 30) or 0
         if count > 1 then historyIndex = historyIndex % count + 1 render() end
     end)
+    frame.historyNext:ClearAllPoints()
+    frame.historyNext:SetPoint("TOPRIGHT", history, "TOPRIGHT", -16, -5)
+    Locale.Font(frame.historyNext:GetFontString(), 16)
     local rules = CreateFrame("Frame", nil, frame)
-    rules:SetSize(windowWidth, 72)
+    rules:SetSize(windowWidth, 112)
     rules:SetPoint("TOPLEFT", 0, -pageTop)
+    rules:SetPoint("TOPRIGHT", 0, -pageTop)
     rules:Hide()
     frame.rules = rules
-    label(rules, 16, -7, 126, "Правила по рангу", "GameFontNormal")
-    frame.ruleRank = button(rules, 142, -4, 137, "Выбери ранг", function()
+    Locale.Font(label(rules, 16, -9, 198, "Правила по рангу", "GameFontNormal"), 16)
+    frame.ruleRank = button(rules, 16, -34, 198, "Выбери ранг", function()
         for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
         settingsRank = nextRank(settingsRank, false)
         setRuleFields()
     end)
-    frame.ruleFields = {}
-    for index, spec in ipairs({ { "Стаж ≥", "tenure", 293 }, { "Вход <", "recent", 414 }, { "Офлайн ≥", "offline", 535 } }) do
-        label(rules, spec[3], -7, 68, spec[1])
-        local field = input(rules, spec[3] + 69, -4, 35, 3)
+    Locale.Font(frame.ruleRank:GetFontString(), 16)
+    frame.ruleFields, frame.ruleCaptions = {}, {}
+    for index, spec in ipairs({ { "Стаж ≥", "tenure" }, { "Вход <", "recent" }, { "Офлайн ≥", "offline" } }) do
+        local x = 16 + index * 222
+        local caption = label(rules, x, -9, 210, spec[1])
+        Locale.Font(caption, 16)
+        frame.ruleCaptions[index] = caption
+        local field = input(rules, x, -34, 58, 3)
+        Locale.Font(field, 16)
+        local unit = label(rules, 0, 0, 66, "дн.")
+        unit:ClearAllPoints()
+        unit:SetPoint("LEFT", field, "RIGHT", 8, 0)
+        Locale.Font(unit, 15)
         field:SetNumeric(true)
         field:SetScript("OnEditFocusGained", function(self)
             self.editGuild, self.editProfile, self.editRank = guild, profile, settingsRank
@@ -2299,8 +2557,12 @@ local function build(readOnly)
         field:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         frame.ruleFields[index] = field
     end
-    label(rules, 654, -7, 65, "дн.")
-    label(rules, 16, -33, 716, "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
+    local hint = label(rules, 16, -74, windowWidth - 32,
+        "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
+    hint:SetPoint("TOPRIGHT", -16, -74)
+    hint:SetHeight(31)
+    hint:SetMaxLines(2)
+    Locale.Font(hint, 15)
     frame:SetScript("OnHide", function()
         if addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(frame.pageHost) end
         if addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(frame.pageHost) end
@@ -2331,9 +2593,13 @@ local function arrangeManagementHeader(embedded)
     panel.close:SetShown(not embedded)
     panel.subtitle:ClearAllPoints()
     panel.subtitle:SetPoint("TOPLEFT", panel.dragHeader, "TOPLEFT", embedded and 16 or 318, -11)
-    panel.subtitle:SetWidth(embedded and windowWidth - 156 or windowWidth - 375)
+    panel.subtitle:SetWidth(embedded and panel:GetWidth() - 172 or windowWidth - 375)
+    Locale.Font(panel.subtitle, embedded and 16 or 14)
     panel.refresh:ClearAllPoints()
     panel.refresh:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, embedded and -7 or -36)
+    panel.refresh:SetWidth(embedded and 128 or 100)
+    Locale.Font(panel.refresh:GetFontString(), embedded and 16 or 14)
+    arrangeManagementTabs(panel, embedded)
 end
 
 function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
@@ -2388,6 +2654,8 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
         if dockedPage then return false end
         panel.rosterCapacity = pageSize
         panel:SetSize(windowWidth, panel.pageHeight)
+        panel.pageHost.contentWidth = windowWidth
+        panel.workspaceGeometryChanged = false
         if not combat then panel:SetAttribute("guildrecruiterembedded", nil) end
         panel.dragHeader:EnableMouse(true)
         panel:SetFrameStrata("DIALOG")
@@ -2542,6 +2810,9 @@ SlashCmdList.GUILDRECRUITERFOREVER_MANAGE = function() addon.OpenGuildManagement
 
 Locale.Observe(function()
     actionStatus = nil
+    if nativeGuild.active and panel:IsShown() and (panel.readOnly or not inCombat()) then
+        arrangeManagementTabs(panel, true)
+    end
     render()
     renderActivity()
     renderClasses()
