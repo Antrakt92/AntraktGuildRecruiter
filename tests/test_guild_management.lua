@@ -400,7 +400,7 @@ local function removeButtonY(row)
     local height = panel:GetHeight()
     local frameTop = UIParent:GetHeight() / 2 + (panel.point[5] or 0) * panel:GetEffectiveScale()
     if panel.point[1] == "CENTER" then frameTop = frameTop + height * panel:GetEffectiveScale() / 2 end
-    return frameTop + (row.actionGroup.point[3] + row.remove.point[3]) * panel:GetEffectiveScale()
+    return frameTop + (row.actionGroup.point[5] + row.remove.point[3]) * panel:GetEffectiveScale()
 end
 
 local firstRow = panel.rows[1]
@@ -2034,8 +2034,8 @@ do
         local api = frame[method]
         frame[method] = function(...) api(...) handler(...) end
     end
-    local x = 70
-    native.GetRect = function() return x, 130, 814, 426 end
+    local x, nativeWidth, nativeHeight = 70, 814, 426
+    native.GetRect = function() return x, 130, nativeWidth, nativeHeight end
     emit("ADDON_LOADED", "Blizzard_Communities")
     local tab, host
     for _, frame in ipairs(frames) do
@@ -2058,14 +2058,14 @@ do
     assert(panel.strata == "FULLSCREEN" and host.strata == "DIALOG")
     assert(panel.parent == UIParent and panel.point[1] == "TOPLEFT" and panel.point[2] == UIParent)
     local function near(actual, expected) assert(math.abs(actual - expected) < 0.001) end
-    local function occupiesWidth()
-        near(panel.scale * panel.width, 804)
+    local function occupiesWorkspace()
+        near(panel.scale * panel.width, nativeWidth - 10)
+        near(panel.scale * panel.height, nativeHeight - 32)
         near(panel.scale * panel.point[4], x + 5)
-        near(panel.scale * panel.point[5], 130 + 426 - 28)
+        near(panel.scale * panel.point[5], 130 + nativeHeight - 28)
     end
     local rosterScale = panel.scale
-    occupiesWidth()
-    assert(panel.scale * panel.height <= 365)
+    occupiesWorkspace()
     local originalX = panel.point[4]
     x = x + 24
     host.scripts.OnUpdate(host, 0.1)
@@ -2084,12 +2084,25 @@ do
     local stats = GuildRecruiterForeverClasses
     assert(stats.entries[10] and stats.entries[10]:IsShown())
     near(panel.scale, rosterScale)
-    assert(panel.scale * panel.height <= 365.001)
-    occupiesWidth()
+    occupiesWorkspace()
     near(panel.scale * panel.point[4], x + 5)
     click(panel.tabs.roster)
-    occupiesWidth()
+    occupiesWorkspace()
     near(panel.scale, rosterScale)
+    click(panel.filters[1])
+    panel.search:SetText("")
+    panel.search.scripts.OnTextChanged()
+    assert(panel.rows[10]:IsShown() and panel.count.text:find("1–10", 1, true))
+    nativeWidth, nativeHeight = 920, 510
+    emit("DISPLAY_SIZE_CHANGED")
+    occupiesWorkspace()
+    assert(panel.rosterCapacity > 8)
+    nativeWidth, nativeHeight = 720, 340
+    emit("UI_SCALE_CHANGED")
+    occupiesWorkspace()
+    assert(panel.rows[10]:IsShown())
+    nativeWidth, nativeHeight = 814, 426
+    emit("DISPLAY_SIZE_CHANGED")
     click(panel.tabs.journal)
     assert(panel.page == "journal" and host:IsShown())
     native:SetDisplayMode(idle)
