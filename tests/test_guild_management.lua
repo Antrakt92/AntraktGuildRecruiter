@@ -210,7 +210,7 @@ driveVisibility()
 assert(rowFor(panel, member.name).remove:IsVisible())
 do
     local row = assert(rowFor(panel, member.name))
-    assert(row.name.fontSize == 16 and row.rank.fontSize == 16 and panel.headings.name.fontSize == 15)
+    assert(row.name.fontSize == 16 and row.rank.fontSize == 16 and panel.headings.name.caption.fontSize == 15)
     assert(row.level.point[2] + row.level.width <= row.icon.point[2])
     assert(row.icon.point[2] + row.icon.width <= row.class.point[2])
     assert(row.note.point[2] + row.note.width <= row.width - row.actionGroup.width)
@@ -2132,6 +2132,29 @@ do
     panel.search:SetText("")
     panel.search.scripts.OnTextChanged()
     assert(panel.rows[10]:IsShown() and panel.count.text:find("1–10", 1, true))
+    local missing = members[#members]
+    missing.level = nil
+    members[2].memberNote, members[3].memberNote = "Alpha", "Zulu"
+    members[3].presence = Enum.ClubMemberPresence.Offline
+    members[3].lastOnlineYear, members[3].lastOnlineMonth = 0, 0
+    members[3].lastOnlineDay, members[3].lastOnlineHour = 2, 0
+    emit("GUILD_ROSTER_UPDATE")
+    click(panel.headings.level)
+    assert(panel.rows[1].member.guid == self.guid and panel.headings.level.arrow.text == "↓")
+    assert(panel.rows[10].member.guid == missing.guid)
+    click(panel.headings.level)
+    assert(panel.rows[1].member.guid == members[2].guid and panel.headings.level.arrow.text == "↑")
+    assert(panel.rows[10].member.guid == missing.guid)
+    click(panel.headings.note)
+    assert(panel.rows[1].member.guid == members[2].guid and panel.rows[2].member.guid == members[3].guid)
+    click(panel.headings.note)
+    assert(panel.rows[1].member.guid == members[3].guid and panel.rows[2].member.guid == members[2].guid)
+    click(panel.headings.activity)
+    assert(panel.rows[1].member.isOnline and panel.headings.activity.arrow.text == "↑")
+    click(panel.headings.activity)
+    assert(panel.rows[1].member.guid == members[3].guid and panel.headings.activity.arrow.text == "↓")
+    click(panel.filters[1])
+    assert(panel.headings.name.arrow.text == "↑" and panel.headings.activity.arrow.text == "")
     nativeWidth, nativeHeight = 920, 510
     emit("DISPLAY_SIZE_CHANGED")
     occupiesWorkspace()
