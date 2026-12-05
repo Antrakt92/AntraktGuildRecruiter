@@ -1512,8 +1512,12 @@ do
     click(activity.presets[1])
     assert(activity.counts[1].value.text == "2" and activity.counts[2].value.text == "1"
         and activity.counts[3].value.text == "1")
+    assert(activity.counts[1].share.text == "50.0%" and activity.counts[2].share.text == "25.0%"
+        and activity.counts[3].share.text == "25.0%")
+    assert(activity.segments[1].width + activity.segments[2].width + activity.segments[3].width == activity.width)
     click(activity.presets[2])
     assert(activity.counts[1].value.text == "3" and activity.counts[2].value.text == "0")
+    assert(not activity.segments[2]:IsShown() and activity.segments[3]:IsShown())
     activity.edit:SetText("15")
     activity.edit.scripts.OnEditFocusLost(activity.edit)
     assert(activity.days == 15 and activity.presets[2]:IsEnabled())
@@ -1568,6 +1572,16 @@ do
 
     local height, rosterRequests = stats.height, requests
     assert(range.value.text == "1–60" and stats.rangeSummary.text == "")
+    local band = stats.levelEntries[5]
+    click(band)
+    assert(range.value.text == "20–29" and band.selected:IsShown() and stats.resetLevels:IsShown())
+    assert(first.total.text == "1" and not second.shown and requests == rosterRequests)
+    click(band)
+    assert(range.value.text == "1–60" and not band.selected:IsShown() and not stats.resetLevels:IsShown())
+    click(stats.levelEntries[1])
+    assert(range.value.text == "60–60" and stats.levelEntries[1].selected:IsShown())
+    click(stats.resetLevels)
+    assert(range.value.text == "1–60" and not stats.levelEntries[1].selected:IsShown())
     drag(1, 20, true)
     assert(range.value.text == "20–60" and first.total.text == "2" and first.percent.text == "100.0%")
     assert(first.online.text == "1" and not second.shown and requests == rosterRequests)
