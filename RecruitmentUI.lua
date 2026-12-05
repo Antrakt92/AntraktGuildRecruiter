@@ -1400,19 +1400,31 @@ paintSession = function(compactOnly, replyCount)
     panel.sessionMetrics[3]:SetText(L(sessionMetricFormats[3]):format(session.searched))
     paintSessionToggle(panel.sessionToggle, session.running, state.guild ~= nil)
     panel.navigation.replies:SetText((L("Ответы (%d)")):format(replyCount))
-    if not compactOnly and stats and panel:IsShown() and panel.statisticsView:IsShown() then
+    if not compactOnly and panel:IsShown() and panel.statisticsView:IsShown() then
         local journal, held, uncertain, confirmed = state.model:GetJournalCounts(timestamp, elapsed)
+        local unique, scanned = stats and stats.uniqueScanned or 0, stats and stats.scanned or 0
+        local docked = panel.workspace
         local values = {
-            ("%d / %d"):format(session.sent, whisperTotal),
-            ("%d / %s"):format(session.invited, inviteTotal), stats.searches, ("%d / %d"):format(stats.uniqueScanned, stats.scanned),
+            docked and whisperTotal or ("%d / %d"):format(session.sent, whisperTotal),
+            docked and inviteTotal or ("%d / %s"):format(session.invited, inviteTotal),
+            stats and stats.searches or "—", docked and unique or ("%d / %d"):format(unique, scanned),
             journal, confirmed, held, uncertain,
         }
         for index, value in ipairs(values) do panel.statValues[index]:SetText(tostring(value)) end
-        local since = formatSavedTime(stats.startedAt, "%d.%m.%Y")
+        if docked then
+            panel.statSession[1]:SetText(tostring(session.sent))
+            panel.statSession[2]:SetText(tostring(session.invited))
+            panel.statScanned:SetText(tostring(scanned))
+            local share = journal > 0 and math.min(1, held / journal) or 0
+            panel.cooldownTrack:SetShown(journal > 0)
+            panel.cooldownFill:SetShown(share > 0)
+            if share > 0 then panel.cooldownFill:SetWidth(math.max(1, panel.cooldownWidth * share)) end
+        end
+        local since = stats and formatSavedTime(stats.startedAt, "%d.%m.%Y")
         panel.statFootnote:SetText(since and (L("Личный учёт с %s.")):format(since) or "")
-        panel.statRecovery:SetText(stats.recoveredWhispers > 0
+        panel.statRecovery:SetText(stats and stats.recoveredWhispers > 0
             and (L("Из прежней базы восстановлено: %d личек минимум.")):format(stats.recoveredWhispers)
-            or L("История до начала учёта может быть неполной."))
+            or (not docked and L("История до начала учёта может быть неполной.")) or "")
     end
     local remaining = state.model:AnnouncementRemaining(timestamp, elapsed)
     if not state.model:IsAnnouncementEnabled() then
@@ -1763,7 +1775,7 @@ resizePanel = function(rowCount, candidateView)
         height = panel.workspace and 369
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
     elseif panel.generalView:IsShown() then height = panel.workspace and 378 or announcementHeight
-    elseif panel.statisticsView:IsShown() then height = panel.workspace and 288 or statisticsHeight
+    elseif panel.statisticsView:IsShown() then height = panel.workspace and 400 or statisticsHeight
     elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
         local rows = panel.workspace and detailCapacity(panel, candidateView) or math.max(1, rowCount)
@@ -2309,27 +2321,44 @@ local function build()
     local statistics = view()
     statistics:Hide()
     panel.statisticsView = statistics
-    local statisticsTitle = label(statistics, "Статистика рекрутинга", 15, "TOPLEFT", 20, -105)
+    panel.statisticsTitle = label(statistics, "Статистика рекрутинга", 15, "TOPLEFT", 20, -105)
     panel.contactsTitle = label(statistics, "Журнал контактов", 15, "TOPLEFT", 494, -105)
-    panel.contactsTitle:SetTextColor(0.94, 0.91, 0.85)
-    panel.contactsTitle:Hide()
-    statisticsTitle:SetTextColor(0.94, 0.91, 0.85)
-    statisticsTitle:SetWidth(233)
+    panel.statSearchTitle = label(statistics, "Результаты /who", 15, "TOPLEFT", 18, -245)
+    panel.statSessionTitle = label(statistics, "За сессию", 13, "TOPLEFT", 18, -141)
+    panel.statTotalTitle = label(statistics, "Известный итог", 13, "TOPLEFT", 18, -141)
+    for _, title in ipairs({ panel.statisticsTitle, panel.contactsTitle, panel.statSearchTitle }) do
+        title:SetTextColor(0.94, 0.91, 0.85)
+        title:SetMaxLines(1)
+    end
+    for _, title in ipairs({ panel.statSessionTitle, panel.statTotalTitle }) do
+        title:SetJustifyH("RIGHT")
+        title:SetWidth(97)
+        title:SetMaxLines(1)
+        title:SetTextColor(0.75, 0.70, 0.61)
+    end
+    panel.statisticsTitle:SetWidth(233)
     if addon.OpenGuildManagement then
         panel.openJournal = button(statistics, "Журнал гильдии", 144, 258, -109, function()
             addon.OpenGuildManagement(panel, "journal")
         end)
     end
-    statisticsTitle:SetMaxLines(1)
-    panel.statRows, panel.statValues = {}, {}
+    panel.statRows, panel.statValues, panel.statSession = {}, {}, {}
+    local function statNumber(row, x)
+        local value = label(row, "", 15, "TOPRIGHT", x, -5)
+        value:SetWidth(88)
+        value:SetMaxLines(1)
+        value:SetJustifyH("RIGHT")
+        value:SetTextColor(0.95, 0.81, 0.57)
+        return value
+    end
     for index, title in ipairs({
         "Лички · за сессию / всего", "Инвайты · за сессию / всего", "Ответы на поиск /who",
         "Игроки в /who · уникальные / все строки", "Игроков в журнале контактов", "Из них с подтверждённой личкой",
-        "На паузе по сроку повтора", "Из записей без подтверждения лички",
+        "На паузе по сроку повтора", "Из записей без подтверждения лички", "Строки в результатах",
     }) do
-        local y = -141 - (index - 1) * 23
+        local y = -136 - (index - 1) * 23
         local row = CreateFrame("Frame", nil, statistics)
-        row:SetPoint("TOPLEFT", 12, y + 5)
+        row:SetPoint("TOPLEFT", 12, y)
         row:SetSize(396, 23)
         local background = row:CreateTexture(nil, "BACKGROUND")
         background:SetAllPoints()
@@ -2338,14 +2367,27 @@ local function build()
         caption:SetWidth(286)
         caption:SetMaxLines(1)
         row.caption = caption
-        local value = label(row, "", 14, "TOPRIGHT", -8, -5)
-        value:SetWidth(88)
-        value:SetMaxLines(1)
-        value:SetJustifyH("RIGHT")
-        value:SetTextColor(0.95, 0.81, 0.57)
-        panel.statValues[index] = value
+        row.originalCaption = title
+        local value = statNumber(row, -8)
+        if index <= 2 then
+            panel.statSession[index] = statNumber(row, -115)
+            panel.statSession[index]:SetTextColor(0.88, 0.86, 0.81)
+        end
+        if index == 9 then panel.statScanned = value
+        else panel.statValues[index] = value end
         panel.statRows[index] = row
     end
+    panel.statDockCaptions = { "Личные сообщения", "Подтверждённые приглашения", "Ответов получено", "Уникальные игроки" }
+    panel.cooldownTrack = statistics:CreateTexture(nil, "BACKGROUND")
+    panel.cooldownTrack:SetHeight(4)
+    panel.cooldownTrack:SetColorTexture(0.24, 0.21, 0.17, 1)
+    panel.cooldownFill = statistics:CreateTexture(nil, "ARTWORK")
+    panel.cooldownFill:SetPoint("LEFT", panel.cooldownTrack, "LEFT")
+    panel.cooldownFill:SetHeight(4)
+    panel.cooldownFill:SetColorTexture(0.76, 0.62, 0.39, 1)
+    panel.cooldownFill:Hide()
+    for _, item in ipairs({ panel.contactsTitle, panel.statSearchTitle, panel.statSessionTitle, panel.statTotalTitle,
+        panel.statRows[9], panel.statSession[1], panel.statSession[2], panel.cooldownTrack }) do item:Hide() end
     panel.statRule = divider(statistics, -327)
     panel.statFootnote = label(statistics, "", 13, "TOPLEFT", 18, -338)
     panel.statRecovery = label(statistics, "", 13, "TOPLEFT", 18, -363)
@@ -2833,20 +2875,32 @@ local function arrangeRecruitment(workspace)
         control:SetPoint("TOPLEFT", view, "TOPLEFT", workspace and dockX or x, workspace and dockY or y)
     end
     local stats = panel.statisticsView
-    local statColumnWidth = (width - 52) / 2
-    position(panel.contactsTitle, stats, 494, -105, 42 + statColumnWidth, -105)
+    local statColumnWidth = (width - 56) / 2
+    local contactsX = 38 + statColumnWidth
+    position(panel.statisticsTitle, stats, 20, -105, 18, -109)
+    position(panel.contactsTitle, stats, 494, -105, contactsX, -109)
+    position(panel.statSessionTitle, stats, 18, -141, 18 + statColumnWidth - 212, -139)
+    position(panel.statTotalTitle, stats, 18, -141, 18 + statColumnWidth - 105, -139)
+    position(panel.statSearchTitle, stats, 18, -245, 18, -232)
+    local dockedY = { -162, -192, -255, -285, -162, -192, -252, -222, -315 }
     for index, row in ipairs(panel.statRows) do
-        local column = index > 4 and 1 or 0
-        local line = (index - 1) % 4
-        position(row, stats, 12, -136 - (index - 1) * 23, 18 + column * (statColumnWidth + 16), -134 - line * 26)
-        row:SetSize(workspace and statColumnWidth or 396, workspace and 26 or 23)
-        row.caption:SetWidth(workspace and statColumnWidth - 112 or 286)
+        local right = index >= 5 and index <= 8
+        position(row, stats, 12, -136 - (index - 1) * 23, right and contactsX or 18, dockedY[index])
+        row:SetSize(workspace and statColumnWidth or 396, workspace and 28 or 23)
+        row.caption:SetWidth(workspace and statColumnWidth - (index <= 2 and 221 or 110) or 286)
+        Locale.Bind(row.caption, workspace and panel.statDockCaptions[index] or row.originalCaption)
     end
-    panel.contactsTitle:SetShown(not not workspace)
+    for _, item in ipairs({ panel.contactsTitle, panel.statSearchTitle, panel.statSessionTitle, panel.statTotalTitle,
+        panel.statRows[9], panel.statSession[1], panel.statSession[2], panel.cooldownTrack }) do item:SetShown(not not workspace) end
+    if not workspace then panel.cooldownFill:Hide() end
+    panel.cooldownWidth = statColumnWidth - 16
+    panel.cooldownTrack:SetWidth(workspace and panel.cooldownWidth or 1)
+    position(panel.cooldownTrack, stats, 18, -270, contactsX + 8, -288)
     if panel.openJournal then panel.openJournal:SetShown(not workspace) end
     panel.statRule:SetShown(not workspace)
-    position(panel.statFootnote, stats, 18, -338, 18, -248)
-    position(panel.statRecovery, stats, 18, -363, 18, -266)
+    position(panel.statFootnote, stats, 18, -338, 18, -353)
+    position(panel.statRecovery, stats, 18, -363, 18, -374)
+    panel.statRecovery:SetWidth(workspace and width - 36 or 384)
     local details = panel.detailsView
     position(panel.search, details, 306, -101, width - 130, -101)
     position(panel.import, details, 214, -101, width - 264, -101)
