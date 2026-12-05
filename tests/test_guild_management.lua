@@ -80,6 +80,9 @@ function methods:GetName() return self.frameName end
 function methods:GetFrameLevel() return 1 end
 function methods:SetFrameStrata(value) self.strata = value end
 function methods:SetChecked(value) self.checked = value end
+function methods:GetAlpha() return self.alpha or 1 end
+function methods:SetAlpha(value) self.alpha = value end
+function methods:GetCheckedTexture() return self.checkedTexture end
 
 function CreateFrame(kind, name, parent, template)
     local frame = setmetatable({ kind = kind, frameName = name, parent = parent, template = template, shown = true,
@@ -2064,6 +2067,16 @@ do
     native.ChatTab, native.RosterTab = CreateFrame("Button", nil, native), CreateFrame("Button", nil, native)
     native.GuildBenefitsTab, native.GuildInfoTab = false, false
     native.GuildPreferredPlaySettingsTab = CreateFrame("Button", nil, native)
+    for _, nativeTab in ipairs({ native.ChatTab, native.RosterTab, native.GuildPreferredPlaySettingsTab }) do
+        nativeTab.checkedTexture = nativeTab:CreateTexture()
+    end
+    local previousTab = native.GuildPreferredPlaySettingsTab
+    previousTab:SetChecked(true)
+    previousTab.checkedTexture:SetAlpha(0.65)
+    native.ChatTab:SetScript("OnClick", function(self)
+        previousTab:SetChecked(false)
+        self:SetChecked(true)
+    end)
     local selected, mode = clubId, idle
     native.GetSelectedClubId = function() return selected end
     native.GetDisplayMode = function() return mode end
@@ -2094,6 +2107,13 @@ do
     assert(not tab.checked)
     clickTab()
     assert(panel:IsShown() and host:IsShown() and tab.checked)
+    assert(previousTab.checked and previousTab.checkedTexture:GetAlpha() == 0,
+        "the native selection is retained while its artwork is hidden")
+    assert(native.ChatTab.checkedTexture:GetAlpha() == 0)
+    clickTab()
+    assert(previousTab.checked and previousTab.checkedTexture:GetAlpha() == 0.65,
+        "closing the addon restores the previous native highlight and its alpha")
+    clickTab()
     assert(panel.strata == "FULLSCREEN" and host.strata == "DIALOG")
     assert(panel.parent == UIParent and panel.point[1] == "TOPLEFT" and panel.point[2] == UIParent)
     local function near(actual, expected) assert(math.abs(actual - expected) < 0.001) end
@@ -2269,6 +2289,7 @@ do
     assert(panel:IsShown(), "refreshing the same native view must preserve the addon tab")
     click(native.ChatTab)
     assert(native:IsShown() and not panel:IsShown() and not host:IsShown() and not tab.checked)
+    assert(native.ChatTab.checked and not previousTab.checked and native.ChatTab.checkedTexture:GetAlpha() == 1)
     clickTab()
     assert(panel.page == "journal" and panel:IsShown())
     clickTab()
@@ -2281,6 +2302,7 @@ do
     clickTab()
     local combatView = assert(GuildRecruiterForeverCombatView)
     assert(combatView:IsShown() and tab.checked and not panel:IsShown())
+    assert(native.ChatTab.checked and native.ChatTab.checkedTexture:GetAlpha() == 0)
     assert(combatView.template == "BackdropTemplate" and #combatView.rows[1].controls == 0)
     click(combatView.tabs.roster)
     assert(combatView.page == "roster" and not combatView.refresh:IsShown() and not combatView.protection:IsShown())
@@ -2288,6 +2310,7 @@ do
     assert(combatView.page == "statistics")
     click(native.ChatTab)
     assert(not combatView:IsShown() and not tab.checked)
+    assert(native.ChatTab.checkedTexture:GetAlpha() == 1)
     combat = false
     emit("PLAYER_REGEN_ENABLED")
     assert(not panel:IsShown(), "choosing a native tab closes the combat view")
@@ -2299,6 +2322,7 @@ do
     assert(panel:IsShown() and panel.page == combatView.page and not combatView:IsShown() and tab.checked)
     native:SetDisplayMode(minimized)
     assert(not panel:IsShown() and not tab:IsShown())
+    assert(native.ChatTab.checkedTexture:GetAlpha() == 1, "minimizing restores the native highlight")
     native:SetDisplayMode(idle)
     assert(tab:IsShown())
     native.GuildPreferredPlaySettingsTab:Hide()
