@@ -6,6 +6,7 @@ local Window = addon.RecruitmentWindow
 local Statistics = addon.GuildStatistics
 local isSecret = issecretvalue or function() return false end
 local day, pageSize = 86400, 8
+local maxRosterRows = 12
 local journalReplyLifetime = 20
 local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local panel, guild, profile, roster, selection
@@ -830,8 +831,9 @@ end
 
 local function sizePage(page, height)
     if panel.page ~= page or (inCombat() and not panel.readOnly) then return end
-    if panel:GetHeight() ~= height then panel:SetHeight(height) end
-    if nativeGuild.active then placeNativePanel() end
+    panel.pageHeight = height
+    if nativeGuild.active then placeNativePanel()
+    elseif panel:GetHeight() ~= height then panel:SetHeight(height) end
 end
 
 local function layoutFooter(visibleRows)
@@ -924,7 +926,8 @@ local function render()
     if not rows or roster ~= checkedRoster or panel.page ~= "roster" then return end
     panel.promotionTab:SetText((L("К повышению (%d)")):format(promotionCount))
     panel.inactiveTab:SetText((L("Неактивные (%d)")):format(inactiveCount))
-    local maxOffset = math.max(0, #rows - pageSize)
+    local visibleCapacity = panel.rosterCapacity
+    local maxOffset = math.max(0, #rows - visibleCapacity)
     offset = math.max(0, math.min(offset, maxOffset))
     local selected
     local presence = Enum and Enum.ClubMemberPresence
@@ -938,20 +941,24 @@ local function render()
     local showPromotion = filter == "promote"
     panel.headings.suggested:SetShown(showPromotion)
     local noteX = showPromotion and noteXWithSuggestion or rankSuggestionX
-    local noteWidth = noteXWithSuggestion + noteDefaultWidth - noteX
-    if panel.noteX ~= noteX then
-        panel.noteX = noteX
+    local width = panel:GetWidth()
+    local noteWidth = noteXWithSuggestion + noteDefaultWidth - noteX + width - windowWidth
+    if panel.noteX ~= noteX or panel.rosterWidth ~= width then
+        panel.noteX, panel.rosterWidth = noteX, width
         panel.headings.note:ClearAllPoints()
         panel.headings.note:SetPoint("TOPLEFT", noteX + 16, -132)
         panel.headings.note:SetWidth(noteWidth)
         for _, row in ipairs(panel.rows) do
+            row:SetWidth(width - 32)
             row.note:ClearAllPoints()
             row.note:SetPoint("TOPLEFT", noteX, -2)
             row.note:SetWidth(noteWidth)
         end
+        panel.wheelArea:SetWidth(width - 32)
+        panel.footer:SetWidth(width)
     end
     for index, row in ipairs(panel.rows) do
-        local member = rows[offset + index]
+        local member = index <= visibleCapacity and rows[offset + index] or nil
         row.member = member
         if not member then hideMemberTooltip(row) end
         row:SetShown(member ~= nil)
@@ -1017,7 +1024,7 @@ local function render()
             end
         end
     end
-    local range = #rows > 0 and ("%d–%d / "):format(offset + 1, math.min(offset + pageSize, #rows)) or ""
+    local range = #rows > 0 and ("%d–%d / "):format(offset + 1, math.min(offset + visibleCapacity, #rows)) or ""
     local count = ""
     if total then
         count = L("%s%d  ·  В гильдии %d"):format(range, #rows, total)
@@ -1058,7 +1065,7 @@ local function render()
     if roster ~= checkedRoster or panel.page ~= "roster" then return end
     local detail = selected and (selected.protected and L("Защищён") or selected.zone)
     panel.actionStatus:SetText(status or detail or "")
-    layoutFooter(math.min(pageSize, #rows))
+    layoutFooter(math.min(visibleCapacity, #rows))
 end
 
 local function scrollBy(rows)
@@ -1254,16 +1261,19 @@ placeNativePanel = function()
         or hostScale <= 0 or rootScale <= 0 then return false end
     left, bottom = left + nativeSideInset, bottom + nativeBottomInset
     width, height = width - 2 * nativeSideInset, height - nativeTopInset - nativeBottomInset
-    local pageHeight = panel:GetHeight()
-    if panel.page == "roster" then
-        -- Keep the roster scale steady while members are removed or filtered out.
-        pageHeight = rosterListTop + pageSize * rosterRowHeight + rosterFooterHeight + rosterPadding
-    end
-    if not readable(pageHeight, "number") or pageHeight <= 0 or pageHeight ~= pageHeight
-        or pageHeight == math.huge then return false end
-    local fit = math.min(1, width / windowWidth, height / pageHeight)
+    -- Reserve the normal page height so small lists and tab changes do not move the controls.
+    local requiredHeight = panel.page == "roster" and maximumHeight or math.max(maximumHeight, panel.pageHeight)
+    local fit = math.min(width / windowWidth, height / requiredHeight)
     local scale = fit * hostScale / rootScale
     local x, y = left / fit, (bottom + height) / fit
+    local logicalWidth, logicalHeight = width / fit, height / fit
+    local capacity = math.min(maxRosterRows, math.max(pageSize,
+        math.floor((logicalHeight - rosterListTop - rosterFooterHeight - rosterPadding) / rosterRowHeight)))
+    local rosterChanged = panel.rosterCapacity ~= capacity or panel:GetWidth() ~= logicalWidth
+    panel.rosterCapacity = capacity
+    if panel:GetWidth() ~= logicalWidth or panel:GetHeight() ~= logicalHeight then
+        panel:SetSize(logicalWidth, logicalHeight)
+    end
     local position = nativeGuild.position
     if not position or position.scale ~= scale or position.x ~= x or position.y ~= y then
         -- Mirror the host geometry against UIParent, keeping secure controls out of Blizzard's frame hierarchy.
@@ -1272,7 +1282,7 @@ placeNativePanel = function()
         panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
         nativeGuild.position = { scale = scale, x = x, y = y }
     end
-    return true
+    return true, rosterChanged
 end
 
 local function installNativeTab()
@@ -1304,7 +1314,8 @@ local function installNativeTab()
         self.elapsed = (self.elapsed or 0) + elapsed
         if self.elapsed < 0.1 then return end
         self.elapsed = 0
-        placeNativePanel()
+        local placed, changed = placeNativePanel()
+        if placed and changed and panel.page == "roster" then render() end
     end)
     nativeGuild.frame, nativeGuild.tab, nativeGuild.host = frame, tab, host
     frame:HookScript("OnShow", updateNativeTab)
@@ -2001,6 +2012,7 @@ showPage = function(page, view)
     if page ~= "recruitment" and addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(panel.pageHost) end
     if page ~= "welcome" and addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(panel.pageHost) end
     panel.page = page
+    if nativeGuild.active and page == "roster" then placeNativePanel() end
     panel.refresh:SetShown(not panel.readOnly and (not nativeGuild.active or page == "roster" or page == "statistics" or page == "journal"))
     panel.rosterView:SetShown(page == "roster")
     panel.rules:SetShown(page == "rules")
@@ -2034,6 +2046,7 @@ local function build(readOnly)
     frame.savedActivity, frame.savedClasses = false, false
     frame:Hide()
     frame:SetSize(windowWidth, 466)
+    frame.pageHeight, frame.rosterCapacity = maximumHeight, pageSize
     frame.page = "roster"
     local rosterView = CreateFrame("Frame", nil, frame)
     rosterView:SetAllPoints()
@@ -2173,7 +2186,7 @@ local function build(readOnly)
     wheelArea:SetScript("OnMouseWheel", scrollWithWheel)
     frame.wheelArea = wheelArea
     frame.rows = {}
-    for index = 1, pageSize do
+    for index = 1, maxRosterRows do
         local row = CreateFrame("Button", nil, rosterView)
         local y = -rosterListTop - (index - 1) * rosterRowHeight
         row:SetSize(windowWidth - 32, rosterRowHeight - 1)
@@ -2197,7 +2210,7 @@ local function build(readOnly)
         -- The secure visibility driver can show buttons independently of the
         -- roster. Keep their parent hidden whenever this row has no member.
         row.actionGroup = CreateFrame("Frame", nil, rosterView)
-        row.actionGroup:SetPoint("TOPLEFT", windowWidth - 98, y)
+        row.actionGroup:SetPoint("TOPRIGHT", rosterView, "TOPRIGHT", -16, y)
         row.actionGroup:SetSize(82, 24)
         row.actionGroup:Hide()
         row.controls = {}
@@ -2235,8 +2248,12 @@ local function build(readOnly)
     frame.footer = footer
     frame.count = label(footer, 16, -3, 224)
     frame.actionStatus = label(footer, 247, -3, windowWidth - 360)
-    frame.previous = button(footer, windowWidth - 96, 0, 37, "‹", function() scrollBy(-pageSize) end)
-    frame.next = button(footer, windowWidth - 53, 0, 37, "›", function() scrollBy(pageSize) end)
+    frame.previous = button(footer, 0, 0, 37, "‹", function() scrollBy(-frame.rosterCapacity) end)
+    frame.next = button(footer, 0, 0, 37, "›", function() scrollBy(frame.rosterCapacity) end)
+    frame.previous:ClearAllPoints()
+    frame.previous:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -59, 0)
+    frame.next:ClearAllPoints()
+    frame.next:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -16, 0)
     local history = CreateFrame("Frame", nil, frame)
     history:SetSize(windowWidth, 46)
     history:SetPoint("TOPLEFT", 0, -pageTop)
@@ -2369,6 +2386,8 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
     end
     if not nativeGuild.active then
         if dockedPage then return false end
+        panel.rosterCapacity = pageSize
+        panel:SetSize(windowWidth, panel.pageHeight)
         if not combat then panel:SetAttribute("guildrecruiterembedded", nil) end
         panel.dragHeader:EnableMouse(true)
         panel:SetFrameStrata("DIALOG")
@@ -2467,7 +2486,9 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         return
     end
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
-        if nativeGuild.active then placeNativePanel()
+        if nativeGuild.active then
+            local placed, changed = placeNativePanel()
+            if placed and changed and panel.page == "roster" then render() end
         elseif panel and panel:IsShown() then Window.Reflow(panel, fitRoster) end
         return
     end
