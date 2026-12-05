@@ -1330,6 +1330,31 @@ local function nativeGuildSelected(frame)
         and addon.GuildIdentity.ClubKey(call(frame.GetSelectedClubId, frame)) == key
 end
 
+function nativeGuild.updateSelection(active)
+    nativeGuild.tab:SetChecked(active)
+    if active then
+        if nativeGuild.dimmedChecks then return end
+        local dimmed = {}
+        nativeGuild.dimmedChecks = dimmed
+        -- Keep Blizzard's selected page. Only suppress its checked artwork while the overlay is visible.
+        for _, key in ipairs(nativeTabKeys) do
+            local tab = nativeGuild.frame[key]
+            local texture = tab and call(tab.GetCheckedTexture, tab)
+            local alpha = texture and readable(call(texture.GetAlpha, texture), "number")
+            if alpha and alpha > 0 and alpha <= 1 then
+                dimmed[texture] = alpha
+                texture:SetAlpha(0)
+            end
+        end
+    elseif nativeGuild.dimmedChecks then
+        local dimmed = nativeGuild.dimmedChecks
+        nativeGuild.dimmedChecks = nil
+        for texture, alpha in pairs(dimmed) do
+            if readable(call(texture.GetAlpha, texture), "number") == 0 then texture:SetAlpha(alpha) end
+        end
+    end
+end
+
 local function updateNativeTab()
     local frame = nativeGuild.frame
     if not frame then return end
@@ -1339,7 +1364,7 @@ local function updateNativeTab()
     end
     local tab = nativeGuild.tab
     tab:SetShown(available)
-    tab:SetChecked(nativeGuild.active == true and panel:IsShown())
+    nativeGuild.updateSelection(nativeGuild.active == true and panel:IsShown() and frame:IsShown())
     tab.tooltip = L("Управление гильдией")
     if not available then return end
     -- Match the spacing of the native guild tabs, including when a tab is hidden.
