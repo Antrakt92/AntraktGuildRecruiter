@@ -35,6 +35,8 @@ local tooltipColumns = { "class", "level", "rank", "age", "activity" }
 local observations, knownIds, removedIds = {}, {}, {}
 local membershipEvents = {}
 local filter, offset, queued = "all", 0
+local rosterSort, rosterSortDescending
+local descendingByDefault = { level = true, age = true }
 local thresholds = {
     offline = { key = "inactiveDays", label = "Офлайн по умолчанию, дн." },
     new = { key = "newcomerDays", label = "Вступили менее, дн." },
@@ -759,7 +761,33 @@ local function actionMatchesView(action, member)
     return true
 end
 
-local function filterRows(permissions)
+local function rosterSortValue(member, statistics, column)
+    if column == "name" then return member.nameKey end
+    if column == "level" then return statistics.levelByGuid[member.nativeGuid:lower()] end
+    if column == "class" then
+        local id = statistics.classByGuid[member.nativeGuid:lower()]
+        return id and id ~= 0 and className(id) or nil
+    end
+    if column == "rank" then return member.order end
+    if column == "age" then return member.ageSeconds end
+    if column == "activity" then
+        if online(member) then return -2 end
+        local presence = Enum and Enum.ClubMemberPresence
+        if presence and member.presence == presence.OnlineMobile then return -1 end
+        return member.offline
+    end
+    if column == "suggested" then return member.order and member.order > 1 and member.order - 1 or nil end
+    if column == "note" then return member.note and member.note:lower() end
+end
+
+local function displayedRosterSort()
+    if rosterSort then return rosterSort, rosterSortDescending end
+    if filter == "age" or filter == "promote" or filter == "new" then return "age", filter ~= "new" end
+    if filter == "offline" then return "activity", true end
+    if not classFilter then return "name", false end
+end
+
+local function filterRows(permissions, statistics)
     local rows, promotionCount, inactiveCount = {}, 0, 0
     local checkedRoster = roster
     if not checkedRoster then return rows, promotionCount, inactiveCount end
@@ -768,7 +796,8 @@ local function filterRows(permissions)
     local ownedProfile, now = profile, timestamp()
     if roster ~= checkedRoster or profile ~= ownedProfile then return end
     local days = ownedProfile.newcomerDays
-    local statistics = classFilter and rosterStatistics(checkedRoster)
+    local sortColumn, descending = rosterSort, rosterSortDescending
+    local sortValues = sortColumn and {}
     for _, member in ipairs(checkedRoster.rows) do
         local saved = ownedProfile.members[member.guid]
         if now and saved then updateTenure(member, saved, now) end
@@ -779,7 +808,7 @@ local function filterRows(permissions)
         if roster ~= checkedRoster then return end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
-        local guid = statistics and member.guid:lower()
+        local guid = classFilter and member.nativeGuid:lower()
         local level = guid and statistics.levelByGuid[guid]
         if (not rankFilter or member.rank == rankFilter)
             and (not classFilter or (statistics.classByGuid[guid] or member.classID) == classFilter)
@@ -789,16 +818,27 @@ local function filterRows(permissions)
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
                 or (filter == "promote" and promotion) or (filter == "offline" and inactive)) then
             rows[#rows + 1] = member
+            if sortValues then sortValues[member] = rosterSortValue(member, statistics, sortColumn) end
         end
     end
     table.sort(rows, function(a, b)
-        if filter == "age" and a.ageSeconds ~= b.ageSeconds then return a.ageSeconds > b.ageSeconds end
-        if filter == "promote" and a.age ~= b.age then return a.age > b.age end
-        if filter == "new" and a.ageSeconds ~= b.ageSeconds then return a.ageSeconds < b.ageSeconds end
-        if filter == "offline" and a.offline ~= b.offline then return a.offline > b.offline end
-        if filter == "all" and classFilter then
-            local aOnline, bOnline = online(a), online(b)
-            if aOnline ~= bOnline then return aOnline end
+        if sortValues then
+            local left, right = sortValues[a], sortValues[b]
+            if left ~= right then
+                if left == nil then return false end
+                if right == nil then return true end
+                if descending then return left > right end
+                return left < right
+            end
+        else
+            if filter == "age" and a.ageSeconds ~= b.ageSeconds then return a.ageSeconds > b.ageSeconds end
+            if filter == "promote" and a.age ~= b.age then return a.age > b.age end
+            if filter == "new" and a.ageSeconds ~= b.ageSeconds then return a.ageSeconds < b.ageSeconds end
+            if filter == "offline" and a.offline ~= b.offline then return a.offline > b.offline end
+            if filter == "all" and classFilter then
+                local aOnline, bOnline = online(a), online(b)
+                if aOnline ~= bOnline then return aOnline end
+            end
         end
         local aName, bName = a.name or "", b.name or ""
         if aName ~= bName then return aName < bName end
@@ -937,7 +977,7 @@ local function render()
         return
     elseif panel.page ~= "roster" then return end
     local permissions = {}
-    local rows, promotionCount, inactiveCount = filterRows(permissions)
+    local rows, promotionCount, inactiveCount = filterRows(permissions, statistics)
     if not rows or roster ~= checkedRoster or panel.page ~= "roster" then return end
     panel.promotionTab:SetText((L("К повышению (%d)")):format(promotionCount))
     panel.inactiveTab:SetText((L("Неактивные (%d)")):format(inactiveCount))
@@ -955,6 +995,12 @@ local function render()
     local appearanceByClass = {}
     local showPromotion = filter == "promote"
     panel.headings.suggested:SetShown(showPromotion)
+    local activeSort, descending = displayedRosterSort()
+    for key, heading in pairs(panel.headings) do
+        local selected = key == activeSort
+        heading.arrow:SetText(selected and (descending and "↓" or "↑") or "")
+        heading.caption:SetTextColor(selected and 0.96 or 0.78, selected and 0.84 or 0.74, selected and 0.63 or 0.66)
+    end
     local noteX = showPromotion and noteXWithSuggestion or rankSuggestionX
     local width = panel:GetWidth()
     local extra = math.max(0, width - windowWidth)
@@ -1985,6 +2031,7 @@ local function openClassRoster(frame, row)
     if roster ~= current or not frame:IsShown() or row.classID ~= id
         or range.minimum ~= minimum or range.maximum ~= maximum then return end
     filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
+    rosterSort, rosterSortDescending = nil, nil
     classLevelFilter = (minimum > 1 or maximum < Statistics.MaxLevel) and { min = minimum, max = maximum } or nil
     panel.search:SetText("")
     showPage("roster")
@@ -2264,6 +2311,56 @@ function addon.ResizeGuildWorkspace(workspace, page, content)
         sizePage(page, pageTop + content:GetHeight())
     end
 end
+local function buildRosterControls(frame, rosterView)
+    frame.filters = {}
+    local x = 16
+    for index, choice in ipairs({ { "all", "Все", 60 }, { "age", "Стаж", 72 }, { "offline", "Неактивные", 133 },
+        { "new", "Новички", 97 }, { "promote", "К повышению", 150 } }) do
+        local mode = choice[1]
+        local control = button(rosterView, x, -67, choice[3], choice[2], function()
+            frame.days:ClearFocus()
+            filter, offset, actionStatus = mode, 0, nil
+            rosterSort, rosterSortDescending = nil, nil
+            render()
+        end)
+        control.mode = mode
+        Locale.Font(control:GetFontString(), 16)
+        control:SetTab()
+        frame.filters[index] = control
+        x = x + choice[3] + 6
+    end
+    frame.inactiveTab, frame.promotionTab = frame.filters[3], frame.filters[5]
+    frame.filterHint = label(rosterView, x + 4, -68, windowWidth - x - 20, nil, "GameFontDisableSmall")
+    frame.filterHint:SetHeight(28)
+    frame.filterHint:SetMaxLines(2)
+    frame.headings = {}
+    for _, column in ipairs(rosterColumns) do
+        local key = column[1]
+        local heading = CreateFrame("Button", nil, rosterView)
+        heading:SetPoint("TOPLEFT", column[2] + 16, -132)
+        heading:SetSize(column[3], 21)
+        heading.caption = label(heading, 0, -1, column[3] - 12, column[4], "GameFontNormal")
+        heading.caption:SetPoint("RIGHT", heading, "RIGHT", -12, 0)
+        heading.arrow = label(heading, 0, -1, 12, "", "GameFontNormal")
+        heading.arrow:ClearAllPoints()
+        heading.arrow:SetPoint("RIGHT", heading, "RIGHT", 0, 0)
+        heading.arrow:SetTextColor(0.96, 0.84, 0.63)
+        Locale.Font(heading.caption, 15)
+        local hover = heading:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(0.74, 0.57, 0.34, 0.15)
+        heading:SetScript("OnClick", function()
+            local active, descending = displayedRosterSort()
+            rosterSort = key
+            if active == key then rosterSortDescending = not descending
+            else rosterSortDescending = descendingByDefault[key] == true end
+            offset = 0
+            render()
+        end)
+        frame.headings[key] = heading
+    end
+end
+
 local function build(readOnly)
     local name = readOnly and "GuildRecruiterForeverCombatView" or "GuildRecruiterForeverManagement"
     local frame = CreateFrame("Frame", name, UIParent, readOnly and "BackdropTemplate" or "BackdropTemplate,SecureHandlerStateTemplate")
@@ -2332,26 +2429,7 @@ local function build(readOnly)
             tabX = tabX + spec[3] + 6
         end
     end
-    frame.filters = {}
-    local x = 16
-    for index, choice in ipairs({ { "all", "Все", 60 }, { "age", "Стаж", 72 }, { "offline", "Неактивные", 133 },
-        { "new", "Новички", 97 }, { "promote", "К повышению", 150 } }) do
-        local mode = choice[1]
-        local control = button(rosterView, x, -67, choice[3], choice[2], function()
-            frame.days:ClearFocus()
-            filter, offset, actionStatus = mode, 0, nil
-            render()
-        end)
-        control.mode = mode
-        Locale.Font(control:GetFontString(), 16)
-        control:SetTab()
-        frame.filters[index] = control
-        x = x + choice[3] + 6
-    end
-    frame.inactiveTab, frame.promotionTab = frame.filters[3], frame.filters[5]
-    frame.filterHint = label(rosterView, x + 4, -68, windowWidth - x - 20, nil, "GameFontDisableSmall")
-    frame.filterHint:SetHeight(28)
-    frame.filterHint:SetMaxLines(2)
+    buildRosterControls(frame, rosterView)
     frame.days = input(rosterView, 602, -99, 40, 3)
     Locale.Font(frame.days, 16)
     frame.days:SetNumeric(true)
@@ -2410,12 +2488,6 @@ local function build(readOnly)
     frame.protection:SetPoint("TOPRIGHT", rosterView, "TOPRIGHT", -16, -99)
     for _, control in ipairs({ frame.rankFilter, frame.classFilter, frame.protection }) do
         Locale.Font(control:GetFontString(), 15)
-    end
-    frame.headings = {}
-    for _, column in ipairs(rosterColumns) do
-        local heading = label(rosterView, column[2] + 16, -131, column[3], column[4], "GameFontNormal")
-        Locale.Font(heading, 15)
-        frame.headings[column[1]] = heading
     end
     frame.empty = label(rosterView, 20, -156, 625)
     local wheelArea = CreateFrame("Frame", nil, rosterView)
