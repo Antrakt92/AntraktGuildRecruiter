@@ -797,15 +797,17 @@ end)
 
 local function arrangeWelcome(workspace)
     local width = workspace and workspace.contentWidth or panelWidth
+    panel.minimumWorkspaceHeight = workspace and 245 or nil
+    local height = workspace and math.max(panel.minimumWorkspaceHeight, workspace.contentHeight or 0) or panelHeight
     if panel.workspace == workspace then
-        if workspace and panel:GetWidth() ~= width then
-            panel:SetWidth(width)
+        if workspace then
+            panel:SetSize(width, height)
             panel.hint:SetWidth(width - 32)
         end
         return
     end
     addon.RecruitmentWindow.Dock(panel, workspace)
-    panel:SetSize(width, workspace and 245 or panelHeight)
+    panel:SetSize(width, height)
     panel.hint:SetWidth(workspace and width - 32 or panelWidth - 166)
     local increase = workspace and 2 or 0
     Locale.Font(panel.title, 18 + increase)
@@ -826,8 +828,14 @@ local function arrangeWelcome(workspace)
     panel.preview:SetPoint("TOPLEFT", workspace and 28 or 16, workspace and -123 or -115)
     panel.preview:SetPoint("TOPRIGHT", workspace and -28 or -16, workspace and -123 or -115)
     panel.resetTemplate:ClearAllPoints()
-    if workspace then panel.resetTemplate:SetPoint("LEFT", panel.saveTemplate, "RIGHT", 8, 0)
-    else panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38) end
+    if workspace then
+        panel.resetTemplate:SetPoint("LEFT", panel.saveTemplate, "RIGHT", 8, 0)
+        panel.previewSurface:ClearAllPoints()
+        panel.previewSurface:SetPoint("TOPLEFT", 16, -115)
+        panel.previewSurface:SetPoint("BOTTOMRIGHT", -16, 82)
+    else
+        panel.resetTemplate:SetPoint("TOPRIGHT", -16, -38)
+    end
     if workspace then panel:SetBackdropBorderColor(0, 0, 0, 0)
     else panel:SetBackdropBorderColor(0.30, 0.28, 0.24, 1) end
     panel.close:SetShown(not workspace)

@@ -478,8 +478,9 @@ assert(#GuildWelcomeForeverDB.guildManagement["200"].history == 2)
 assert(not panel.historyView.shown)
 click(panel.tabs.history)
 assert(panel.historyView.shown and not panel.rosterView.shown)
-click(panel.historyNext)
-assert(panel.history.text:find("Исключение", 1, true))
+assert(panel.historyView.entries[1].columns[2].text == "Повышение")
+assert(panel.historyView.entries[2].columns[2].text == "Исключение")
+assert(panel.historyView.paging.text == "1–2 / 2" and not panel.historyView.scroll.shown)
 click(panel.tabs.roster)
 assert(not panel.historyView.shown and panel.rosterView.shown)
 
@@ -905,7 +906,7 @@ do
         "a former member without roster data keeps their name only")
     local join = activity.entries[2]
     assert(join.columns[2].text == "Вступил")
-    assert(not activity.entries[3].shown, "invitation events stay off the event list")
+    assert(not activity.entries[3] or not activity.entries[3].shown, "invitation events stay off the event list")
     assert(join.firstCharacter.level.text == "28" and join.firstCharacter.icon.atlas == "classicon-mage")
     newcomer.level = 29
     emit("CLUB_MEMBER_UPDATED", clubId, 3)
@@ -957,12 +958,11 @@ do
     assert(activity.entries[1].columns[3].text == "1", "replayed snapshot cannot double counts")
     assert(addon.GetPersonalGuildInviteTargets("club:701") == firstTargets, "unchanged counts keep the cached map")
     click(activity.eventsTab)
-    assert(activity.paging.text == "1 / 2")
+    assert(activity.paging.text == "1–8 / 10")
     assert(activity:GetHeight() == 313, "eight rows fit on a full journal page")
     activity.scripts.OnMouseWheel(activity, -1)
-    assert(activity.paging.text == "2 / 2")
-    assert(activity:GetHeight() == 163, "the last journal page fits its two rows")
-    assert(activity.entries[1].columns[2].text == "Исключил")
+    assert(activity.paging.text == "3–10 / 10")
+    assert(activity:GetHeight() == 313, "scrolling keeps the viewport and footer stable")
     log = {
         { "invite", self.name, member.name, nil, 0, 0, 1, 0 },
         { "invite", self.name, member.name, nil, 0, 0, 0, 4 },
@@ -971,7 +971,7 @@ do
     advance(3)
     click(panel.tabs.journal)
     emit("GUILD_EVENT_LOG_UPDATE")
-    assert(activity.paging.text == "1 / 1" and not activity.entries[1].shown,
+    assert(activity.paging.text == "0" and not activity.entries[1].shown,
         "an invitation-only journal has an empty event list")
     local rotated = addon.GetPersonalGuildInviteTargets("club:701")
     assert(rotated ~= firstTargets and firstTargets[memberKey] == 1)
@@ -1122,7 +1122,7 @@ IsInGuild = function()
     assert(activeJournal.entries[1].columns[3].text == "Новый Адресат Журнала")
     return true
 end
-activeJournal.scripts.OnMouseWheel(activeJournal, -1)
+activeJournal.eventsTab.scripts.OnClick(activeJournal.eventsTab)
 assert(activeJournal.entries[1]:IsShown(), "an older journal render cannot erase the new guild's visible result")
 assert(activeJournal.entries[1].columns[3].text == "Новый Адресат Журнала")
 click(panel.tabs.roster)
@@ -2186,7 +2186,7 @@ do
     click(panel.tabs.journal)
     assert(panel.page == "journal" and host:IsShown())
     log = {}
-    for index = 1, 13 do
+    for index = 1, 22 do
         log[index] = { "quit", ("Участник %s"):format(string.char(64 + index)), nil, nil, 0, 0, 0, index }
     end
     emit("GUILD_EVENT_LOG_UPDATE")
@@ -2195,15 +2195,33 @@ do
     assert(journal.capacity > 8 and journal.entries[9]:IsShown())
     near(journal.entries[1].width, panel.width - 32)
     near(journal.height, panel.height - 66)
-    click(journal.next)
-    assert(journal.page == 2 and journal.entries[1]:IsShown())
+    local firstEvent = journal.entries[1].columns[1].text
+    journal.scripts.OnMouseWheel(journal, -1)
+    assert(journal.offset == 3 and journal.entries[1].columns[1].text ~= firstEvent)
+    journal.scroll.scripts.OnValueChanged(journal.scroll, 0)
+    assert(journal.offset == journal.maxOffset, "dragging the scrollbar reaches the last row")
+    journal.scripts.OnMouseWheel(journal, 1)
+    assert(journal.offset == journal.maxOffset - 3)
+    click(journal.previous)
+    assert(journal.offset == 0)
     nativeHeight = 600
     emit("DISPLAY_SIZE_CHANGED")
     host.scripts.OnUpdate(host, 0.1)
-    assert(journal.capacity == 12 and journal.page == 1 and journal.entries[12]:IsShown(),
-        "resizing preserves access to the first previously visible entry")
-    journal.scripts.OnMouseWheel(journal, -1)
-    assert(journal.page == 2 and journal.entries[1]:IsShown() and not journal.entries[2]:IsShown())
+    assert(journal.capacity > 12 and journal.entries[13]:IsShown(), "tall windows gain rows")
+    near(journal.height, panel.height - 66)
+    local history = GuildWelcomeForeverDB.guildManagement[tostring(clubId)].history
+    for index = 1, 30 do
+        history[index] = { name = "History " .. index, action = "Исключение", at = now - index }
+    end
+    click(panel.tabs.history)
+    local historyView = panel.historyView
+    assert(historyView.capacity > 12 and historyView.entries[13]:IsShown() and historyView.scroll.shown)
+    near(historyView.height, panel.height - 66)
+    historyView.scripts.OnMouseWheel(historyView, -1)
+    assert(historyView.entries[1].columns[1].text == "History 4")
+    click(historyView.next)
+    assert(historyView.offset == historyView.maxOffset and historyView.paging.text:find("/ 30", 1, true))
+    click(panel.tabs.journal)
     nativeWidth, nativeHeight = 1100, 360
     emit("DISPLAY_SIZE_CHANGED")
     host.scripts.OnUpdate(host, 0.1)
