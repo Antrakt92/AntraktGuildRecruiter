@@ -1,5 +1,17 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.14.0 — 2026-12-05
+
+- Open the new **Guild Management** icon on the right of **Guild & Communities** to switch between recruitment, greetings, roster, statistics, guild log, history, and rules in the same window. Closing the workspace restores the previous Blizzard tab and its highlight.
+- Minimize the recruitment badge to a movable icon. Hover for status, left-click to restore the badge, or right-click for recruitment settings.
+- Open the guild workspace in combat to browse the roster and guild records in read-only mode. Outside combat, the controls for managing members are available again.
+- Click a roster column heading to sort. The roster and recruitment lists fit more rows as the window grows, and the guild log and action history scroll with the mouse wheel. History shows the member, action, and timestamp for each saved entry.
+- Edit promotion and inactivity thresholds directly in the **Rules** table. See which ranks inherit the guild's default offline threshold.
+- Click a level band in **Guild Statistics** to filter the class breakdown and reset it with **All levels**. The activity panel shows counts and shares for active members, inactive members, and members with unavailable activity data.
+- Recruitment settings group search, pacing, notifications, and language separately. The whisper and General chat editors show a live preview and the rendered message size. General chat keeps the publishing toggle, interval, and status together.
+- **My stats** separates session counts from known whisper and invitation totals. The /who section shows responses, unique players, and result rows separately, and the contact history shows how many recorded players are still within the repeat cooldown.
+- Recruitment and welcome drafts share the same check for an active chat edit, preserving an in-progress message. The reply matcher continues to require a recognized affirmative reply before adding an invitation to the queue.
+
 ## 1.13.1 — 2026-12-03
 
 - Expired replies disappear from the list with their invite buttons. Follow-up refusals such as `не против, но не сейчас` and `please don't invite me to the guild` clear pending replies. Resolved replies stay closed after a server clock correction and reload.
