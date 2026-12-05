@@ -47,7 +47,7 @@ local filterHints = {
     new = "Только участники с известной или примерной датой вступления.",
     promote = "Настрой стаж и последний вход для каждого ранга в «Правилах».",
 }
-local settingsRank, rankFilter, journalGuild, journalRequestedAt
+local rankFilter, journalGuild, journalRequestedAt
 local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
 local journalActivity, activityWindow, journalReadRetried, journalDispatchRetried, journalNeedsRoster, renderActivity
 local badgeWantsJournal
@@ -340,7 +340,7 @@ local function snapshot()
         end
         guild, profile, selection, observations, knownIds, removedIds, offset = key, nil, nil, {}, {}, {}, 0
         membershipEvents, classFilter, classLevelFilter = {}, nil, nil
-        pendingAction, actionStatus, settingsRank, rankFilter, journalGuild = nil, nil, nil, nil, nil
+        pendingAction, actionStatus, rankFilter, journalGuild = nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyOffset = nil, nil, 0
         journalForceGuild, journalForceWait = nil, nil
         journalActivity, journalReadRetried, journalDispatchRetried, journalNeedsRoster = nil, nil, nil, nil
@@ -473,7 +473,6 @@ local function snapshot()
     end
     table.sort(ranks)
     if complete then
-        if settingsRank and not listed[settingsRank] then settingsRank = nil end
         if rankFilter and not listed[rankFilter] then rankFilter, offset = nil, 0 end
     end
     roster = { name = name, ownerRank = ownerRank, rows = members, byGuid = byGuid, byName = byName, expected = expected,
@@ -851,24 +850,6 @@ local function calendarDate(at)
     return date("%d.%m.%Y", at)
 end
 
-local function setRuleFields()
-    local rank = settingsRank or (roster and roster.ranks[1])
-    settingsRank = rank
-    panel.ruleRank:SetText(rank or L("Выбери ранг"))
-    if not profile or not rank then
-        for _, field in ipairs(panel.ruleFields) do field:SetText("") field:Hide() end
-        return
-    end
-    local tenure, recent = rankRule(rank)
-    local saved = profile.rules[rank]
-    local offlineOverride = type(saved) == "table" and integer(saved.offline, 0, 365)
-    local values = { tostring(tenure), tostring(recent), offlineOverride and tostring(offlineOverride) or "" }
-    for index, field in ipairs(panel.ruleFields) do
-        field:Show()
-        if not field:HasFocus() then field:SetText(values[index]) end
-    end
-end
-
 local function sizePage(page, height)
     if panel.page ~= page or (inCombat() and not panel.readOnly) then return end
     panel.pageHeight = height
@@ -947,24 +928,7 @@ local function render()
     if panel.readOnly then subtitle = subtitle .. "  ·  " .. L("Только просмотр") end
     panel.subtitle:SetText(subtitle)
     if panel.page == "rules" then
-        local width = panel:GetWidth()
-        if panel.rules.layoutWidth ~= width then
-            panel.rules.layoutWidth = width
-            local columnWidth = (width - 68) / 4
-            panel.ruleRank:SetWidth(columnWidth)
-            for index, field in ipairs(panel.ruleFields) do
-                local x = 16 + index * (columnWidth + 12)
-                local caption = panel.ruleCaptions[index]
-                caption:ClearAllPoints()
-                caption:SetPoint("TOPLEFT", x, -9)
-                caption:SetWidth(columnWidth)
-                field:ClearAllPoints()
-                field:SetPoint("TOPLEFT", x, -34)
-            end
-        end
-        setRuleFields()
-        panel.rules:SetHeight(nativeGuild.active and panel:GetHeight() - pageTop or 112)
-        sizePage("rules", pageTop + 112)
+        listView.renderRules()
         return
     elseif panel.page == "history" then
         listView.renderHistory()
@@ -1256,7 +1220,7 @@ local function button(parent, x, y, width, text, click, secureTemplate, danger)
     return item
 end
 
-function listView.buildScroll(frame, top, refreshList)
+function listView.buildScroll(frame, top, refreshList, footerHeight)
     local function move(amount)
         local nextOffset = math.max(0, math.min(frame.offset + amount, frame.maxOffset or 0))
         if nextOffset == frame.offset then return end
@@ -1279,7 +1243,7 @@ function listView.buildScroll(frame, top, refreshList)
     scroll:SetOrientation("VERTICAL")
     scroll:SetWidth(8)
     scroll:SetPoint("TOPRIGHT", -5, -top)
-    scroll:SetPoint("BOTTOMRIGHT", -5, listFooterHeight)
+    scroll:SetPoint("BOTTOMRIGHT", -5, footerHeight or listFooterHeight)
     scroll:SetValueStep(1)
     local track = scroll:CreateTexture(nil, "BACKGROUND")
     track:SetAllPoints()
@@ -1301,9 +1265,10 @@ function listView.buildScroll(frame, top, refreshList)
     end
 end
 
-function listView.layoutScroll(frame, top, rowHeight, total)
+function listView.layoutScroll(frame, top, rowHeight, total, footerHeight, standaloneRows)
+    footerHeight = footerHeight or listFooterHeight
     local available = nativeGuild.active and panel:GetHeight() - pageTop
-    local capacity = available and math.max(1, math.floor((available - top - listFooterHeight) / rowHeight)) or pageSize
+    local capacity = available and math.max(1, math.floor((available - top - footerHeight) / rowHeight)) or (standaloneRows or pageSize)
     frame.capacity = capacity
     frame.maxOffset = math.max(0, total - capacity)
     frame.offset = math.min(frame.offset, frame.maxOffset)
@@ -1319,7 +1284,7 @@ function listView.layoutScroll(frame, top, rowHeight, total)
     frame.scroll:SetValue(frame.maxOffset - frame.offset)
     frame.scroll:SetShown(frame.maxOffset > 0)
     frame.syncingScroll = false
-    local height = top + math.max(1, math.min(total, capacity)) * rowHeight + listFooterHeight
+    local height = top + math.max(1, math.min(total, capacity)) * rowHeight + footerHeight
     frame:SetHeight(available or height)
     return height
 end
@@ -1443,7 +1408,7 @@ placeNativePanel = function()
     left, bottom = left + nativeSideInset, bottom + nativeBottomInset
     width, height = width - 2 * nativeSideInset, height - nativeTopInset - nativeBottomInset
     -- Reserve the normal page height so small lists and tab changes do not move the controls.
-    local fillsWorkspace = panel.page == "roster" or panel.page == "journal" or panel.page == "history"
+    local fillsWorkspace = panel.page == "roster" or panel.page == "journal" or panel.page == "history" or panel.page == "rules"
     local requiredHeight = fillsWorkspace and maximumHeight or math.max(maximumHeight, panel.pageHeight)
     local widthFit = width / windowWidth
     local fit = math.min(widthFit, height / requiredHeight)
@@ -1552,11 +1517,11 @@ local function openNativeGuild()
     if nativeGuildSelected(frame) then return frame end
 end
 
-local function nextRank(current, includeAll)
+local function nextRank(current)
     if not roster then return end
     local ranks = roster.ranks
     for index, rank in ipairs(ranks) do
-        if current == rank then return ranks[index + 1] or (not includeAll and ranks[1] or nil) end
+        if current == rank then return ranks[index + 1] end
     end
     return ranks[1]
 end
@@ -1849,6 +1814,167 @@ do
         sizePage("history", nativeGuild.active and maximumHeight or pageTop + height)
     end
 
+end
+
+do
+    local top, rowHeight, footerHeight = 87, 36, 76
+    local fields = {
+        { key = "tenure", label = "Мин. стаж, дн." },
+        { key = "recent", label = "Вход за последние, дн." },
+        { key = "offline", label = "Офлайн от, дн." },
+    }
+    local positions = { 0.30, 0.52, 0.77 }
+
+    function listView.clearRuleFocus(frame)
+        if frame.focused then frame.focused:ClearFocus() end
+    end
+
+    local function addRuleRow(frame, index)
+        local row = CreateFrame("Frame", nil, frame)
+        row:SetPoint("TOPLEFT", 16, -top - (index - 1) * rowHeight)
+        row:SetHeight(rowHeight - 1)
+        local fill = row:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        Window.RowTint(fill, index)
+        row.name = label(row, 10, -8, 200)
+        Locale.Font(row.name, 16)
+        row.fields = {}
+        for column, spec in ipairs(fields) do
+            local field
+            if frame.readOnly then
+                field = label(row, 0, 0, 64)
+            else
+                field = input(row, 0, 0, 64, 3)
+                field:SetNumeric(true)
+                field:SetScript("OnEditFocusGained", function(self)
+                    frame.focused = self
+                    self.edit = { guild = guild, profile = profile, rank = row.rank }
+                end)
+                field:SetScript("OnEditFocusLost", function(self)
+                    local edit = self.edit
+                    self.edit = nil
+                    if frame.focused == self then frame.focused = false end
+                    if not edit then return end
+                    local text = readable(self:GetText(), "string")
+                    local value = integer(tonumber(text), 0, 365)
+                    if edit.profile and edit.rank and panel.rules == frame and panel.page == "rules"
+                        and not inCombat() and (value or (spec.key == "offline" and text == ""))
+                        and guildContext() == edit.guild and guild == edit.guild and profile == edit.profile
+                        and row.rank == edit.rank and not self.edit and not inCombat() then
+                        local rule = edit.profile.rules[edit.rank]
+                        if type(rule) ~= "table" then rule = {} edit.profile.rules[edit.rank] = rule end
+                        rule[spec.key], offset = value, 0
+                    end
+                    render()
+                end)
+                field:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+                field:SetScript("OnEscapePressed", function(self)
+                    self.edit = nil
+                    self:ClearFocus()
+                    render()
+                end)
+            end
+            Locale.Font(field, 16)
+            row.fields[column] = field
+        end
+        row.inherited = label(row, 0, 0, 108, nil, "GameFontNormal")
+        row.inherited:ClearAllPoints()
+        row.inherited:SetPoint("LEFT", row.fields[3], "RIGHT", 8, 0)
+        frame.rows[index] = row
+    end
+
+    function listView.buildRules(parent)
+        local frame = CreateFrame("Frame", nil, parent)
+        frame:SetPoint("TOPLEFT", 0, -pageTop)
+        frame:SetPoint("TOPRIGHT", 0, -pageTop)
+        frame:Hide()
+        frame.readOnly, frame.headings, frame.rows, frame.focused = parent.readOnly, {}, {}, false
+        label(frame, 16, -8, 300, "Правила по рангу", "GameFontNormalLarge")
+        frame.default = label(frame, 0, 0, 320, nil, "GameFontNormal")
+        frame.default:ClearAllPoints()
+        frame.default:SetPoint("TOPRIGHT", -16, -9)
+        frame.default:SetJustifyH("RIGHT")
+        Window.Rule(frame, 16, 16, -36)
+        frame.promotion = label(frame, 0, 0, 120, "К повышению", "GameFontNormal")
+        frame.inactive = label(frame, 0, 0, 120, "Неактивность", "GameFontNormal")
+        Locale.Font(label(frame, 26, -63, 180, "Ранг", "GameFontNormal"), 16)
+        for index, spec in ipairs(fields) do
+            frame.headings[index] = label(frame, 0, -63, 100, spec.label, "GameFontNormal")
+            Locale.Font(frame.headings[index], 16)
+        end
+        Window.Rule(frame, 16, 16, 4 - top)
+        frame.empty = label(frame, 26, -top - 8, 480, "Ждём состав гильдии…")
+        frame.hints = {
+            label(frame, 0, 0, 1, "0 отключает условие. Пустой «Офлайн» использует общий срок.", "GameFontNormal"),
+            label(frame, 0, 0, 1, "Изменения сохраняются при выходе из поля.", "GameFontNormal"),
+        }
+        for index, hint in ipairs(frame.hints) do
+            hint:ClearAllPoints()
+            hint:SetPoint("BOTTOMLEFT", 16, 51 - (index - 1) * 21)
+        end
+        listView.buildScroll(frame, top, function()
+            listView.clearRuleFocus(frame)
+            listView.renderRules()
+        end, footerHeight)
+        return frame
+    end
+
+    function listView.renderRules()
+        local frame = panel.rules
+        if inCombat() and not panel.readOnly then return end
+        local ranks, seen = {}, {}
+        for order = 1, 100 do
+            local rank = roster and roster.ranksByOrder[order]
+            if rank and not seen[rank] then
+                ranks[#ranks + 1], seen[rank] = rank, true
+            end
+        end
+        if frame.owner ~= profile then frame.owner, frame.offset = profile, 0 end
+        local height = listView.layoutScroll(frame, top, rowHeight, #ranks, footerHeight, 6)
+        local width = panel:GetWidth() - 32
+        frame.default:SetText(profile and L("Офлайн по умолчанию: %d дн."):format(profile.inactiveDays) or "")
+        frame.empty:SetShown(#ranks == 0)
+        frame.hints[1]:SetShown(#ranks > 0)
+        frame.hints[2]:SetShown(#ranks > 0 and not frame.readOnly)
+        for _, hint in ipairs(frame.hints) do hint:SetWidth(width) end
+        local function place(widget, relativeX, y)
+            widget:ClearAllPoints()
+            widget:SetPoint("TOPLEFT", relativeX, y)
+        end
+        place(frame.promotion, 16 + width * positions[1], -42)
+        place(frame.inactive, 16 + width * positions[3], -42)
+        for index, caption in ipairs(frame.headings) do
+            place(caption, 16 + width * positions[index], -63)
+            caption:SetWidth(width * ((positions[index + 1] or 1) - positions[index]) - 8)
+        end
+        for index = #frame.rows + 1, math.min(frame.capacity, #ranks) do addRuleRow(frame, index) end
+        for index, row in ipairs(frame.rows) do
+            local rank = index <= frame.capacity and ranks[frame.offset + index] or nil
+            if row.rank ~= rank or row.owner ~= profile then
+                row.rank, row.owner = rank, profile
+                for _, field in ipairs(row.fields) do
+                    field.edit = nil
+                    if frame.focused == field then field:ClearFocus() end
+                end
+            end
+            row:SetShown(rank ~= nil)
+            if rank then
+                row:SetWidth(width)
+                row.name:SetWidth(width * positions[1] - 20)
+                row.name:SetText(rank)
+                local tenure, recent, effectiveOffline = rankRule(rank)
+                local rule = profile.rules[rank]
+                local offline = type(rule) == "table" and integer(rule.offline, 0, 365)
+                local values = { tenure, recent, offline }
+                for column, field in ipairs(row.fields) do
+                    place(field, width * positions[column], frame.readOnly and -8 or -5)
+                    if frame.readOnly or not field:HasFocus() then field:SetText(tostring(values[column] or "")) end
+                end
+                row.inherited:SetText(offline and "" or L("%d дн. · общий"):format(effectiveOffline))
+            end
+        end
+        sizePage("rules", nativeGuild.active and maximumHeight or pageTop + height)
+    end
 end
 
 local chartsTop, chartRowHeight = 77, 20
@@ -2453,7 +2579,7 @@ showPage = function(page, view)
         hideMemberTooltip()
         panel.search:ClearFocus()
         panel.days:ClearFocus()
-        for _, field in ipairs(panel.ruleFields) do field:ClearFocus() end
+        listView.clearRuleFocus(panel.rules)
     end
     if inCombat() and not panel.readOnly then return false end
     if page == "journal" then buildActivity()
@@ -2634,7 +2760,7 @@ local function build(readOnly)
     end)
     frame.days:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.rankFilter = button(rosterView, 16, -99, 171, "Все ранги", function()
-        rankFilter, offset = nextRank(rankFilter, true), 0
+        rankFilter, offset = nextRank(rankFilter), 0
         render()
     end)
     frame.classFilter = button(rosterView, 650, -99, 151, "", function()
@@ -2729,9 +2855,8 @@ local function build(readOnly)
         row.promote, row.demote, row.remove = row.controls[1], row.controls[2], row.controls[3]
         row:SetScript("OnClick", function(self)
             local member = self.member
-            for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
+            listView.clearRuleFocus(frame.rules)
             selection = member and member.guid
-            if member and member.rank then settingsRank = member.rank end
             actionStatus = nil
             render()
         end)
@@ -2751,57 +2876,7 @@ local function build(readOnly)
     frame.next:ClearAllPoints()
     frame.next:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -16, 0)
     frame.historyView = listView.buildHistory(frame)
-    local rules = CreateFrame("Frame", nil, frame)
-    rules:SetSize(windowWidth, 112)
-    rules:SetPoint("TOPLEFT", 0, -pageTop)
-    rules:SetPoint("TOPRIGHT", 0, -pageTop)
-    rules:Hide()
-    frame.rules = rules
-    Locale.Font(label(rules, 16, -9, 198, "Правила по рангу", "GameFontNormal"), 16)
-    frame.ruleRank = button(rules, 16, -34, 198, "Выбери ранг", function()
-        for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
-        settingsRank = nextRank(settingsRank, false)
-        setRuleFields()
-    end)
-    Locale.Font(frame.ruleRank:GetFontString(), 16)
-    frame.ruleFields, frame.ruleCaptions = {}, {}
-    for index, spec in ipairs({ { "Стаж ≥", "tenure" }, { "Вход <", "recent" }, { "Офлайн ≥", "offline" } }) do
-        local x = 16 + index * 222
-        local caption = label(rules, x, -9, 210, spec[1])
-        Locale.Font(caption, 16)
-        frame.ruleCaptions[index] = caption
-        local field = input(rules, x, -34, 58, 3)
-        Locale.Font(field, 16)
-        local unit = label(rules, 0, 0, 66, "дн.")
-        unit:ClearAllPoints()
-        unit:SetPoint("LEFT", field, "RIGHT", 8, 0)
-        Locale.Font(unit, 15)
-        field:SetNumeric(true)
-        field:SetScript("OnEditFocusGained", function(self)
-            self.editGuild, self.editProfile, self.editRank = guild, profile, settingsRank
-        end)
-        field:SetScript("OnEditFocusLost", function(self)
-            local owner, ownedProfile, rank = self.editGuild, self.editProfile, self.editRank
-            self.editGuild, self.editProfile, self.editRank = nil, nil, nil
-            local text = self:GetText()
-            local value = integer(tonumber(text), 0, 365)
-            if (value or (spec[2] == "offline" and text == "")) and ownedProfile and rank and guildContext() == owner
-                and guild == owner and profile == ownedProfile and settingsRank == rank then
-                local rule = ownedProfile.rules[rank]
-                if type(rule) ~= "table" then rule = {} ownedProfile.rules[rank] = rule end
-                rule[spec[2]], offset = value, 0
-            end
-            render()
-        end)
-        field:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-        frame.ruleFields[index] = field
-    end
-    local hint = label(rules, 16, -74, windowWidth - 32,
-        "Пустой «Офлайн» — срок по умолчанию. 0 отключает порог.", "GameFontDisableSmall")
-    hint:SetPoint("TOPRIGHT", -16, -74)
-    hint:SetHeight(31)
-    hint:SetMaxLines(2)
-    Locale.Font(hint, 15)
+    frame.rules = listView.buildRules(frame)
     frame:SetScript("OnHide", function()
         if addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(frame.pageHost) end
         if addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(frame.pageHost) end
@@ -2818,7 +2893,7 @@ local function build(readOnly)
         if panel == frame then selection = nil end
         frame.search:ClearFocus()
         frame.days:ClearFocus()
-        for _, field in ipairs(frame.ruleFields) do field:ClearFocus() end
+        listView.clearRuleFocus(frame.rules)
     end)
     fitRoster(frame)
     Window.Attach(frame, header, GuildWelcomeForeverDB,
