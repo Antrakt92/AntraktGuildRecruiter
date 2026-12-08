@@ -1470,4 +1470,35 @@ do
     equal(activeChat:GetText(), "My unrelated chat draft")
 end
 
+for index, phase in ipairs({ "write", "header" }) do
+    guild, guildClubID, activeChat = "Greeting Lost Focus", 992 + index, nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CHAT_MSG_SYSTEM", "Игрок Последний Новичок вступил в гильдию.")
+    panel.editor:SetText("Добро пожаловать, {name}!")
+    assert(panel.prepare.enabled)
+    local open = ChatFrameUtil.OpenChat
+    local draftEdit, headerUpdates
+    local function displace() activeChat = { text = "Unrelated active draft" } end
+    ChatFrameUtil.OpenChat = function(...)
+        local edit = open(...)
+        local write = edit.SetText
+        draftEdit, headerUpdates = edit, 0
+        function edit:SetText(text)
+            write(self, text)
+            if text ~= "" and phase == "write" then displace() end
+        end
+        function edit:UpdateHeader()
+            headerUpdates = headerUpdates + 1
+            if phase == "header" then displace() end
+        end
+        return edit
+    end
+    panel.prepare:OnClick()
+    ChatFrameUtil.OpenChat = open
+    equal(headerUpdates, phase == "header" and 1 or 0)
+    equal(activeChat.text, "Unrelated active draft")
+    guildMessage(draftEdit:GetText(), "Player-mine")
+    equal(panel.prepare.enabled, true)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")
