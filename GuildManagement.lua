@@ -1317,7 +1317,7 @@ end
 local nativeTabKeys = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab" }
 
 local function closeNativePage()
-    nativeGuild.pending, nativeGuild.pendingView = nil, nil
+    nativeGuild.pending = nil
     if nativeGuild.active and panel and panel:IsShown() and (panel.readOnly or not inCombat()) then panel:Hide() end
 end
 
@@ -1326,8 +1326,11 @@ local function nativeGuildSelected(frame)
     if not key then return false end
     local mode = call(frame.GetDisplayMode, frame)
     local modes = COMMUNITIES_FRAME_DISPLAY_MODES
-    return (not modes or mode ~= modes.MINIMIZED)
-        and addon.GuildIdentity.ClubKey(call(frame.GetSelectedClubId, frame)) == key
+    if (not modes or mode ~= modes.MINIMIZED)
+        and addon.GuildIdentity.ClubKey(call(frame.GetSelectedClubId, frame)) == key then
+        return true, key, mode
+    end
+    return false
 end
 
 function nativeGuild.updateSelection(active)
@@ -1358,9 +1361,13 @@ end
 local function updateNativeTab()
     local frame = nativeGuild.frame
     if not frame then return end
-    local available = nativeGuildSelected(frame)
-    if not available or (nativeGuild.active and call(frame.GetDisplayMode, frame) ~= nativeGuild.mode) then
+    local pending = nativeGuild.pending
+    local available, key, mode = nativeGuildSelected(frame)
+    if nativeGuild.pending ~= pending then return end
+    if not available or (nativeGuild.active and mode ~= nativeGuild.mode) then
         closeNativePage()
+    elseif pending and pending.guild ~= key then
+        nativeGuild.pending = nil
     end
     local tab = nativeGuild.tab
     tab:SetShown(available)
@@ -2949,8 +2956,9 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
         if not nativeFrame and installNativeTab() and nativeGuild.frame:IsShown() and nativeGuildSelected(nativeGuild.frame) then
             nativeFrame = nativeGuild.frame
         end
-        if not nativeFrame and panel and not panel.readOnly and panel:IsShown() and not nativeGuild.active then
-            return true
+        if panel and not panel.readOnly and panel:IsShown() then
+            -- The protected panel cannot be closed here. Replacing it would leave two workspaces open.
+            return not nativeFrame and not nativeGuild.active
         end
     else
         nativeFrame = nativeFrame or openNativeGuild()
@@ -2959,7 +2967,14 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
     local slot = combat and "combatPanel" or "normalPanel"
     if not nativeGuild[slot] then nativeGuild[slot] = build(combat) end
     if panel ~= nativeGuild[slot] then
-        if panel then panel.savedActivity, panel.savedClasses = activityWindow or false, classWindow or false end
+        local previous = panel
+        if previous then
+            if previous:IsShown() then
+                previous:Hide()
+                if panel ~= previous or previous:IsShown() then return false end
+            end
+            previous.savedActivity, previous.savedClasses = activityWindow or false, classWindow or false
+        end
         panel = nativeGuild[slot]
         activityWindow, classWindow = panel.savedActivity, panel.savedClasses
     end
@@ -3022,10 +3037,15 @@ end
 
 function addon.OpenGuildWorkspace(page, view)
     if not CommunitiesFrame and type(ToggleCommunitiesFrame) ~= "function" and not GuildMicroButton then return end
-    if not guildContext() then return end
+    local previous = nativeGuild.pending
+    local key = guildContext()
+    if not key then return end
     if inCombat() then
-        if nativeGuild.frame and nativeGuild.frame:IsShown() and nativeGuildSelected(nativeGuild.frame) then
-            nativeGuild.pending, nativeGuild.pendingView = page, view
+        if nativeGuild.frame and nativeGuild.frame:IsShown() then
+            local available, owner = nativeGuildSelected(nativeGuild.frame)
+            if available and owner == key and nativeGuild.pending == previous then
+                nativeGuild.pending = { guild = key, page = page, view = view }
+            end
         end
         return false
     end
@@ -3108,10 +3128,13 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
             addon.OpenGuildManagement(nil, page, nativeFrame or nil)
         end
         if event == "PLAYER_REGEN_ENABLED" and nativeGuild.pending then
-            local page, view = nativeGuild.pending, nativeGuild.pendingView
-            nativeGuild.pending, nativeGuild.pendingView = nil, nil
-            if nativeGuild.frame:IsShown() then
-                addon.OpenGuildManagement(nil, page, nativeGuild.frame, view)
+            local pending = nativeGuild.pending
+            local available, owner = nativeGuildSelected(nativeGuild.frame)
+            if nativeGuild.pending == pending then
+                nativeGuild.pending = nil
+                if available and owner == pending.guild and nativeGuild.frame:IsShown() then
+                    addon.OpenGuildManagement(nil, pending.page, nativeGuild.frame, pending.view)
+                end
             end
         end
         render()
