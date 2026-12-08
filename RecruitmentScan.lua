@@ -107,12 +107,12 @@ local function readRows(range, rows, total, pageLimit)
                 -- An affiliated or unreadable observation defeats a stale guildless alias.
                 if not hasLevel or not knownGuild or guild ~= "" then
                     observations[key] = false
-                elseif previous == nil then
-                    observations[key] = {
-                        name = row.name, level = level, guild = guild,
-                        class = readable(row.class, "string") and row.class or "",
-                        classFile = readable(row.classFile, "string") and row.classFile or nil,
-                    }
+                elseif previous ~= false then
+                    if not previous then
+                        previous = { name = row.name, level = level, guild = guild }
+                        observations[key] = previous
+                    end
+                    Model.MergeCandidateClass(previous, row)
                 end
             end
         end
@@ -178,7 +178,10 @@ function Scan:Accept(range, rows, total, now, canContact)
         end
     end
     for key, row in pairs(observations) do
-        if row then self.candidates[key] = { key = key, row = row, at = now } end
+        if row then
+            Model.FinalizeCandidateClass(row)
+            self.candidates[key] = { key = key, row = row, at = now }
+        end
     end
     self.lastAt = now
 

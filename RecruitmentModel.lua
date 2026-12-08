@@ -481,6 +481,30 @@ local function characterSnapshot(character)
     if level or class or classFile then return { level = level, class = class, classFile = classFile } end
 end
 
+local function mergeObservedClass(previous, observed)
+    if previous == nil then return observed end
+    if observed == nil or previous == observed then return previous end
+    return false
+end
+
+function Model.MergeCandidateClass(candidate, row)
+    local observed = characterSnapshot(row)
+    if not observed then return end
+    -- False makes a conflict survive further duplicates in the same snapshot.
+    candidate.classFile = mergeObservedClass(candidate.classFile, observed.classFile)
+    if candidate.classFile == false then
+        candidate.class = false
+    else
+        candidate.class = mergeObservedClass(candidate.class, observed.class)
+    end
+    if observed.class and observed.classFile then candidate.hasClassPair = true end
+end
+
+function Model.FinalizeCandidateClass(candidate)
+    if candidate.classFile and not candidate.hasClassPair then candidate.class = nil end
+    candidate.class, candidate.classFile, candidate.hasClassPair = candidate.class or nil, candidate.classFile or nil, nil
+end
+
 function Model:CandidateCharacter(name)
     return characterSnapshot(self.candidatesByKey[Model.NameKey(name)])
 end
@@ -504,14 +528,16 @@ function Model:SetCandidates(rows, minimum, maximum)
                 -- Incomplete or conflicting observations cannot authorize contact.
                 blocked[key] = true
             elseif key and guild == "" and validLevel then
-                local seenLevel = seen[key]
-                if not seenLevel then
-                    seen[key] = level
-                    local candidate = characterSnapshot(row)
-                    candidate.key, candidate.name = key, name
-                    observations[#observations + 1] = candidate
-                elseif seenLevel ~= level then
+                local previous = seen[key]
+                if not previous then
+                    previous = { key = key, name = name, level = level }
+                    seen[key] = previous
+                    observations[#observations + 1] = previous
+                end
+                if previous.level ~= level then
                     blocked[key] = true
+                else
+                    Model.MergeCandidateClass(previous, row)
                 end
             end
         end
@@ -521,6 +547,7 @@ function Model:SetCandidates(rows, minimum, maximum)
     for _, candidate in ipairs(observations) do
         if not blocked[candidate.key] and (not minimum or candidate.level >= minimum)
             and (not maximum or candidate.level <= maximum) then
+            Model.FinalizeCandidateClass(candidate)
             candidates[#candidates + 1], byKey[candidate.key] = candidate, candidate
             if #candidates >= CANDIDATE_LIMIT then break end
         end
@@ -888,20 +915,23 @@ function Model:GetStatistics(now, elapsed)
     return stats
 end
 
-function Model:RecordScan(rows, now, elapsed)
-    local stats = self:GetStatistics(now, elapsed)
-    if not stats then return end
-    stats.searches = stats.searches + 1
+function Model:RecordScan(rows, now, elapsed, ownsResult)
+    local keys = {}
     for _, row in ipairs(rows) do
         local key = not isSecret(row) and type(row) == "table" and Model.NameKey(row.name)
-        if key then
-            stats.scanned = stats.scanned + 1
-            if not stats.scannedNames[key] then
-                stats.scannedNames[key] = true
-                stats.uniqueScanned = stats.uniqueScanned + 1
-            end
+        if key then keys[#keys + 1] = key end
+    end
+    local stats = self:GetStatistics(now, elapsed)
+    if not stats or (ownsResult and not ownsResult()) then return false end
+    stats.searches = stats.searches + 1
+    stats.scanned = stats.scanned + #keys
+    for _, key in ipairs(keys) do
+        if not stats.scannedNames[key] then
+            stats.scannedNames[key] = true
+            stats.uniqueScanned = stats.uniqueScanned + 1
         end
     end
+    return true
 end
 
 local function inviteCount(value)
@@ -1098,9 +1128,12 @@ function Model:UpdateReplyCharacter(entry, character)
     local previous = characterSnapshot(entry.character)
     if previous then
         observed.level = observed.level or previous.level
-        if not observed.classFile or not previous.classFile or observed.classFile == previous.classFile then
-            observed.class = observed.class or previous.class
-            observed.classFile = observed.classFile or previous.classFile
+        if observed.classFile then
+            if not observed.class and observed.classFile == previous.classFile then observed.class = previous.class end
+        elseif observed.class then
+            if observed.class == previous.class then observed.classFile = previous.classFile end
+        else
+            observed.class, observed.classFile = previous.class, previous.classFile
         end
     end
     entry.character = observed

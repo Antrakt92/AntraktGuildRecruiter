@@ -3894,4 +3894,181 @@ do
     panel.scripts.OnUpdate(panel, 0.6)
     equal(panel.sessionMetrics[1].text, addon.Localization.Text("Очередь %d"):format(0))
 end
+do
+    guild, clubID, guildMembership = "Guild for Docked Who", 13615, true
+    byClub[tostring(clubID)] = { minimum = 1, maximum = 30, announcementEnabled = false }
+    emit("PLAYER_GUILD_UPDATE")
+    local workspace = CreateFrame("Frame", nil, UIParent)
+    workspace.contentWidth, workspace.contentHeight = 956, 630
+    local resize = addon.ResizeGuildWorkspace
+    addon.ResizeGuildWorkspace = function() end
+    assert(addon.OpenRecruitment("candidates", nil, workspace))
+    click(panel.nativeWho)
+    equal(nativeFilter, "1-30")
+    assert(panel:IsShown() and panel.import:IsVisible(), "embedded Who preserves the Import Who action")
+    nativeRows, nativeObservedAt, nativeBounds = nil, nil, nil
+    click(panel.import)
+    equal(panel.rows[1].entry.name, "Импортированный Игрок")
+
+    local openNative = addon.WhoSearch.OpenNative
+    addon.WhoSearch.OpenNative = function(...)
+        assert(addon.OpenRecruitment("replies", nil, workspace))
+        return openNative(...)
+    end
+    click(panel.nativeWho)
+    addon.WhoSearch.OpenNative, addon.ResizeGuildWorkspace = openNative, resize
+    assert(panel:IsShown() and panel.navigation.replies.selected, "late Who opening cannot hide a newer page")
+end
+do
+    local profile = { announcementEnabled = true, recruitmentActive = true }
+    byClub["13616"] = profile
+    guild, clubID = "Guild Before General Query", 13616
+    publicChannel, chatLocked, combat, activeEdit = 7, false, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local posted, lookups = #announcements, 0
+    local read = C_ChatInfo.GetGeneralChannelLocalID
+    C_ChatInfo.GetGeneralChannelLocalID = function()
+        lookups = lookups + 1
+        if lookups == 3 then
+            C_ChatInfo.GetGeneralChannelLocalID = read
+            guild, clubID = "Guild After General Query", 13617
+        end
+        return read()
+    end
+    worldClick()
+    C_ChatInfo.GetGeneralChannelLocalID = read
+    equal(lookups, 3)
+    assert(#announcements == posted and not profile.lastAnnouncementAt,
+        "a new guild identity during the final General read cannot send old recruitment prose")
+end
+do
+    local name = "Candidate Waiting For Guild Read"
+    local profile = { announcementEnabled = false, recruitmentActive = true }
+    byClub["13618"] = profile
+    guild, clubID, chatLocked, activeEdit = "Guild Before Chat Check", 13618, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    worldClick()
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local key, sent = addon.RecruitmentModel.NameKey(name), #contacts
+    local read = C_ChatInfo.InChatMessagingLockdown
+    local changed
+    C_ChatInfo.InChatMessagingLockdown = function()
+        local entry = profile.history[key]
+        if entry and entry.awaitingEcho then
+            guild, clubID = "Guild After Chat Check", 13619
+            changed = true
+        end
+        return read()
+    end
+    advance(2)
+    worldClick()
+    C_ChatInfo.InChatMessagingLockdown = read
+    assert(changed, "late chat-lock read must exercise identity change")
+    assert(#contacts == sent and not profile.history[key], "late ownership change rolls back the unsent whisper")
+end
+do
+    local name = "Candidate Waiting For Lock Readback"
+    local profile = { announcementEnabled = false, recruitmentActive = true }
+    byClub["13622"] = profile
+    guild, clubID, chatLocked, activeEdit = "Guild Before Lock Readback", 13622, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    worldClick()
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local key, sent = addon.RecruitmentModel.NameKey(name), #contacts
+    local read = C_Club.GetGuildClubId
+    C_Club.GetGuildClubId = function()
+        local entry = profile.history[key]
+        if entry and entry.awaitingEcho then chatLocked = true end
+        return read()
+    end
+    advance(2)
+    worldClick()
+    C_Club.GetGuildClubId = read
+    assert(chatLocked, "late identity read must exercise lockdown change")
+    assert(#contacts == sent and not profile.history[key], "late lockdown change rolls back the unsent whisper")
+    chatLocked = false
+end
+do
+    local name = "Candidate Waiting For Global Travel"
+    local profile = { announcementEnabled = false, recruitmentActive = true }
+    byClub["13623"] = profile
+    guild, clubID, chatLocked, activeEdit = "Global Search Travel", 13623, false, nil
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    worldClick()
+    searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
+    local key, sent = addon.RecruitmentModel.NameKey(name), #contacts
+    local read = C_ChatInfo.InChatMessagingLockdown
+    local changed
+    C_ChatInfo.InChatMessagingLockdown = function()
+        local entry = profile.history[key]
+        if not changed and entry and entry.awaitingEcho then
+            changed = true
+            emit("ZONE_CHANGED_NEW_AREA")
+        end
+        return read()
+    end
+    advance(2)
+    worldClick()
+    C_ChatInfo.InChatMessagingLockdown = read
+    assert(changed, "late chat-lock read must exercise travel transition")
+    assert(#contacts == sent and not profile.history[key], "late travel cancels a global whisper without consuming its cooldown")
+end
+do
+    local highName, lowName = "Skipped High Applicant", "Available Low Applicant"
+    guild, clubID = "Guild for Skip Cap Audit", 12301
+    byClub[tostring(clubID)] = { minimum = 1, maximum = 2 }
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    local newScan = addon.RecruitmentScan.New
+    addon.RecruitmentScan.New = function(signature, low, high, suffix)
+        return newScan(signature, low, high, suffix, { pageLimit = 2, candidateLimit = 1 })
+    end
+    click(panel.search)
+    addon.RecruitmentScan.New = newScan
+    searchCallback({ { name = highName, guild = "", level = 2 } }, nil, 2)
+    assert(panel.primary:IsEnabled())
+    click(panel.finish)
+    assert(not panel.primary:IsEnabled())
+    advance(1)
+    click(panel.search)
+    searchCallback({ { name = lowName, guild = "", level = 1 } }, nil, 1)
+    equal(panel.rows[1].entry.name, lowName)
+    assert(panel.primary:IsEnabled(), "a skipped high-level result cannot replace an available applicant at the cap")
+end
+do
+    for index, import in ipairs({ false, true }) do
+        local profile = { minimum = 1, maximum = 30 }
+        guild, clubID, guildMembership = "Guild For Result Race", 17300 + index, true
+        byClub[tostring(clubID)] = profile
+        emit("PLAYER_GUILD_UPDATE")
+        assert(addon.OpenRecruitment("candidates"))
+        if not import then click(panel.search) end
+        local priorSearches, priorScanned = profile.statistics.searches, profile.statistics.scanned
+        local readNames = RegionalUniqueNamesEnabled
+        local changed
+        RegionalUniqueNamesEnabled = function()
+            RegionalUniqueNamesEnabled = readNames
+            guild, clubID = "Guild After Result Race", 17310 + index
+            changed = true
+            return true
+        end
+        local rows = { { name = "Candidate-Alias", guild = "", level = 15 } }
+        if import then
+            nativeRows, nativeObservedAt, nativeBounds = rows, nil, nil
+            click(panel.import)
+            nativeRows = nil
+        else
+            searchCallback(rows, nil, #rows)
+        end
+        RegionalUniqueNamesEnabled = readNames
+        assert(changed, "parsing the candidate alias must exercise an unannounced guild change")
+        equal(profile.statistics.searches, priorSearches, "a stale result cannot count as a search for the old guild")
+        equal(profile.statistics.scanned, priorScanned, "a stale result cannot enter the old guild's scan totals")
+        assert(not panel.rows[1]:IsShown(), "a stale result cannot publish candidate rows")
+    end
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
