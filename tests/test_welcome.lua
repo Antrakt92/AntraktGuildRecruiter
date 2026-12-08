@@ -1473,8 +1473,9 @@ end
 for index, phase in ipairs({ "write", "header" }) do
     guild, guildClubID, activeChat = "Greeting Lost Focus", 992 + index, nil
     event("PLAYER_GUILD_UPDATE")
-    event("CHAT_MSG_SYSTEM", "Игрок Последний Новичок вступил в гильдию.")
-    panel.editor:SetText("Добро пожаловать, {name}!")
+    event("CHAT_MSG_SYSTEM", "Игрок Первый Новичок вступил в гильдию.")
+    event("CHAT_MSG_SYSTEM", "Игрок Второй Новичок вступил в гильдию.")
+    panel.editor:SetText("Добро пожаловать!")
     assert(panel.prepare.enabled)
     local open = ChatFrameUtil.OpenChat
     local draftEdit, headerUpdates
@@ -1497,8 +1498,20 @@ for index, phase in ipairs({ "write", "header" }) do
     ChatFrameUtil.OpenChat = open
     equal(headerUpdates, phase == "header" and 1 or 0)
     equal(activeChat.text, "Unrelated active draft")
-    guildMessage(draftEdit:GetText(), "Player-mine")
+    local previousText = draftEdit:GetText()
+    guildMessage(previousText, "Player-mine")
     equal(panel.prepare.enabled, true)
+    panel.skip:OnClick()
+    activeChat = nil
+    panel.prepare:OnClick()
+    equal(activeChat, nil)
+    guildMessage(previousText, "Player-mine")
+    equal(panel.prepare.enabled, true)
+    now = now + 10
+    panel.prepare:OnClick()
+    assert(activeChat and activeChat:GetText() == previousText)
+    guildMessage(previousText, "Player-mine")
+    equal(panel.prepare.enabled, false)
 end
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")
