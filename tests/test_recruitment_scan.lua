@@ -84,6 +84,34 @@ equal(#aliases, 0, "guild evidence wins over a duplicate guildless alias")
 assert(aliasNote:find("только часть списка", 1, true))
 equal(aliasScan:Next(), nil, "single-level cap terminates")
 
+do
+    local mage = { name = "Class Alias", level = 30, guild = "", class = "Mage", classFile = "MAGE" }
+    local warrior = { name = "Class-Alias", level = 30, guild = "", class = "Warrior", classFile = "WARRIOR" }
+    for _, rows in ipairs({ { mage, warrior, mage }, { warrior, mage, warrior } }) do
+        local scan = assert(Scan.New("30-30", 30, 30, ""))
+        local result = assert(scan:Accept(scan:Next(), rows, #rows, 100))
+        equal(#result, 1, "disagreement on class must not change known eligibility")
+        equal(result[1].class, nil, "conflicting class names do not depend on result order")
+        equal(result[1].classFile, nil, "conflicting class icons do not depend on result order")
+        assert(scan:Restart())
+        local refreshed = assert(scan:Accept(scan:Next(), { mage }, 1, 101))
+        equal(refreshed[1].classFile, "MAGE", "a later coherent search restores the icon")
+    end
+    local scan = assert(Scan.New("30-30", 30, 30, ""))
+    local localized = { name = mage.name, level = 30, guild = "", class = "Маг", classFile = "MAGE" }
+    local result = assert(scan:Accept(scan:Next(), { mage, localized }, 2, 100))
+    equal(result[1].class, nil, "inconsistent labels are omitted")
+    equal(result[1].classFile, "MAGE", "matching icons need not be omitted")
+    local icon = { name = mage.name, level = 30, guild = "", classFile = "MAGE" }
+    local label = { name = warrior.name, level = 30, guild = "", class = "Warrior" }
+    for _, rows in ipairs({ { icon, label }, { label, icon } }) do
+        local scan = assert(Scan.New("30-30", 30, 30, ""))
+        local result = assert(scan:Accept(scan:Next(), rows, #rows, 100))
+        equal(result[1].class, nil, "a separate label cannot be paired with an icon without evidence")
+        equal(result[1].classFile, "MAGE", "the icon remains available")
+    end
+end
+
 local cappedUnread = assert(Scan.New("20-21", 20, 21, "", { pageLimit = 5 }))
 assert(cappedUnread:Accept(cappedUnread:Next(), { row("Проверенный Игрок", 20) }, 1, 100))
 assert(cappedUnread:Restart())

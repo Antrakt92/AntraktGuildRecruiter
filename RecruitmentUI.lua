@@ -664,7 +664,7 @@ local function acceptResults(rows, total, additional, returned, scope)
     local elapsed, timestamp = runtimeClock(), now()
     if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
     model:SetCandidates(rows, scope.low, scope.high)
-    if state.model ~= model or state.session ~= session then return end
+    if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
     state.candidatesAt = elapsed
     state.candidateScope = scope
     if state.tab == "candidates" then state.selection, state.page = nil, 1 end
@@ -701,6 +701,11 @@ end
 local function importWho()
     if not syncGuild() then display(L("Для рекрутинга нужно состоять в гильдии.")) return end
     local model, session, guildKey = state.model, state.session, state.guildKey
+    local request = state.navigation
+    local function ownsImport()
+        return ownsGuild(guildKey) and state.model == model and state.session == session
+            and state.navigation == request and not session.running and not state.search
+    end
     if session.running or state.search then return end
     local rows, failure, total, zone, observedAt, observedLow, observedHigh = WhoSearch:ImportLatest()
     if state.model ~= model or state.session ~= session or session.running or state.search then return end
@@ -721,17 +726,14 @@ local function importWho()
             return
         end
         local timestamp, elapsed = now(), runtimeClock()
-        if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session
-            or session.running or state.search then return end
+        if not ownsImport() then return end
+        if state.countedNativeRows ~= rows then
+            if not model:RecordScan(rows, timestamp, elapsed, ownsImport) then return end
+            state.countedNativeRows = rows
+        end
         state.scan = nil
         state.tab, state.page, state.selection = "candidates", 1, nil
-        if state.countedNativeRows ~= rows then
-            state.countedNativeRows = rows
-            model:RecordScan(rows, timestamp, elapsed)
-        end
-        if state.model == model and state.session == session then
-            acceptResults(rows, total, nil, #rows, { low = low, high = high, zone = zone, observedAt = observedAt })
-        end
+        acceptResults(rows, total, nil, #rows, { low = low, high = high, zone = zone, observedAt = observedAt })
     else
         display(failure)
     end
@@ -839,16 +841,19 @@ local function searchFailure(message, automated)
 end
 
 local function openNativeWho()
+    local request = state.navigation
     local filter, _, _, _, _, _, zone = searchCriteria()
-    if not filter or state.session.running or state.search then return end
+    if not filter or state.navigation ~= request or state.session.running or state.search then return end
     local session, guildKey = state.session, state.guildKey
     local ok, err = WhoSearch:OpenNative(filter, zone)
-    if not ownsGuild(guildKey) or state.session ~= session or session.running or state.search then return end
+    if not ownsGuild(guildKey) or state.navigation ~= request
+        or state.session ~= session or session.running or state.search then return end
     if not ok then display(err) return end
     clearCandidates()
     refresh()
+    if state.navigation ~= request or state.session ~= session or session.running or state.search then return end
     display(L("Нажми Search или Enter в штатном Who. Затем вернись сюда и нажми «Импорт Who»."))
-    panel:Hide()
+    if state.navigation == request and not panel.workspace then panel:Hide() end
 end
 
 local function search(automated)
@@ -902,15 +907,22 @@ local function search(automated)
                 return
             end
             local candidates, note = scan:Accept(range, rows, total, observedAt or elapsed, function(name)
-                return model:CanContact(name, timestamp, elapsed)
+                return not ticket.owner:IsSkipped(Model.NameKey(name), elapsed) and model:CanContact(name, timestamp, elapsed)
             end)
             if state.search ~= ticket then return end
+            local function ownsResult()
+                return (not zone or currentZone() == zone) and ownsGuild(guildKey) and state.search == ticket
+                    and not ticket.cancelled and state.model == model and state.session == ticket.owner and state.scan == scan
+            end
+            local current
+            if candidates then current = model:RecordScan(rows, timestamp, elapsed, ownsResult)
+            else current = ownsResult() end
+            if state.search ~= ticket then return end
             state.search = nil
-            if ticket.cancelled or state.session ~= ticket.owner then refresh() return end
+            if not current then refresh() return end
             if candidates then
                 ticket.owner.searchFailures, ticket.owner.retryAt = nil, nil
                 ticket.owner:RecordSearch()
-                model:RecordScan(rows, timestamp, elapsed)
                 if state.model == model and state.session == ticket.owner and state.scan == scan then
                     acceptResults(candidates, nil, note, #rows, { low = low, high = high, zone = zone })
                 end
@@ -1098,6 +1110,12 @@ local function ownsRunningSession(session, guildKey)
     return ownsGuild(guildKey) and state.session == session and session.running
 end
 
+local function canSendRecruitmentChat(session, guildKey, model, elapsed)
+    if Draft.IsChatLocked() or not ownsGuild(guildKey) or Draft.IsChatLocked() then return false end
+    return state.guildKey == guildKey and state.session == session and state.model == model and session.running
+        and (not state.locationReadyAt or elapsed >= state.locationReadyAt)
+end
+
 local function invokeChat(send, request, message, kind, target)
     local previous = state.chatInvocation
     state.chatInvocation = request
@@ -1120,9 +1138,8 @@ local function sendAnnouncement(channel)
         return
     end
     -- Require the same General channel after the lock check before reserving a send.
-    if Draft.IsChatLocked() or generalChannel() ~= channel or Draft.IsChatLocked()
-        or state.session ~= session or not session.running or state.model ~= model
-        or (state.locationReadyAt and elapsed < state.locationReadyAt) then return end
+    if Draft.IsChatLocked() or generalChannel() ~= channel
+        or not canSendRecruitmentChat(session, guildKey, model, elapsed) then return end
     if not model:ReserveAnnouncement(timestamp, elapsed) then return end
 
     local receipt = {
@@ -1177,8 +1194,7 @@ local function sendWhisper(name)
         return
     end
     local attempt, reason = model:BeginWhisper(name, timestamp, elapsed)
-    if (scope.zone and currentZone() ~= scope.zone) or not ownsRunningSession(session, guildKey)
-        or Draft.IsChatLocked() or state.session ~= session or not session.running or state.model ~= model
+    if (scope.zone and currentZone() ~= scope.zone) or not canSendRecruitmentChat(session, guildKey, model, elapsed)
         or state.candidateScope ~= scope then
         if attempt then model:ResolveWhisper(attempt, false) end
         return

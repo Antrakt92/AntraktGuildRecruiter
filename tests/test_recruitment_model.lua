@@ -82,6 +82,32 @@ equal(statistics.scanned, 4, "repeated who rows still count as observations")
 equal(statistics.uniqueScanned, 2, "same Forever name is counted once")
 equal(statistics.guildInvites, 1, "confirmed guild invites survive reload")
 do
+    local model = Model.New({})
+    local stats = model:GetStatistics(now)
+    local checks = 0
+    local previousRealmLookup = RegionalUniqueNamesEnabled
+    local stillOwned = true
+    RegionalUniqueNamesEnabled = function()
+        stillOwned = false
+        return true
+    end
+    local rows = { { name = "Ownership Probe" }, { name = "Ownership-Probe" } }
+    local saved = model:RecordScan(rows, now, nil, function()
+        checks = checks + 1
+        return stillOwned
+    end)
+    RegionalUniqueNamesEnabled = previousRealmLookup
+    equal(saved, false, "checking ownership after identity normalization can cancel a scan")
+    equal(checks, 1, "verify scan ownership once before mutating counters")
+    equal(stats.searches, 0, "a rejected scan does not increment historical totals")
+    equal(stats.scanned, 0, "a rejected scan does not commit any previously processed row")
+    equal(next(stats.scannedNames), nil, "a rejected scan leaves all unique names untouched")
+    assert(model:RecordScan(rows, now, nil, function() return true end))
+    equal(stats.searches, 1, "an owned scan counts as one search")
+    equal(stats.scanned, 2, "an owned scan counts both observed rows")
+    equal(stats.uniqueScanned, 1, "an owned scan still deduplicates aliases")
+end
+do
     local returning = "Returning Legacy Whisper"
     local legacy = { history = { [Model.NameKey(returning)] = { name = returning, contactedAt = now - 10 * day } } }
     local recruited = Model.New(legacy)
@@ -442,6 +468,33 @@ equal(#scoped, 1, "level filtering preserves evidence of conflicts")
 equal(scoped[1].name, "Stable Candidate", "unrelated identity remains eligible")
 
 do
+    local first = { name = "Class Alias", level = 22, guild = "", class = "Mage", classFile = "MAGE" }
+    local conflict = { name = "Class-Alias", level = 22, guild = "", class = "Warrior", classFile = "WARRIOR" }
+    local partial = { name = "Class Alias", level = 22, guild = "", class = secretValue }
+    for _, rows in ipairs({ { first, conflict, first }, { conflict, first, conflict } }) do
+        imported:SetCandidates(rows)
+        local candidate = imported:GetCandidates(now)[1]
+        assert(candidate, "class disagreement preserves a candidate with known guild and level")
+        equal(candidate.class, nil, "conflicting names are omitted")
+        equal(candidate.classFile, nil, "conflicting class icons are omitted")
+    end
+    for _, rows in ipairs({ { partial, first }, { first, partial } }) do
+        imported:SetCandidates(rows)
+        local candidate = imported:GetCandidates(now)[1]
+        equal(candidate.class, "Mage", "another alias can supply missing class information")
+        equal(candidate.classFile, "MAGE", "another alias can supply a missing class icon")
+    end
+    local icon = { name = first.name, level = 22, guild = "", classFile = "MAGE" }
+    local label = { name = conflict.name, level = 22, guild = "", class = "Warrior" }
+    for _, rows in ipairs({ { icon, label }, { label, icon } }) do
+        imported:SetCandidates(rows)
+        local candidate = imported:GetCandidates(now)[1]
+        equal(candidate.class, nil, "independent class labels cannot be paired with an icon")
+        equal(candidate.classFile, "MAGE", "a verified icon survives an unpaired label")
+    end
+end
+
+do
     local config = {}
     local contacted = Model.New(config)
     contacted:SetCandidates({
@@ -462,6 +515,25 @@ do
     equal(replies[1].character.class, "Hunter", "preserve localized class")
     equal(replies[2].character.level, 55, "staged manual whisper retains its character data")
     equal(replies[2].character.classFile, "PRIEST", "preserve manually staged class data")
+end
+
+do
+    for index, fixture in ipairs({
+        { { class = "Warrior" }, { classFile = "MAGE" }, nil, "MAGE" },
+        { { class = "Mage", classFile = "MAGE" }, { classFile = "MAGE" }, "Mage", "MAGE" },
+        { { class = "Mage", classFile = "MAGE" }, { class = "Warrior" }, "Warrior", nil },
+        { { class = "Mage", classFile = "MAGE" }, { class = "Mage" }, "Mage", "MAGE" },
+    }) do
+        local model = Model.New({})
+        local name = "Reply Evidence " .. index
+        assert(model:RecordWhisper(name, now, nil, fixture[1]))
+        local reply, _, entry = model:RecordReply(name, "go", now + 1)
+        assert(reply)
+        model:UpdateReplyCharacter(entry, fixture[2])
+        local displayed = model:GetReplies(now + 2)[1].character
+        equal(displayed.class, fixture[3], "older reply labels require corroborating class evidence")
+        equal(displayed.classFile, fixture[4], "older reply icons require corroborating class evidence")
+    end
 end
 
 local goReply = Model.New({})
