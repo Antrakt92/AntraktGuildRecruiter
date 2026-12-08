@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.14.1 — 2026-12-08
+
+- **Open Who** leaves **Import Who** available in the embedded recruitment tab. A late search or import result after switching guilds cannot update the old guild's queue or statistics.
+- Skipped players no longer crowd eligible candidates out of a full list. Conflicting search records no longer combine one class name with a different class icon in candidates or replies.
+- Recruitment checks guild, zone, and chat availability before sending. A whisper canceled before sending leaves the player's repeat-contact timer unchanged.
+- Entering combat keeps a single guild workspace. Deferred navigation stays with the guild that requested it, and docking a window preserves its standalone position.
+- A welcome draft that loses chat focus cannot consume the next welcome when a late confirmation arrives. Changing the interface language preserves labels that have been replaced with literal text.
+
 ## 1.14.0 — 2026-12-05
 
 - Open the new **Guild Management** icon on the right of **Guild & Communities** to switch between recruitment, greetings, roster, statistics, guild log, history, and rules in the same window. Closing the workspace restores the previous Blizzard tab and its highlight.
