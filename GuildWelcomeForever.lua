@@ -496,11 +496,12 @@ local function prepare()
     if not edit then return end
     if not ownsGreeting(record) or draft then refresh() return end
     record.edit, draft = edit, record
-    local knownMismatch
+    local knownMismatch, lostOwnership
     local function verifyWrite(allowTrim)
         local actual = cleanString(edit:GetText())
         local owned = Draft.Owns(record, getActive)
-        knownMismatch = owned == false or Draft.WasEdited(record) or (actual ~= nil and actual ~= message)
+        lostOwnership = owned == false
+        knownMismatch = lostOwnership or Draft.WasEdited(record) or (actual ~= nil and actual ~= message)
         if allowTrim and owned and actual and #actual > 0 and #actual < #message
             and message:sub(1, #actual) == actual then
             Draft.Clear(record, actual, getActive)
@@ -525,7 +526,14 @@ local function prepare()
         return
     end
     if not written or not verified then
-        if (not record.attemptedWrite or knownMismatch) and draft == record then draft = nil end
+        if (not record.attemptedWrite or knownMismatch) and draft == record then
+            draft = nil
+            if lostOwnership then
+                local now = GetTime()
+                heldGreeting(record.message, now)
+                holdGreeting(record, now)
+            end
+        end
         notice(L("Не удалось подтвердить черновик. Проверь текст и канал чата."))
         return
     end
