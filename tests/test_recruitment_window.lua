@@ -309,6 +309,47 @@ near(badge.anchor.x, 108, "restored position uses the new viewport scale")
 assert(layout.Reflow(badge))
 equal(fitCount, 1, "later reflows do not repeat the deferred fit")
 
+do
+    local window, handle = makePanel(), makeRegion()
+    local positions, workspace = {}, {}
+    local point = window.SetPoint
+    function window:SetPoint(...)
+        if self.workspace then
+            self.anchor = { ... }
+            self.x, self.y = 0, 0
+        else
+            point(self, ...)
+        end
+    end
+    function window:SetParent(parent) self.parent = parent end
+    function window:SetFrameStrata() end
+    function window:SetScale(scale) self.scale = scale end
+    assert(layout.Attach(window, handle, positions, "window"))
+    handle:Fire("OnDragStart", "LeftButton")
+    local centerX, centerY = UIParent:GetCenter()
+    local ratio = UIParent.scale / window.scale
+    window.x, window.y = centerX * ratio + 40, centerY * ratio - 20
+    layout.Dock(window, workspace)
+    equal(window.stopCount, 1, "docking stops the standalone drag before reparenting")
+    near(positions.window.x, 40 / (UIParent.width * ratio), "docking saves the standalone drop position")
+    handle:Fire("OnDragStop")
+    handle:Fire("OnDragStart", "LeftButton")
+    equal(window.startCount, 1, "a docked window cannot start a standalone drag")
+    layout.Dock(window)
+    assert(layout.Reflow(window))
+    near(window.anchor.x, 40 * UIParent.scale / ratio, "docked anchors do not replace saved standalone placement")
+    local readCombat = InCombatLockdown
+    function window:IsProtected() return false end
+    InCombatLockdown = function()
+        InCombatLockdown = readCombat
+        layout.Dock(window, workspace)
+        return false
+    end
+    handle:Fire("OnDragStart", "LeftButton")
+    equal(window.workspace, workspace, "a native read can dock the window")
+    equal(window.startCount, 1, "an older mouse callback cannot start dragging after a dock")
+end
+
 local lastGoodAnchor, lastGoodPosition = badge.anchor, settings.badge
 local previousWidth = UIParent.width
 UIParent.width = 0
