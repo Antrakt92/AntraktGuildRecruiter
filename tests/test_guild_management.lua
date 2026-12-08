@@ -2325,6 +2325,49 @@ do
     assert(native.ChatTab.checkedTexture:GetAlpha() == 1, "minimizing restores the native highlight")
     native:SetDisplayMode(idle)
     assert(tab:IsShown())
+    native:SetDisplayMode(minimized)
+    assert(addon.OpenGuildManagement(nil, "roster"))
+    assert(panel:IsShown() and not host:IsShown(), "a minimized native host produces the standalone normal panel")
+    combat = true
+    driveVisibility()
+    emit("PLAYER_REGEN_DISABLED")
+    native:SetDisplayMode(idle)
+    clickTab()
+    assert(panel:IsShown() and not combatView:IsShown() and not host:IsShown() and not tab.checked,
+        "a protected standalone workspace must remain the only one while it cannot be closed in combat")
+    combat = false
+    driveVisibility()
+    emit("PLAYER_REGEN_ENABLED")
+    assert(panel:IsShown() and addon.HideGuildManagement())
+    combat = true
+    assert(not addon.OpenGuildWorkspace("recruitment", "general"))
+    clubId = 20850
+    native:SelectClub(clubId)
+    emit("PLAYER_GUILD_UPDATE")
+    combat = false
+    driveVisibility()
+    emit("PLAYER_REGEN_ENABLED")
+    assert(not panel:IsShown(), "a deferred workspace request must not open another guild's views")
+    combat = true
+    assert(not addon.OpenGuildWorkspace("roster"))
+    combat = false
+    driveVisibility()
+    emit("PLAYER_REGEN_ENABLED")
+    assert(panel:IsShown() and panel.page == "roster" and addon.HideGuildManagement(),
+        "deferred navigation still opens when the guild is unchanged")
+    combat = true
+    local getSelected = native.GetSelectedClubId
+    native.GetSelectedClubId = function(self)
+        native.GetSelectedClubId = getSelected
+        assert(not addon.OpenGuildWorkspace("statistics"))
+        return getSelected(self)
+    end
+    assert(not addon.OpenGuildWorkspace("history"))
+    combat = false
+    driveVisibility()
+    emit("PLAYER_REGEN_ENABLED")
+    assert(panel:IsShown() and panel.page == "statistics", "a newer deferred page wins a reentrant native selection read")
+    assert(addon.HideGuildManagement())
     native.GuildPreferredPlaySettingsTab:Hide()
     native:SetDisplayMode(idle)
     assert(tab.point[2] == native.RosterTab)
