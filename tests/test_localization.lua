@@ -62,6 +62,14 @@ assert(Locale.Set("deDE"))
 equal(Locale.Text("Арсений"), "Alex")
 equal((Locale.Text("Далее %d–%d")):format(2, 60), "Nächster Bereich: 2–60")
 
+do
+    local rebound = font()
+    Locale.Bind(rebound, "Кандидаты")
+    Locale.Bind(rebound, "Literal character name")
+    assert(Locale.Set("enUS"))
+    equal(rebound.text, "Literal character name")
+end
+
 CreateFont = nil
 GuildWelcomeForeverDB.forceLocale = nil
 assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)

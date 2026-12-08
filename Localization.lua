@@ -619,7 +619,7 @@ function Localization.PaintTemplateSet(control)
 end
 
 function Localization.Bind(control, source)
-    if english[source] then bindings[control] = source end
+    bindings[control] = english[source] and source or nil
     control:SetText(Localization.Text(source))
 end
 
