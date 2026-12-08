@@ -292,6 +292,12 @@ end
 function layout.Dock(frame, workspace)
     workspace = workspace or false
     if frame.workspace == workspace then return end
+    local state = attached[frame]
+    if workspace and state then
+        stopAndSave(frame, state)
+        -- A failed geometry read must not be retried against the docked coordinates.
+        state.pendingSave = nil
+    end
     frame.workspace = workspace
     frame:SetParent(workspace or UIParent)
     frame:SetFrameStrata(workspace and "FULLSCREEN" or "DIALOG")
@@ -332,7 +338,7 @@ function layout.Attach(frame, handle, settings, key, defaultPosition, anchorTop)
     handle:EnableMouse(true)
     handle:RegisterForDrag("LeftButton")
     handle:HookScript("OnDragStart", function(_, button)
-        if state.dragging or (button and button ~= "LeftButton") or locked(frame) then return end
+        if (button and button ~= "LeftButton") or locked(frame) or frame.workspace or state.dragging then return end
         local drag = {}
         state.dragging = drag
         local ok, reason = pcall(frame.StartMoving, frame)
