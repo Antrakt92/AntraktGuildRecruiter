@@ -497,20 +497,27 @@ local function prepare()
     if not ownsGreeting(record) or draft then refresh() return end
     record.edit, draft = edit, record
     local knownMismatch
+    local function verifyWrite(allowTrim)
+        local actual = cleanString(edit:GetText())
+        local owned = Draft.Owns(record, getActive)
+        knownMismatch = owned == false or Draft.WasEdited(record) or (actual ~= nil and actual ~= message)
+        if allowTrim and owned and actual and #actual > 0 and #actual < #message
+            and message:sub(1, #actual) == actual then
+            Draft.Clear(record, actual, getActive)
+        end
+        return owned and not knownMismatch and actual == message
+    end
     local written, verified = pcall(function()
         if not Draft.CanStage(record, getActive) or draft ~= record then return false end
         record.attemptedWrite = true
         Draft.Write(record, message)
-        local actualText = cleanString(edit:GetText())
-        local actualChannel = cleanString(edit:GetChatType())
-        knownMismatch = Draft.WasEdited(record) or (actualText ~= nil and actualText ~= message)
-            or (actualChannel and actualChannel ~= record.kind)
-        local shortened = actualText and #actualText > 0 and #actualText < #message
-            and message:sub(1, #actualText) == actualText
-        if shortened and actualChannel == record.kind then Draft.Clear(record, actualText, getActive) end
-        return not knownMismatch and actualText == message and actualChannel == record.kind
+        if not verifyWrite(true) then return false end
+        if draft == record and edit.UpdateHeader then
+            pcall(edit.UpdateHeader, edit)
+            return verifyWrite(false)
+        end
+        return true
     end)
-    if written and verified and not record.detached and edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
     if draft ~= record or not ownsGreeting(record) then
         if draft == record then cancelDraft()
         elseif not draft then clearOwnedDraft(record, true) end
