@@ -891,6 +891,10 @@ function Model:Prune(now, elapsed)
     self.lastPruneElapsed, self.nextElapsedExpiry = live and elapsed or nil, nextElapsedExpiry
 end
 
+local function hasConfirmedWhisper(entry)
+    return not entry.awaitingEcho and (entry.source ~= "announcement" or entry.confirmedWhisper == true)
+end
+
 function Model:GetStatistics(now, elapsed)
     if self.statistics then return self.statistics end
     if not timestamp(now) then return nil end
@@ -899,7 +903,7 @@ function Model:GetStatistics(now, elapsed)
     if type(stats) ~= "table" or not timestamp(stats.startedAt) then
         local recovered = 0
         for _, entry in pairs(self.settings.history) do
-            if entry.source ~= "announcement" and not entry.awaitingEcho then recovered = recovered + 1 end
+            if hasConfirmedWhisper(entry) then recovered = recovered + 1 end
         end
         stats = { startedAt = now, recoveredWhispers = recovered }
         self.settings.statistics = stats
@@ -938,10 +942,11 @@ local function inviteCount(value)
     return finite(value) and value > 0 and value % 1 == 0 and value or 0
 end
 
-function Model:RecordGuildInvite(now, name, elapsed)
+function Model:RecordGuildInvite(now, name, elapsed, ownsResult)
     local stats = self:GetStatistics(now, elapsed)
     if not stats then return end
     local key = Model.NameKey(name)
+    if ownsResult and not ownsResult() then return end
     if key then
         if type(stats.invitedTargets) ~= "table" then stats.invitedTargets = {} end
         stats.invitedTargets[key] = inviteCount(stats.invitedTargets[key]) + 1
@@ -978,7 +983,7 @@ function Model:GetJournalCounts(now, elapsed)
         entries = entries + 1
         if receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < interval then delayed = delayed + 1 end
         if entry.awaitingEcho then unconfirmed = unconfirmed + 1 end
-        if entry.source ~= "announcement" and not entry.awaitingEcho then confirmed = confirmed + 1 end
+        if hasConfirmedWhisper(entry) then confirmed = confirmed + 1 end
     end
     return entries, delayed, unconfirmed, confirmed
 end
@@ -1091,24 +1096,30 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
         end
         return nil
     end
-    if entry and (entry.status or entry.awaitingEcho) then return nil end
+    if entry and entry.status then return nil end
+    if entry and entry.awaitingEcho
+        and receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < contactIntervals[self:GetContactInterval()] then
+        return nil
+    end
     -- Only a confirmed receipt for this exact live entry can supersede server-time ordering.
     local privateReceipt = entry and whisperReceiptClocks[entry]
     local privateAge = entry and receiptAge(now, entry.contactedAt, elapsed, privateReceipt)
     if privateAge and privateAge < 0 then return nil end
     local privateWindow = explicitInviteReplies[replyKey] and REPLY_WINDOW or SHORT_WHISPER_REPLY_WINDOW
-    if not entry or entry.source == "announcement" or privateAge >= privateWindow then
+    if not entry or entry.awaitingEcho or entry.source == "announcement" or privateAge >= privateWindow then
         local prompted = self.settings.lastAnnouncementAcceptsShortReplies == true and shortAnnouncementReplies[replyKey]
         local announcementAge = announcementReplyAge(self.settings, now, elapsed)
         if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
             or not (explicitInviteReplies[replyKey] or prompted) then return nil end
-        if entry and entry.source ~= "announcement" then
-            -- Recover legacy whispers before a public reply replaces that evidence.
+        local confirmedWhisper = entry and hasConfirmedWhisper(entry)
+        if confirmedWhisper then
+            -- Initialize the historical whisper baseline before changing the contact source.
             self:GetStatistics(now, elapsed)
         end
         local character = self.candidatesByKey[key] or (entry and entry.character)
         entry = storeContact(self, key, name, now, nil, elapsed, character)
         entry.source = "announcement"
+        entry.confirmedWhisper = confirmedWhisper or nil
         entry.shortAnnouncementConsent = prompted or nil
     elseif privateReceipt and timestamp(elapsed) and now - entry.contactedAt >= REPLY_WINDOW then
         -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
@@ -1186,11 +1197,12 @@ function Model:GetReplies(now, elapsed)
     return replies
 end
 
-local function resolveReply(self, name, now, status, elapsed)
+local function resolveReply(self, name, now, status, elapsed, ownsResult)
     local key = Model.NameKey(name)
     if not key or not timestamp(now) then return nil, L("Ответ уже отсутствует.") end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
+    if ownsResult and (not ownsResult() or self.settings.history[key] ~= entry) then return end
     if not entry or entry.status ~= "pending" then return nil, L("Ответ уже отсутствует.") end
     finishReply(self, key, entry, now, status, elapsed)
     return true
@@ -1204,10 +1216,10 @@ function Model:RecordInviteAttempt(name, uncertain)
     end
 end
 
-function Model:Dismiss(name, now, elapsed)
-    return resolveReply(self, name, now, "dismissed", elapsed)
+function Model:Dismiss(name, now, elapsed, ownsResult)
+    return resolveReply(self, name, now, "dismissed", elapsed, ownsResult)
 end
 
-function Model:MarkInvited(name, now, elapsed)
-    return resolveReply(self, name, now, "invited", elapsed)
+function Model:MarkInvited(name, now, elapsed, ownsResult)
+    return resolveReply(self, name, now, "invited", elapsed, ownsResult)
 end

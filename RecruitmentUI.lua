@@ -489,7 +489,11 @@ local function refresh()
     local columns = isCandidate and candidateColumns or 1
     local pageSize = detailCapacity(panel, isCandidate) * columns
     if panel.displayedDetailTab == state.tab and panel.displayedPageSize ~= pageSize then
-        state.page = math.floor((state.page - 1) * panel.displayedPageSize / pageSize) + 1
+        local anchor = (state.page - 1) * panel.displayedPageSize + 1
+        for index, entry in ipairs(list) do
+            if entry.name == state.selection then anchor = index break end
+        end
+        state.page = math.floor((anchor - 1) / pageSize) + 1
     end
     panel.displayedDetailTab, panel.displayedPageSize = state.tab, pageSize
     if panel.detailsView:IsShown() then
@@ -3163,9 +3167,12 @@ function addon.OnGuildJoin(name, clubID, guildName)
         if not expectedGuild or guildKey ~= "name:" .. expectedGuild then return false end
     end
     local timestamp, elapsed = now(), runtimeClock()
-    if not ownsGuild(guildKey) or state.model ~= model then return false end
-    if model:MarkInvited(name, timestamp, elapsed) then refresh() end
-    return true
+    local function ownsOutcome()
+        return ownsGuild(guildKey) and state.model == model
+    end
+    if not ownsOutcome() then return false end
+    if model:MarkInvited(name, timestamp, elapsed, ownsOutcome) then refresh() end
+    return ownsOutcome()
 end
 
 function addon.OnGuildInviteConfirmed(name, lineId)
@@ -3182,15 +3189,18 @@ function addon.OnGuildInviteConfirmed(name, lineId)
     if not syncGuild() or (state.inviteReceiptReadyAt and runtimeClock() < state.inviteReceiptReadyAt) then return end
     local model, session, guildKey = state.model, state.session, state.guildKey
     local timestamp, elapsed = now(), runtimeClock()
-    if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
+    local function ownsOutcome()
+        return ownsGuild(guildKey) and state.model == model and state.session == session
+    end
+    if not ownsOutcome() then return end
     -- The named success closes the reply. Count only receipts that can be deduplicated.
-    local counted = hasReceiptID and model:RecordGuildInvite(timestamp, name, elapsed)
+    local counted = hasReceiptID and model:RecordGuildInvite(timestamp, name, elapsed, ownsOutcome)
     if state.model ~= model or state.session ~= session then return end
     if counted then session:RecordInvite() end
-    if model:MarkInvited(name, timestamp, elapsed) then
+    if model:MarkInvited(name, timestamp, elapsed, ownsOutcome) then
         display(L("Запрос приглашения для ") .. name .. ".")
         refresh()
-    elseif counted then
+    elseif counted and ownsOutcome() then
         paintSession()
     end
 end
@@ -3199,8 +3209,11 @@ local function dismissGuildInviteReply(name, message)
     if not Model.NameKey(name) or not syncGuild() then return end
     local model, guildKey = state.model, state.guildKey
     local timestamp, elapsed = now(), runtimeClock()
-    if not ownsGuild(guildKey) or state.model ~= model then return end
-    if model:Dismiss(name, timestamp, elapsed) then
+    local function ownsOutcome()
+        return ownsGuild(guildKey) and state.model == model
+    end
+    if not ownsOutcome() then return end
+    if model:Dismiss(name, timestamp, elapsed, ownsOutcome) then
         if message then display(message) end
         refresh()
     end
