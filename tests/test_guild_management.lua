@@ -1240,6 +1240,17 @@ assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 7,
 editThreshold(panel.days, "12")
 assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 12)
 assert(GuildWelcomeForeverDB.guildManagement["9989"].newcomerDays == 7)
+for _, choice in ipairs({ { tab = 3, field = "inactiveDays", previous = 12 },
+    { tab = 4, field = "newcomerDays", previous = 7 } }) do
+    click(panel.filters[choice.tab])
+    panel.days:SetFocus()
+    panel.days.scripts.OnEditFocusGained(panel.days)
+    panel.days:SetText("122")
+    panel.days.scripts.OnEscapePressed(panel.days)
+    panel.days.scripts.OnEditFocusLost(panel.days)
+    assert(GuildWelcomeForeverDB.guildManagement["9989"][choice.field] == choice.previous
+        and panel.days:GetText() == tostring(choice.previous), "Escape discards the edited roster threshold")
+end
 
 clubId, members = 9908, { self, member, newcomer }
 member.guildRank, member.guildRankOrder = "Участник", 3
@@ -2368,6 +2379,16 @@ do
     emit("PLAYER_REGEN_ENABLED")
     assert(panel:IsShown() and panel.page == "statistics", "a newer deferred page wins a reentrant native selection read")
     assert(addon.HideGuildManagement())
+    local rect = native.GetRect
+    native.GetRect = function() return nil end
+    for _, page in ipairs({ "recruitment", "welcome" }) do
+        panel.tabs[page] = panel.tabs.roster
+        local fallback = addon.OpenGuildWorkspace(page, "general")
+        panel.tabs[page] = nil
+        assert(fallback == nil, "an unopened native workspace must let the caller use a standalone page")
+        assert(not panel:IsShown() and not host:IsShown() and not tab.checked)
+    end
+    native.GetRect = rect
     native.GuildPreferredPlaySettingsTab:Hide()
     native:SetDisplayMode(idle)
     assert(tab.point[2] == native.RosterTab)

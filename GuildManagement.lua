@@ -2791,6 +2791,10 @@ local function build(readOnly)
         render()
     end)
     frame.days:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    frame.days:SetScript("OnEscapePressed", function(self)
+        self.thresholdEdit = nil
+        self:ClearFocus()
+    end)
     frame.rankFilter = button(rosterView, 16, -99, 171, "Все ранги", function()
         rankFilter, offset = nextRank(rankFilter), 0
         render()
@@ -3005,7 +3009,8 @@ function addon.OpenGuildManagement(fromFrame, page, nativeFrame, view)
         panel:Hide()
     end
     if not nativeGuild.active then
-        if dockedPage then return false end
+        -- Embedded-only pages have their own standalone windows if the native host is unavailable.
+        if dockedPage then return end
         panel.rosterCapacity = pageSize
         panel:SetSize(windowWidth, panel.pageHeight)
         panel.pageHost.contentWidth = windowWidth
