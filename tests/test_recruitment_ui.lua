@@ -4071,4 +4071,57 @@ do
         assert(not panel.rows[1]:IsShown(), "a stale result cannot publish candidate rows")
     end
 end
+do
+    local name = "Confirmed Alias"
+    local old, replacement = namedProfile(name, 5), namedProfile(name, 3)
+    guild, clubID, guildMembership = "Guild for Confirmation Race", 18411, true
+    byClub["18411"], byClub["18412"] = old, replacement
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local key = addon.RecruitmentModel.NameKey(name)
+    local prior = old.statistics.guildInvites
+    local calls = 0
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function()
+        calls = calls + 1
+        if calls == 2 then guild, clubID = "Guild After Confirmation Race", 18412 end
+        return true
+    end
+    addon.OnGuildInviteConfirmed("Confirmed-Alias", 15232)
+    RegionalUniqueNamesEnabled = read
+    assert(calls >= 2, "late invite accounting must exercise native identity change")
+    equal(old.statistics.guildInvites, prior, "invite statistics must stay with their originating guild")
+    equal(old.history[key].status, "pending")
+    equal(replacement.history[key].status, "pending")
+end
+do
+    guild, clubID = "Guild for Reply Selection", 18666
+    local model = addon.RecruitmentModel
+    local history = {}
+    for index = 1, 24 do
+        local name = ("Resize Reply %02d"):format(index)
+        local at = GetServerTime() - 100 + index
+        history[model.NameKey(name)] = { name = name, contactedAt = at, time = at, status = "pending", message = "yes" }
+    end
+    byClub[tostring(clubID)] = { history = history }
+    emit("PLAYER_GUILD_UPDATE")
+    local workspace = CreateFrame("Frame", nil, UIParent)
+    workspace.contentWidth, workspace.contentHeight = 956, 630
+    local resize = addon.ResizeGuildWorkspace
+    addon.ResizeGuildWorkspace = function() end
+    assert(addon.OpenRecruitment("replies", nil, workspace))
+    equal(panel.pages.text, "1 / 2")
+    local target = panel.rows[16].entry.name
+    click(panel.rows[16])
+    workspace.contentHeight = 400
+    addon.ReflowDockedRecruitment(workspace)
+    equal(panel.pages.text, "3 / 4", "shrinking the workspace keeps the selected reply in view")
+    local invite, canInvite = C_GuildInfo.Invite, C_GuildInfo.CanGuildInvite
+    local recipient
+    C_GuildInfo.Invite = function(name) recipient = name end
+    C_GuildInfo.CanGuildInvite = function() return true end
+    click(panel.primary)
+    C_GuildInfo.Invite, C_GuildInfo.CanGuildInvite, addon.ResizeGuildWorkspace = invite, canInvite, resize
+    equal(recipient, target, "the resized panel still prepares the originally selected invite")
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

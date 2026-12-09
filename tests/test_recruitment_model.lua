@@ -111,12 +111,26 @@ do
     local returning = "Returning Legacy Whisper"
     local legacy = { history = { [Model.NameKey(returning)] = { name = returning, contactedAt = now - 10 * day } } }
     local recruited = Model.New(legacy)
+    local _, _, _, previouslyConfirmed = recruited:GetJournalCounts(now)
+    equal(previouslyConfirmed, 1, "the older private contact has confirmed whisper evidence")
     assert(recruited:ReserveAnnouncement(now))
     recruited:ConfirmAnnouncement(now, true)
     assert(recruited:RecordReply(returning, "+", now + 1, true))
+    assert(recruited:RecordReply("General Only", "+", now + 1, true))
     equal(recruited:GetReplies(now + 1)[1].source, "announcement", "new reply belongs to the public post")
     equal(Model.New(legacy):GetStatistics(now + 2).recoveredWhispers, 1,
         "a new General reply must not erase a legacy confirmed whisper from recovered statistics")
+    local reloaded = Model.New({ history = copySavedHistory(legacy.history) })
+    local entries, _, _, confirmed = reloaded:GetJournalCounts(now + 2)
+    equal(entries, 2, "both respondents remain in the journal")
+    equal(confirmed, 1, "a public reply does not erase confirmed private contact evidence")
+    equal(reloaded:GetStatistics(now + 2).recoveredWhispers, 1, "the evidence is usable when rebuilding totals")
+    local later = now + 31 * day
+    assert(reloaded:ReserveAnnouncement(later))
+    reloaded:ConfirmAnnouncement(later, true)
+    assert(reloaded:RecordReply(returning, "+", later + 1, true))
+    local _, _, _, repeatedConfirmed = reloaded:GetJournalCounts(later + 2)
+    equal(repeatedConfirmed, 1, "another public reply retains the same single private contact")
 end
 do
     local saved = { statistics = { startedAt = now, guildInvites = 1 } }
@@ -132,6 +146,33 @@ do
     equal(invites:GetGuildInviteTotal(stats, 2, { [old] = 4 }), 5, "a new journal snapshot invalidates the total cache")
     invites = Model.New(saved)
     equal(invites:GetGuildInviteTotal(invites:GetStatistics(now), 4, known), 4, "legacy floor survives incomplete target history")
+end
+do
+    local model = Model.New({})
+    local stats = model:GetStatistics(now)
+    local player = "Owned Reply"
+    local previousRealmLookup = RegionalUniqueNamesEnabled
+    local sameGuild = true
+    RegionalUniqueNamesEnabled = function()
+        sameGuild = false
+        return true
+    end
+    local counted = model:RecordGuildInvite(now, "Owned-Reply", nil, function() return sameGuild end)
+    RegionalUniqueNamesEnabled = previousRealmLookup
+    equal(counted, nil, "ownership loss during name normalization prevents invite counting")
+    equal(stats.guildInvites, 0, "a rejected invitation leaves the aggregate unchanged")
+    equal(stats.invitedTargets, nil, "a rejected invitation leaves target history unchanged")
+    assert(model:RecordWhisper(player, now))
+    assert(model:RecordReply(player, "ginv", now + 1))
+    equal(model:Dismiss(player, now + 2, nil, function() return false end), nil,
+        "a cancelled dismissal cannot change reply history")
+    equal(model:GetReplyCount(now + 2), 1, "the owner still has the pending reply")
+    equal(model:MarkInvited(player, now + 2, nil, function()
+        assert(model:Dismiss(player, now + 2))
+        return true
+    end), nil, "a newer resolution wins if the ownership probe re-enters")
+    equal(model:GetReplyCount(now + 2), 0, "the nested dismissal still closes the reply")
+    equal(model.settings.history[Model.NameKey(player)].status, "dismissed", "the older invitation cannot overwrite dismissal")
 end
 local totalHistory, held, uncertain, confirmed = tracking:GetJournalCounts(now + 1)
 equal(totalHistory, 4, "no entry for rejected attempt")
@@ -306,6 +347,35 @@ assert(repliesFromGeneral:RecordReply("Прямой Собеседник", "Ки
 repliesFromGeneral = Model.New(replySettings)
 equal(#repliesFromGeneral:GetReplies(now + 2103), 5, "public and private consent survive reload")
 equal(repliesFromGeneral:GetReplyCount(now + 2103), 5, "counter includes both reply sources")
+
+do
+    local settings = { contactInterval = "day" }
+    local sender = Model.New(settings)
+    local expired, explicit, held = "Expired Plus Hold", "Expired Ginv Hold", "Recent Unconfirmed Hold"
+    assert(sender:BeginWhisper(expired, now - day))
+    assert(sender:BeginWhisper(explicit, now - 2 * day))
+    assert(sender:BeginWhisper(held, now - 10))
+    local reloaded = Model.New({ contactInterval = "day", history = copySavedHistory(settings.history) })
+    assert(reloaded:CanContact(expired, now), "the previous hold has elapsed")
+    equal(reloaded:RecordReply(explicit, "ginv", now, false), nil, "an uncertain whisper cannot authorize direct consent")
+    assert(reloaded:ReserveAnnouncement(now))
+    reloaded:ConfirmAnnouncement(now, false)
+    equal(reloaded:RecordReply(expired, "+", now, true), nil, "unprompted public plus does not authorize consent")
+    assert(reloaded:RecordReply(explicit, "ginv", now, true), "expired uncertain contact can answer the verified public post")
+    reloaded:ConfirmAnnouncement(now, true)
+    assert(reloaded:RecordReply(expired, "+", now, true), "an expired hold cannot veto independently prompted consent")
+    equal(reloaded:RecordReply(held, "ginv", now, true), nil, "the current uncertain whisper hold still suppresses replies")
+    assert(reloaded:SetContactInterval("never"))
+    equal(reloaded:RecordReply(held, "ginv", now + 2, true), nil, "Never keeps the uncertain hold in effect")
+    local _, _, _, confirmed = reloaded:GetJournalCounts(now + 2)
+    equal(confirmed, 0, "public replies cannot manufacture evidence of confirmed whispers")
+    local live = "Unconfirmed During Server Shift"
+    assert(sender:BeginWhisper(live, now - 2 * day, 100))
+    assert(sender:ReserveAnnouncement(now, 100))
+    sender:ConfirmAnnouncement(now, true, 101)
+    equal(sender:RecordReply(live, "ginv", now + 1, true, 102), nil,
+        "a genuinely recent uncertain send remains held across a server clock jump")
+end
 
 do
     for _, aliasFirst in ipairs({ false, true }) do
