@@ -1,5 +1,12 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.14.2 — 2026-12-09
+
+- Resizing the guild workspace keeps the selected reply on screen and the invite command addressed to that player. An invite result received while changing guilds cannot update the wrong guild's reply or count.
+- The contact journal keeps confirmed whisper history when a player later replies to a General announcement. An old whisper without a receipt can no longer block a new eligible General reply once the repeat-contact interval has elapsed.
+- Press Escape to discard unsaved changes to the inactivity or newcomer threshold. Recruitment and welcome commands can open their standalone panels when the native guild window is temporarily unavailable.
+- The Who search stops preparing its request if combat starts during setup. Quick greetings recheck the chat field, channel, and text after updating the chat header.
+
 ## 1.14.1 — 2026-12-08
 
 - **Open Who** leaves **Import Who** available in the embedded recruitment tab. A late search or import result after switching guilds cannot update the old guild's queue or statistics.
