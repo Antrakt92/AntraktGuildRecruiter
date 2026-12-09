@@ -1056,4 +1056,72 @@ dispatchFrame()
 assert(observed == received, "the direct callback must keep the snapshot time across a delayed frame")
 dispatchFrame()
 assert(not route)
+do
+    local show, load, setText, focus = LFGVanilla_ShowFrame, C_AddOns.LoadAddOn, edit.SetText, edit.SetFocus
+    local originalCombatRead = InCombatLockdown
+    local calls = 0
+    edit.SetFocus = function() calls = calls + 1 end
+    advance(12)
+    LFGVanilla_ShowFrame = nil
+    C_AddOns.LoadAddOn = function()
+        combat = true
+        LFGVanilla_ShowFrame = function(tab)
+            calls = calls + 1
+            return show(tab)
+        end
+    end
+    assert(not search:OpenNative("20-30"))
+    assert(calls == 0, "an addon loading callback must not open stock Who after combat starts")
+    statusContains("после боя")
+
+    combat, C_AddOns.LoadAddOn = false, load
+    local oldFilter = edit:GetText()
+    LFGVanilla_ShowFrame = function(tab)
+        show(tab)
+        combat = true
+    end
+    assert(not search:OpenNative("20-30"))
+    assert(edit:GetText() == oldFilter and calls == 0, "entering combat on show must leave the edit box alone")
+
+    combat, LFGVanilla_ShowFrame = false, show
+    edit.SetText = function(self, value)
+        setText(self, value)
+        combat = true
+    end
+    assert(not search:OpenNative("20-30"))
+    assert(edit:GetText() == "20-30" and calls == 0, "entering combat while changing the filter must not focus the edit box")
+
+    combat, edit.SetText = false, setText
+    edit.SetFocus = function()
+        combat = true
+    end
+    assert(not search:OpenNative("20-30"), "a focus callback that enters combat must abort the native preparation")
+    statusContains("после боя")
+
+    combat, edit.SetFocus = false, focus
+    InCombatLockdown = function() return secret end
+    assert(not search:OpenNative("20-30"))
+    assert(not search:Search("20-30", callback), "an unreadable combat state cannot authorize a query")
+    InCombatLockdown = originalCombatRead
+    assert(search:OpenNative("20-30"), "native Who remains available when combat ends")
+end
+do
+    HideUIPanel(LFGParentFrame)
+    advance(12)
+    local originalVisible = LFGParentFrame.IsVisible
+    local reads, before = 0, #requests
+    LFGParentFrame.IsVisible = function(...)
+        reads = reads + 1
+        if reads == 2 then combat = true end
+        return originalVisible(...)
+    end
+    assert(not search:Search("20-30", callback, true))
+    advance(0)
+    assert(reads == 2 and #requests == before and not route,
+        "combat starting during the final stock window check must prevent /who and release its route")
+    statusContains("после боя")
+    combat, LFGParentFrame.IsVisible = false, originalVisible
+    assert(search:Search("20-30", callback, true) and #requests == before + 1,
+        "the aborted request must leave background search available after combat")
+end
 print("WhoSearch: all integration assertions passed")

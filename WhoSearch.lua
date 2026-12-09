@@ -27,6 +27,12 @@ local function integer(value, minimum)
     return readable(value, "number") and value >= minimum and value < math.huge and value % 1 == 0
 end
 
+local function inCombat()
+    if type(InCombatLockdown) ~= "function" then return false end
+    local ok, locked = pcall(InCombatLockdown)
+    return not ok or isSecret(locked) or locked == true
+end
+
 local function nativeSearchUnavailable()
     local rule = Enum and Enum.GameRule and Enum.GameRule.IngameWhoListDisabled
     if rule and C_GameRules and C_GameRules.IsGameRuleActive and C_GameRules.IsGameRuleActive(rule) then
@@ -188,7 +194,7 @@ local function hideBackgroundPanel(request)
     request.openedPanel = nil
     if not panel or panel ~= LFGParentFrame
         or not isVisible(LFGWhoListFrame) or type(HideUIPanel) ~= "function" then return end
-    local combat = InCombatLockdown and InCombatLockdown()
+    local combat = inCombat()
     -- The player can claim the window during the visibility or combat check.
     if request.openedGeneration ~= panelGeneration then return end
     if combat then
@@ -492,7 +498,7 @@ function who:OpenNative(filter, expectedZone)
     if not validFilter(filter) or not validZone(expectedZone) then return reject("Некорректный запрос /who.") end
     if pending then return nil, L("Дождись окончания текущего /who.") end
     local generation, previousPreparation = queryGeneration, preparedNative
-    if InCombatLockdown and InCombatLockdown() then return reject("Открой штатный Who после боя.") end
+    if inCombat() then return reject("Открой штатный Who после боя.") end
     local unavailable = nativeSearchUnavailable()
     if unavailable then return reject(unavailable) end
     if not resultsSupported() then return reject("В этом клиенте недоступен импорт из штатного Who.") end
@@ -504,8 +510,10 @@ function who:OpenNative(filter, expectedZone)
         pcall(C_AddOns.LoadAddOn, "Blizzard_GroupFinder_VanillaStyle")
     end
     -- Loading the stock addon can run other search handlers synchronously.
+    local enteredCombat = inCombat()
     if pending then return nil, L("Дождись окончания текущего /who.") end
     if generation ~= queryGeneration or previousPreparation ~= preparedNative then return nil, self:GetStatus() end
+    if enteredCombat then return reject("Открой штатный Who после боя.") end
     if not LFGVanilla_ShowFrame or not LFGWhoListFrame or not LFGWhoListFrame.EditBox then
         return reject("Открой вкладку Who вручную, обнови список и нажми «Импорт Who».")
     end
@@ -516,7 +524,12 @@ function who:OpenNative(filter, expectedZone)
         LFGVanilla_ShowFrame(3)
         return isVisible(LFGWhoListFrame)
     end)
+    enteredCombat = inCombat()
     if preparedNative ~= preparation then return nil, self:GetStatus() end
+    if enteredCombat then
+        preparedNative = nil
+        return reject("Открой штатный Who после боя.")
+    end
     if not ok or not visible then
         clearNativeResults()
         preparedNative = nil
@@ -527,13 +540,23 @@ function who:OpenNative(filter, expectedZone)
         edit:SetText(filter)
         return edit:GetText()
     end)
+    enteredCombat = inCombat()
     if preparedNative ~= preparation then return nil, self:GetStatus() end
+    if enteredCombat then
+        preparedNative = nil
+        return reject("Открой штатный Who после боя.")
+    end
     if not filled or not readable(text, "string") or text ~= filter then
         preparation.active = nil
         return reject("Штатный Who открыт. Введи запрос в его поле поиска вручную.")
     end
     pcall(edit.SetFocus, edit)
+    enteredCombat = inCombat()
     if preparedNative ~= preparation then return nil, self:GetStatus() end
+    if enteredCombat then
+        preparedNative = nil
+        return reject("Открой штатный Who после боя.")
+    end
     preparation.active = nil
     if generation == queryGeneration then
         status = "Штатный Who открыт. Нажми Search или Enter в его окне."
@@ -548,7 +571,7 @@ function who:Search(filter, callback, background, expectedZone)
     if not resultsSupported() then
         return reject("Поиск /who недоступен в этом клиенте.")
     end
-    if InCombatLockdown and InCombatLockdown() then return reject("Повтори поиск /who после боя.") end
+    if inCombat() then return reject("Повтори поиск /who после боя.") end
     local unavailable = nativeSearchUnavailable()
     if unavailable then return reject(unavailable) end
     if pending or routeWrite then return nil, L("Поиск /who уже идёт.") end
@@ -568,8 +591,8 @@ function who:Search(filter, callback, background, expectedZone)
     local startedAt, enteredCombat, windowOpened
     if route then
         startedAt = GetTime()
-        enteredCombat = InCombatLockdown and InCombatLockdown()
         windowOpened = background and self:IsWindowOpen()
+        enteredCombat = inCombat()
     end
     if generation ~= queryGeneration then
         releaseRoute(request)
