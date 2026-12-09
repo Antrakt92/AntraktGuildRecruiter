@@ -1514,4 +1514,42 @@ for index, phase in ipairs({ "write", "header" }) do
     equal(panel.prepare.enabled, false)
 end
 
+do
+    local open = ChatFrameUtil.OpenChat
+    local isInGuild = IsInGuild
+    for index, phase in ipairs({ "focus", "channel", "text", "guild-read" }) do
+        guild, guildClubID, activeChat = "Quick Greeting Header", 1000 + index, nil
+        event("PLAYER_GUILD_UPDATE")
+        local replacement = { text = "Unrelated active draft" }
+        local headerUpdated
+        IsInGuild = function(...)
+            if phase == "guild-read" and headerUpdated then activeChat = replacement end
+            return isInGuild(...)
+        end
+        ChatFrameUtil.OpenChat = function(...)
+            local edit = open(...)
+            function edit:UpdateHeader()
+                if phase == "focus" then
+                    activeChat = replacement
+                elseif phase == "channel" then
+                    self:SetChatType("SAY")
+                elseif phase == "text" then
+                    self:SetText("Player's own text")
+                end
+                headerUpdated = true
+            end
+            return edit
+        end
+        assert(not addon.DraftQuickGuildGreeting())
+        if phase == "focus" or phase == "guild-read" then
+            equal(activeChat, replacement)
+        elseif phase == "channel" then
+            equal(activeChat:GetChatType(), "SAY")
+        else
+            equal(activeChat:GetText(), "Player's own text")
+        end
+    end
+    ChatFrameUtil.OpenChat, IsInGuild = open, isInGuild
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

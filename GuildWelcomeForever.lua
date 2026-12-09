@@ -447,19 +447,25 @@ function addon.DraftQuickGuildGreeting()
     if not edit or not currentGuild() or guildRevision ~= revision then return false end
     local record = { edit = edit, kind = "GUILD", message = message, guildRevision = revision }
     quickDraft = record
+    local function verifyWrite(allowTrim)
+        local actual = cleanString(edit:GetText())
+        if quickDraft ~= record or not Draft.Owns(record, getActive) or Draft.WasEdited(record) then return false end
+        if allowTrim and actual and #actual > 0 and #actual < #message and message:sub(1, #actual) == actual then
+            Draft.Clear(record, actual, getActive)
+        end
+        return actual == message
+    end
     local ok, verified = pcall(function()
         if not Draft.CanStage(record, getActive) or quickDraft ~= record then return false end
         record.attemptedWrite = true
         Draft.Write(record, message)
-        if not Draft.Owns(record, getActive) or Draft.WasEdited(record) then return false end
-        local actual = cleanString(edit:GetText())
-        if actual and #actual > 0 and #actual < #message and message:sub(1, #actual) == actual then
-            Draft.Clear(record, actual, getActive)
+        if not verifyWrite(true) then return false end
+        if quickDraft == record and edit.UpdateHeader then
+            pcall(edit.UpdateHeader, edit)
         end
-        return actual == message
+        return currentGuild() and verifyWrite(false) and quickDraft == record
     end)
-    if ok and verified and quickDraft == record and edit.UpdateHeader then pcall(edit.UpdateHeader, edit) end
-    if ok and verified and currentGuild() and quickDraft == record then return true end
+    if ok and verified then return true end
     if quickDraft == record then
         cancelQuickDraft()
     elseif not quickDraft and not draft then
