@@ -375,6 +375,16 @@ do
     sender:ConfirmAnnouncement(now, true, 101)
     equal(sender:RecordReply(live, "ginv", now + 1, true, 102), nil,
         "a genuinely recent uncertain send remains held across a server clock jump")
+    local duringRollback = Model.New({ contactInterval = "day" })
+    local expiredAfterRollback = "Expired Held Rollback"
+    assert(duringRollback:BeginWhisper(expiredAfterRollback, now, 0))
+    assert(duringRollback:CanContact(expiredAfterRollback, now - 60, day))
+    assert(duringRollback:ReserveAnnouncement(now - 60, day))
+    duringRollback:ConfirmAnnouncement(now - 59, true, day + 1)
+    equal(duringRollback:RecordReply(expiredAfterRollback, "ginv", now - 58, false, day + 2), nil,
+        "expired uncertain data still cannot authorize a private reply after rollback")
+    assert(duringRollback:RecordReply(expiredAfterRollback, "+", now - 58, true, day + 2),
+        "new public confirmation survives a server rollback after the elapsed hold expires")
 end
 
 do
