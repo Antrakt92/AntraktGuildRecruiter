@@ -1103,7 +1103,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed)
     end
     -- Only a confirmed receipt for this exact live entry can supersede server-time ordering.
     local privateReceipt = entry and whisperReceiptClocks[entry]
-    local privateAge = entry and receiptAge(now, entry.contactedAt, elapsed, privateReceipt)
+    local privateAge = entry and not entry.awaitingEcho and receiptAge(now, entry.contactedAt, elapsed, privateReceipt)
     if privateAge and privateAge < 0 then return nil end
     local privateWindow = explicitInviteReplies[replyKey] and REPLY_WINDOW or SHORT_WHISPER_REPLY_WINDOW
     if not entry or entry.awaitingEcho or entry.source == "announcement" or privateAge >= privateWindow then
