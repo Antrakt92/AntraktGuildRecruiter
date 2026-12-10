@@ -506,6 +506,17 @@ assert(panel.historyView.entries[2].columns[2].text == "Исключение")
 assert(panel.historyView.entries[1].columns[3].text == "Участник" and panel.historyView.entries[1].columns[4].text == "Офицер")
 assert(panel.historyView.entries[2].columns[4].text == "—")
 assert(panel.historyView.paging.text == "1–2 / 2" and not panel.historyView.scroll.shown)
+do
+    local clock = GetServerTime
+    local originalDate = panel.historyView.entries[1].columns[5].text
+    for _, time in ipairs({ secret, now - 60 }) do
+        GetServerTime = function() return time end
+        panel.historyView.search.scripts.OnTextChanged()
+        assert(panel.historyView.paging.text == "1–2 / 2" and panel.historyView.entries[1].columns[5].text == originalDate,
+            "confirmed history must survive unavailable or corrected server time")
+    end
+    GetServerTime = clock
+end
 click(panel.historyView.actions["Повышение"])
 assert(panel.historyView.paging.text == "1–1 / 1" and not panel.historyView.entries[2]:IsShown())
 panel.historyView.search:SetText("неизвестный")
@@ -519,6 +530,36 @@ panel.historyView.search:SetText("")
 panel.historyView.search.scripts.OnTextChanged()
 click(panel.tabs.roster)
 assert(not panel.historyView.shown and panel.rosterView.shown)
+
+do
+    local rankName = GuildControlGetRankName
+    click(panel.rankFilter)
+    assert(panel.rankMenu.cover:IsShown() and panel.rankMenu.rows[4]:GetText() == "Участник")
+    emit("GUILD_ROSTER_UPDATE")
+    assert(panel.rankMenu.cover:IsShown(), "an ordinary roster refresh keeps the rank picker open")
+    GuildControlGetRankName = function(order) return order == 3 and "Новый ранг" or rankName(order) end
+    emit("GUILD_RANKS_UPDATE")
+    assert(not panel.rankMenu.cover:IsShown(), "a rank rename closes the old menu")
+    click(panel.rankFilter)
+    assert(panel.rankMenu.rows[4]:GetText() == "Новый ранг")
+    panel.rankMenu.cover.scripts.OnMouseDown(panel.rankMenu.cover)
+    GuildControlGetRankName = rankName
+    emit("GUILD_RANKS_UPDATE")
+
+    local originalRank = member.guildRank
+    member.guildRank = secret
+    click(panel.filters[1])
+    emit("CLUB_MEMBER_ROLE_UPDATED", clubId, 2)
+    click(panel.rankFilter)
+    click(panel.rankMenu.rows[3])
+    local ranked = rowFor(panel, member.name)
+    assert(ranked and ranked.rank:GetText() == "Офицер",
+        "a readable rank order and native rank name must still place the member in their rank filter")
+    click(panel.rankFilter)
+    click(panel.rankMenu.rows[1])
+    member.guildRank = originalRank
+    emit("CLUB_MEMBER_ROLE_UPDATED", clubId, 2)
+end
 
 click(panel.filters[1])
 click(assert(rowFor(panel, member.name)))
