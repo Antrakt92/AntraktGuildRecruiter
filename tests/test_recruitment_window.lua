@@ -348,6 +348,23 @@ do
     handle:Fire("OnDragStart", "LeftButton")
     equal(window.workspace, workspace, "a native read can dock the window")
     equal(window.startCount, 1, "an older mouse callback cannot start dragging after a dock")
+
+    layout.Dock(window)
+    assert(layout.Reflow(window))
+    assert(not layout.Reflow(window, function() layout.Dock(window, workspace) end),
+        "standalone reflow becomes stale when the fit docks the window")
+    equal(window.anchor[2], workspace, "the older reflow must preserve the workspace anchor")
+    equal(window.anchor[1], "TOPLEFT", "the older reflow must preserve the docked anchor point")
+
+    local newer, setParent = {}, window.SetParent
+    function window:SetParent(parent)
+        setParent(self, parent)
+        if parent == workspace then layout.Dock(self, newer) end
+    end
+    layout.Dock(window)
+    layout.Dock(window, workspace)
+    equal(window.parent, newer, "a reparent callback can select a newer workspace")
+    equal(window.anchor[2], newer, "the older dock must not anchor to its old workspace")
 end
 
 local lastGoodAnchor, lastGoodPosition = badge.anchor, settings.badge
