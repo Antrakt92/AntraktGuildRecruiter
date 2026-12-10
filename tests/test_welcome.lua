@@ -1470,16 +1470,22 @@ do
     equal(activeChat:GetText(), "My unrelated chat draft")
 end
 
-for index, phase in ipairs({ "write", "header" }) do
+for index, phase in ipairs({ "write", "header", "guild-read" }) do
     guild, guildClubID, activeChat = "Greeting Lost Focus", 992 + index, nil
     event("PLAYER_GUILD_UPDATE")
     event("CHAT_MSG_SYSTEM", "Игрок Первый Новичок вступил в гильдию.")
     event("CHAT_MSG_SYSTEM", "Игрок Второй Новичок вступил в гильдию.")
     panel.editor:SetText("Добро пожаловать!")
     assert(panel.prepare.enabled)
-    local open = ChatFrameUtil.OpenChat
+    local open, isInGuild = ChatFrameUtil.OpenChat, IsInGuild
     local draftEdit, headerUpdates
     local function displace() activeChat = { text = "Unrelated active draft" } end
+    if phase == "guild-read" then
+        IsInGuild = function(...)
+            if headerUpdates == 1 then displace() end
+            return isInGuild(...)
+        end
+    end
     ChatFrameUtil.OpenChat = function(...)
         local edit = open(...)
         local write = edit.SetText
@@ -1495,8 +1501,8 @@ for index, phase in ipairs({ "write", "header" }) do
         return edit
     end
     panel.prepare:OnClick()
-    ChatFrameUtil.OpenChat = open
-    equal(headerUpdates, phase == "header" and 1 or 0)
+    ChatFrameUtil.OpenChat, IsInGuild = open, isInGuild
+    equal(headerUpdates, phase == "write" and 0 or 1)
     equal(activeChat.text, "Unrelated active draft")
     local previousText = draftEdit:GetText()
     guildMessage(previousText, "Player-mine")
