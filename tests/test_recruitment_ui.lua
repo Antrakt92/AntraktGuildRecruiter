@@ -2304,6 +2304,7 @@ searchCallback({ { name = manualCandidate, guild = "", level = 15 } }, nil, 1)
 click(panel.primary)
 equal(activeEdit.target, manualCandidate)
 local earlierEdit = opened
+preSendChat(preSendOwner, earlierEdit)
 ChatFrameUtil.DeactivateChat(earlierEdit) -- Enter closes the edit before CHAT_MSG_WHISPER_INFORM.
 advance(4)
 click(panel.primary)
@@ -3386,6 +3387,7 @@ do
     click(panel.primary)
     local sent = assert(activeEdit)
     equal(sent.target, "Wheel Candidate 01")
+    preSendChat(preSendOwner, sent)
     ChatFrameUtil.DeactivateChat(sent)
     wheel(first, -1)
     equal(first.entry.name, "Wheel Candidate 13")
@@ -4104,15 +4106,16 @@ do
     local key = addon.RecruitmentModel.NameKey(name)
     local prior = old.statistics.guildInvites
     local calls = 0
-    local read = RegionalUniqueNamesEnabled
-    RegionalUniqueNamesEnabled = function()
+    local read, readNames = C_Club.GetGuildClubId, RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return true end
+    C_Club.GetGuildClubId = function()
         calls = calls + 1
-        if calls == 2 then guild, clubID = "Guild After Confirmation Race", 18412 end
-        return true
+        if calls == 3 then guild, clubID = "Guild After Confirmation Race", 18412 end
+        return read()
     end
     addon.OnGuildInviteConfirmed("Confirmed-Alias", 15232)
-    RegionalUniqueNamesEnabled = read
-    assert(calls >= 2, "late invite accounting must exercise native identity change")
+    C_Club.GetGuildClubId, RegionalUniqueNamesEnabled = read, readNames
+    assert(calls >= 3, "late invite accounting must exercise native identity change")
     equal(old.statistics.guildInvites, prior, "invite statistics must stay with their originating guild")
     equal(old.history[key].status, "pending")
     equal(replacement.history[key].status, "pending")
@@ -4302,11 +4305,14 @@ do
     emit("PLAYER_GUILD_UPDATE")
     local switched
     RegionalUniqueNamesEnabled = function()
-        local caller = debug.getinfo(4, "n")
-        if not switched and caller and caller.name == "RecordReply" then
-            switched = true
-            guild, clubID = "Guild after Incoming Reply Ownership", 18671
-            emit("PLAYER_GUILD_UPDATE")
+        for depth = 4, 8 do
+            local caller = debug.getinfo(depth, "f")
+            if not switched and caller and caller.func == model.RecordReply then
+                switched = true
+                guild, clubID = "Guild after Incoming Reply Ownership", 18671
+                emit("PLAYER_GUILD_UPDATE")
+                break
+            end
         end
         return true
     end
@@ -4334,10 +4340,13 @@ for index, fromAnnouncement in ipairs({ false, true }) do
     emit("PLAYER_GUILD_UPDATE")
     local stopped
     RegionalUniqueNamesEnabled = function()
-        local caller = debug.getinfo(4, "n")
-        if not stopped and caller and caller.name == "RecordReply" then
-            stopped = true
-            click(panel.sessionToggle)
+        for depth = 4, 8 do
+            local caller = debug.getinfo(depth, "f")
+            if not stopped and caller and caller.func == model.RecordReply then
+                stopped = true
+                click(panel.sessionToggle)
+                break
+            end
         end
         return true
     end
@@ -4486,5 +4495,106 @@ for _, sameWorkspace in ipairs({ false, true }) do
     equal(rawget(winner, "recruitment"), panel)
     assert(panel.navigation.replies.selected and (sameWorkspace or not rawget(oldWorkspace, "recruitment")),
         "the superseded layout cannot republish its host or overwrite the selected tab")
+end
+do
+    local name = "Cancelled Draft Applicant"
+    local key = addon.RecruitmentModel.NameKey(name)
+    local profile = { announcementEnabled = false }
+    guild, clubID, guildMembership = "Guild for Cancelled Draft", 18920, true
+    byClub[tostring(clubID)] = profile
+    activeEdit, chatLocked = nil, false
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    advance(3)
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 22 } }, nil, 1)
+    click(panel.primary)
+    local cancelled = assert(activeEdit)
+    local text = cancelled:GetText()
+    click(panel.navigation.candidates)
+    assert(not panel.primary:IsEnabled(), "the active draft temporarily holds its target")
+    ChatFrameUtil.DeactivateChat(cancelled)
+    emit("CHAT_MSG_WHISPER_INFORM", text, name)
+    assert(not profile.history[key], "Escape does not create an outgoing whisper lease")
+    panel.scripts.OnUpdate(panel, 0.5)
+    assert(panel.primary:IsEnabled(), "the candidate can be prepared again without waiting five minutes")
+    click(panel.primary)
+    local sent = assert(activeEdit)
+    assert(sent ~= cancelled and sent.target == name)
+    preSendChat(preSendOwner, sent)
+    ChatFrameUtil.DeactivateChat(sent)
+    panel.scripts.OnUpdate(panel, 0.5)
+    emit("CHAT_MSG_WHISPER_INFORM", sent:GetText(), name)
+    assert(profile.history[key], "Enter followed by deactivation still tracks the matching echo")
+end
+do
+    local model = addon.RecruitmentModel
+    local history = {}
+    local function replyName(index) return ("Sliding Reply %02d"):format(index) end
+    for index = 1, 14 do
+        local name, at = replyName(index), GetServerTime() - 100 + index
+        history[model.NameKey(name)] = { name = name, contactedAt = at, time = at, status = "pending", message = "yes" }
+    end
+    guild, clubID, guildMembership = "Guild for Moving Reply Selection", 18921, true
+    byClub[tostring(clubID)] = { history = history }
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("replies"))
+    click(panel.next)
+    equal(panel.rows[1].entry.name, replyName(7))
+    click(panel.rows[1])
+    addon.OnGuildInviteFailed(replyName(1))
+    equal(panel.pages.text, "1 / 3")
+    local invite, canInvite = C_GuildInfo.Invite, C_GuildInfo.CanGuildInvite
+    local target
+    C_GuildInfo.Invite = function(name) target = name end
+    C_GuildInfo.CanGuildInvite = function() return true end
+    click(panel.primary)
+    C_GuildInfo.Invite, C_GuildInfo.CanGuildInvite = invite, canInvite
+    equal(target, replyName(7), "another reply resolving must not switch the selected invitation target")
+end
+do
+    local model = addon.RecruitmentModel
+    local name = "Confirmed-Alias"
+    local profile = namedProfile("Confirmed Alias", 30)
+    guild, clubID, guildMembership = "Guild for Known Join Alias", 18924, true
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return true end
+    local key = model.NameKey(name)
+    RegionalUniqueNamesEnabled = function() return false end
+    assert(addon.OnGuildJoin(name, tostring(clubID), guild, key))
+    RegionalUniqueNamesEnabled = read
+    equal(profile.history[key].status, "invited",
+        "the joined member uses the regional identity already validated by the welcome event")
+end
+for index, failed in ipairs({ false, true }) do
+    local model = addon.RecruitmentModel
+    local name = "Outcome-Alias"
+    local profile = namedProfile("Outcome Alias", 30)
+    guild, clubID, guildMembership = "Guild for Known Outcome Alias " .. index, 18924 + index, true
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return true end
+    local key = model.NameKey(name)
+    RegionalUniqueNamesEnabled = function()
+        for depth = 4, 8 do
+            local caller = debug.getinfo(depth, "f")
+            if caller and (caller.func == model.Dismiss or caller.func == model.MarkInvited
+                or caller.func == model.RecordGuildInvite) then return false end
+        end
+        return true
+    end
+    if failed then addon.OnGuildInviteFailed(name)
+    else addon.OnGuildInviteConfirmed(name, 15300 + index) end
+    RegionalUniqueNamesEnabled = read
+    equal(profile.history[key].status, failed and "dismissed" or "invited",
+        "the invite outcome closes the same regional identity it received")
+    if not failed then
+        equal(profile.statistics.invitedTargets[key], 1)
+        assert(not profile.statistics.invitedTargets["outcome-alias"])
+    end
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

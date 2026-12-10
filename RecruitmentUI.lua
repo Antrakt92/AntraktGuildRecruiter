@@ -111,19 +111,6 @@ local function ownsGuild(key)
     return key ~= nil and current == key
 end
 
-local clearingManualEdits = {}
-if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(hooksecurefunc) == "function" then
-    pcall(hooksecurefunc, ChatFrameUtil, "DeactivateChat", function(edit)
-        if isSecret(edit) then return end
-        local draft, deferred = state.manualEdit, state.deferredManualClear
-        if draft and draft.edit == edit then draft.detached = true end
-        if deferred and deferred.edit == edit then deferred.detached = true end
-        for clearing in pairs(clearingManualEdits) do
-            if clearing.edit == edit then clearing.detached = true end
-        end
-    end)
-end
-
 local function matchesManualTarget(record)
     if not record.target then return true end
     local target = Model.NameKey(cleanString(record.edit:GetTellTarget()))
@@ -135,9 +122,30 @@ local function forgetManualDraft(record)
     for index, pending in ipairs(state.pendingDrafts) do
         if pending == record.pending then
             table.remove(state.pendingDrafts, index)
-            return
+            return true
         end
     end
+end
+
+local clearingManualEdits = {}
+local manualPreSend
+if ChatFrameUtil and type(ChatFrameUtil.DeactivateChat) == "function" and type(hooksecurefunc) == "function" then
+    pcall(hooksecurefunc, ChatFrameUtil, "DeactivateChat", function(edit)
+        if isSecret(edit) then return end
+        local draft, deferred = state.manualEdit, state.deferredManualClear
+        if draft and draft.edit == edit then
+            -- When the stock pre-send event is available, closing an unsubmitted draft cannot produce an echo.
+            if manualPreSend and not draft.detached then
+                state.manualEdit = nil
+                if forgetManualDraft(draft) then state.manualDraftReleased = true end
+            end
+            draft.detached = true
+        end
+        if deferred and deferred.edit == edit then deferred.detached = true end
+        for clearing in pairs(clearingManualEdits) do
+            if clearing.edit == edit then clearing.detached = true end
+        end
+    end)
 end
 
 local function clearManualEdit(record, retry)
@@ -396,7 +404,6 @@ local function rememberDraft(name, key, message, timestamp, session)
     return draft
 end
 
-local manualPreSend
 if EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
     manualPreSend = pcall(EventRegistry.RegisterCallback, EventRegistry, "ChatFrame.OnEditBoxPreSendText", function(_, edit)
         if addon.TrackQuickGreetingEcho then addon.TrackQuickGreetingEcho(edit) end
@@ -508,13 +515,15 @@ local function refresh()
     local revision = (state.refreshRevision or 0) + 1
     state.refreshRevision = revision
     local isCandidate = state.tab == "candidates"
+    if isCandidate then state.manualDraftReleased = nil end
     local timestamp, elapsed = now(), runtimeClock()
     local list = isCandidate and state.model:GetCandidates(timestamp, elapsed) or state.model:GetReplies(timestamp, elapsed)
     if state.refreshRevision ~= revision then return end
     if not isCandidate then state.displayedReplyCount = #list end
     local columns = isCandidate and candidateColumns or 1
     local pageSize = detailCapacity(panel, isCandidate) * columns
-    if panel.displayedDetailTab == state.tab and panel.displayedPageSize ~= pageSize then
+    if panel.displayedDetailTab == state.tab
+        and (panel.displayedPageSize ~= pageSize or (not isCandidate and state.selection ~= nil)) then
         local anchor = (state.page - 1) * panel.displayedPageSize + 1
         for index, entry in ipairs(list) do
             if entry.name == state.selection then anchor = index break end
@@ -1934,6 +1943,7 @@ local function updateVisibleStatus(self, elapsed)
             replyCount = state.model:GetReplyCount(now(), runtimeClock())
             if replyCount ~= state.displayedReplyCount then return refresh() end
         elseif state.tab == "candidates" then
+            if state.manualDraftReleased then return refresh() end
             local timestamp = runtimeClock()
             local scope = candidateScopeMatches() and state.candidateScope
             for _, row in ipairs(panel.rows) do
@@ -3317,8 +3327,8 @@ function addon.HideEmbeddedRecruitment(workspace)
     if panel and panel.workspace == workspace then panel:Hide() end
 end
 
-function addon.OnGuildJoin(name, clubID, guildName)
-    if isSecret(clubID) or isSecret(guildName) or not syncGuild() then return false end
+function addon.OnGuildJoin(name, clubID, guildName, resolvedKey)
+    if isSecret(clubID) or isSecret(guildName) or isSecret(resolvedKey) or not syncGuild() then return false end
     local model, guildKey = state.model, state.guildKey
     if clubID ~= nil then
         local expectedClub = addon.GuildIdentity.ClubKey(clubID)
@@ -3327,17 +3337,20 @@ function addon.OnGuildJoin(name, clubID, guildName)
         local expectedGuild = cleanString(guildName)
         if not expectedGuild or guildKey ~= "name:" .. expectedGuild then return false end
     end
+    local key = resolvedKey == nil and Model.NameKey(name) or cleanString(resolvedKey)
+    if not key then return false end
     local timestamp, elapsed = now(), runtimeClock()
     local function ownsOutcome()
         return ownsGuild(guildKey) and state.model == model
     end
     if not ownsOutcome() then return false end
-    if model:MarkInvited(name, timestamp, elapsed, ownsOutcome) then refresh() end
+    if model:MarkInvitedKey(key, timestamp, elapsed, ownsOutcome) then refresh() end
     return ownsOutcome()
 end
 
 function addon.OnGuildInviteConfirmed(name, lineId)
-    if not Model.NameKey(name) then return end
+    local key = Model.NameKey(name)
+    if not key then return end
     local hasReceiptID = not isSecret(lineId) and type(lineId) == "number"
         and lineId >= 1 and lineId <= 9007199254740991 and lineId % 1 == 0
     if hasReceiptID then
@@ -3355,10 +3368,10 @@ function addon.OnGuildInviteConfirmed(name, lineId)
     end
     if not ownsOutcome() then return end
     -- The named success closes the reply. Count only receipts that can be deduplicated.
-    local counted = hasReceiptID and model:RecordGuildInvite(timestamp, name, elapsed, ownsOutcome)
+    local counted = hasReceiptID and model:RecordGuildInviteKey(timestamp, key, elapsed, ownsOutcome)
     if state.model ~= model or state.session ~= session then return end
     if counted then session:RecordInvite() end
-    if model:MarkInvited(name, timestamp, elapsed, ownsOutcome) then
+    if model:MarkInvitedKey(key, timestamp, elapsed, ownsOutcome) then
         display(L("Запрос приглашения для ") .. name .. ".")
         refresh()
     elseif counted and ownsOutcome() then
@@ -3367,14 +3380,15 @@ function addon.OnGuildInviteConfirmed(name, lineId)
 end
 
 local function dismissGuildInviteReply(name, message)
-    if not Model.NameKey(name) or not syncGuild() then return end
+    local key = Model.NameKey(name)
+    if not key or not syncGuild() then return end
     local model, guildKey = state.model, state.guildKey
     local timestamp, elapsed = now(), runtimeClock()
     local function ownsOutcome()
         return ownsGuild(guildKey) and state.model == model
     end
     if not ownsOutcome() then return end
-    if model:Dismiss(name, timestamp, elapsed, ownsOutcome) then
+    if model:DismissKey(key, timestamp, elapsed, ownsOutcome) then
         if message then display(message) end
         refresh()
     end

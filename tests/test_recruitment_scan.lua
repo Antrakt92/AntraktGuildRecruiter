@@ -295,4 +295,18 @@ do
     equal(scan:IsFresh("Another Old", 20), false, "nested result invalidates the stage")
 end
 
+do
+    local scan = assert(Scan.New("1-30", 1, 30, ""))
+    local range = scan:Next()
+    local model = addon.RecruitmentModel.New({})
+    local accepted = scan:Accept(range, { row("Readable Candidate", 20) }, 1, 21, nil, function(keys)
+        -- A nested opaque response only updates the retry marker; it does not replace a confirmed observation.
+        equal(scan:Accept(range, {}, 1, 21), nil, "nested unreadable result waits for its retry")
+        return model:RecordScanKeys(keys, 21)
+    end)
+    equal(accepted and accepted[1].name, "Readable Candidate", "counted valid result still commits after an opaque retry")
+    equal(model:GetStatistics(21).searches, 1, "one accepted search is counted exactly once")
+    equal(scan:Next(), nil, "confirmed result completes the original scan partition")
+end
+
 print("RecruitmentScan: bounded partitions, scoped replacement, freshness, cooldown-safe retry and cap assertions passed")

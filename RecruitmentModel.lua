@@ -169,9 +169,14 @@ function Model.DisplayName(value)
     return name
 end
 
-function Model.NameKey(value)
+function Model.ResolveIdentity(value)
     local name = Model.DisplayName(value)
-    return name and foldName(name)
+    if name then return foldName(name), name end
+end
+
+function Model.NameKey(value)
+    local key = Model.ResolveIdentity(value)
+    return key
 end
 
 local function nameMayRepresentKey(name, key)
@@ -231,8 +236,7 @@ function Model.New(settings)
     local blockedContacts = {}
     if not isSecret(settings.blockedContacts) and type(settings.blockedContacts) == "table" then
         for _, value in pairs(settings.blockedContacts) do
-            local name = Model.DisplayName(value)
-            local key = name and foldName(name)
+            local key, name = Model.ResolveIdentity(value)
             if key and (not blockedContacts[key] or name < blockedContacts[key]) then
                 blockedContacts[key] = name
             end
@@ -832,6 +836,7 @@ end
 
 local function clearReply(entry)
     entry.status, entry.message, entry.time = nil, nil, nil
+    entry.replyLocalAt = nil
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
     entry.shortAnnouncementConsent, entry.manualReply = nil, nil
     replyReceiptClocks[entry] = nil
@@ -845,11 +850,13 @@ local function closeBlockedReply(entry)
     end
 end
 
-local function discardInvalidResponse(entry, oldKey, key, now)
+local function discardInvalidResponse(entry, oldKey, key, now, localNow)
     local manuallyQueued = entry.manualReply == true
     entry.manualReply = nil
+    local recentLocalReply = entry.status == "pending" and timestamp(localNow) and timestamp(entry.replyLocalAt)
+        and math.abs(localNow - entry.replyLocalAt) < HISTORY_LIFETIME
     local validTime = timestamp(entry.time) and entry.time >= entry.contactedAt
-        and (entry.time <= now + HISTORY_LIFETIME or replyReceiptClocks[entry] ~= nil)
+        and (entry.time <= now + HISTORY_LIFETIME or replyReceiptClocks[entry] ~= nil or recentLocalReply)
     local sameIdentity = oldKey == key or (type(oldKey) == "string" and foldName(oldKey) == key)
     if sameIdentity and validTime then
         if entry.status == "dismissed" or entry.status == "invited" then
@@ -906,7 +913,7 @@ local function mergeAliases(aliases)
     return winner
 end
 
-local function migrateHistory(history, now)
+local function migrateHistory(history, now, localNow)
     local migrated = {}
     for oldKey, entry in pairs(history) do
         local key
@@ -927,7 +934,7 @@ local function migrateHistory(history, now)
             if entry.awaitingEcho then
                 clearReply(entry)
             else
-                discardInvalidResponse(entry, oldKey, key, now)
+                discardInvalidResponse(entry, oldKey, key, now, localNow)
             end
             if oldKey ~= key then
                 if type(oldKey) ~= "string" or foldName(oldKey) ~= key then entry.character = nil end
@@ -948,21 +955,32 @@ end
 function Model:Prune(now, elapsed)
     local live = timestamp(elapsed)
     local sameClock = live == (self.lastPruneElapsed ~= nil)
+    local localNow, lastLocal = localWallTime(), self.lastPruneLocal
+    local sameLocalClock = (localNow == nil and lastLocal == nil)
+        or (localNow and lastLocal and localNow >= lastLocal and localNow < self.nextLocalExpiry)
     if self.lastPrune and sameClock and now >= self.lastPrune and now - self.lastPrune < 60
+        and sameLocalClock
         and (not self.nextExpiry or now < self.nextExpiry)
         and (not live or (elapsed >= self.lastPruneElapsed
-            and (not self.nextElapsedExpiry or elapsed < self.nextElapsedExpiry))) then return end
+            and (not self.nextElapsedExpiry or elapsed < self.nextElapsedExpiry))) then return localNow end
     local active, entries = self.activeHistory, self.activeHistory
-    if not active then migrateHistory(self.settings.history, now) end
+    if not active then migrateHistory(self.settings.history, now, localNow) end
     if not active or not sameClock or (self.lastPrune and now < self.lastPrune) then
         active, entries = {}, self.settings.history
         self.activeHistory = active
     end
-    local nextExpiry, nextElapsedExpiry, replies = math.huge, math.huge, {}
+    local nextExpiry, nextElapsedExpiry, nextLocalExpiry, replies = math.huge, math.huge, math.huge, {}
     for key, entry in pairs(entries) do
         if self.settings.blockedContacts[key] then closeBlockedReply(entry) end
-        local activity = live and (replyReceiptClocks[entry] or contactClocks[entry])
+        local activity = live and (replyReceiptClocks[entry] or (not entry.time and contactClocks[entry]))
         local expires = (activity or entry.time or entry.contactedAt) + HISTORY_LIFETIME
+        if not activity and entry.status == "pending" and timestamp(localNow) and timestamp(entry.replyLocalAt) then
+            -- The 30-day manual review period and proof for an automatic invite use different clocks.
+            local age = cooldownWallAge(now - entry.time, localNow, entry.replyLocalAt)
+            expires = now + HISTORY_LIFETIME - age
+            local localExpiry = entry.replyLocalAt + HISTORY_LIFETIME
+            if localNow < localExpiry then nextLocalExpiry = math.min(nextLocalExpiry, localExpiry) end
+        end
         if expires > (activity and elapsed or now) then
             active[key] = entry
             if activity then nextElapsedExpiry = math.min(nextElapsedExpiry, expires)
@@ -977,6 +995,8 @@ function Model:Prune(now, elapsed)
     end
     self.lastPrune, self.nextExpiry, self.replies = now, nextExpiry, replies
     self.lastPruneElapsed, self.nextElapsedExpiry = live and elapsed or nil, nextElapsedExpiry
+    self.lastPruneLocal, self.nextLocalExpiry = localNow, nextLocalExpiry
+    return localNow
 end
 
 local function hasConfirmedWhisper(entry)
@@ -1042,11 +1062,16 @@ local function inviteCount(value)
 end
 
 function Model:RecordGuildInvite(now, name, elapsed, ownsResult)
-    local stats = self:GetStatistics(now, elapsed)
-    if not stats then return end
-    local key = Model.NameKey(name)
+    if not timestamp(now) then return end
+    return self:RecordGuildInviteKey(now, Model.NameKey(name), elapsed, ownsResult)
+end
+
+function Model:RecordGuildInviteKey(now, key, elapsed, ownsResult)
+    if not timestamp(now) then return end
+    if not self.statistics then self:Prune(now, elapsed) end
     if ownsResult and not ownsResult() then return end
-    if key then
+    local stats = statisticsFromHistory(self, now)
+    if cleanString(key) and key ~= "" then
         if type(stats.invitedTargets) ~= "table" then stats.invitedTargets = {} end
         stats.invitedTargets[key] = inviteCount(stats.invitedTargets[key]) + 1
     end
@@ -1082,9 +1107,8 @@ end
 function Model:GetJournalCounts(now, elapsed)
     local entries, delayed, unconfirmed, confirmed = 0, 0, 0, 0
     if not timestamp(now) then return entries, delayed, unconfirmed, confirmed end
-    self:Prune(now, elapsed)
+    local localNow = self:Prune(now, elapsed)
     local interval = contactIntervals[self:GetContactInterval()]
-    local localNow = localWallTime()
     for _, entry in pairs(self.settings.history) do
         entries = entries + 1
         if contactAge(entry, now, elapsed, localNow) < interval then delayed = delayed + 1 end
@@ -1112,15 +1136,13 @@ end
 
 function Model:CanContactKey(key, now, elapsed)
     if not cleanString(key) or key == "" or not timestamp(now) then return nil, L("Не удалось проверить кандидата.") end
-    self:Prune(now, elapsed)
-    return canContactKey(self, key, now, elapsed, localWallTime())
+    return canContactKey(self, key, now, elapsed, self:Prune(now, elapsed))
 end
 
 function Model:GetCandidates(now, elapsed)
     local candidates = {}
     if not timestamp(now) then return candidates end
-    self:Prune(now, elapsed)
-    local localNow = localWallTime()
+    local localNow = self:Prune(now, elapsed)
     for _, candidate in ipairs(self.candidates) do
         if canContactKey(self, candidate.key, now, elapsed, localNow) then
             candidates[#candidates + 1] = {
@@ -1160,8 +1182,7 @@ local function beginWhisper(self, key, name, now, elapsed, character, ownsResult
     if not nameMayRepresentKey(normalizedName(name), key) or not timestamp(now) then
         return nil, L("Не удалось проверить кандидата.")
     end
-    self:Prune(now, elapsed)
-    local localNow = localWallTime()
+    local localNow = self:Prune(now, elapsed)
     if ownsResult and not ownsResult() then return end
     local available, reason = canContactKey(self, key, now, elapsed, localNow)
     if not available then return nil, reason end
@@ -1208,6 +1229,7 @@ local function finishReply(self, key, entry, now, status, elapsed)
         now = entry.time + math.floor(elapsed - receipt)
     end
     entry.status, entry.message, entry.time = status, nil, math.max(entry.time, now)
+    entry.replyLocalAt = nil
     entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
     entry.shortAnnouncementConsent = nil
     self.replies[key] = nil
@@ -1227,9 +1249,8 @@ function Model:GetBlockedContacts()
 end
 
 function Model:BlockContact(value, now, elapsed, ownsResult)
-    local name = Model.DisplayName(value)
-    if not name or not timestamp(now) then return end
-    local key = foldName(name)
+    local key, name = Model.ResolveIdentity(value)
+    if not key or not timestamp(now) then return end
     self:Prune(now, elapsed)
     if ownsResult and not ownsResult() then return end
     local blocked = self.settings.blockedContacts
@@ -1263,7 +1284,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
     local key = Model.NameKey(name)
     local message, replyKey = normalizedReply(text)
     if not key or not replyKey or not timestamp(now) then return nil end
-    self:Prune(now, elapsed)
+    local localNow = self:Prune(now, elapsed)
     if self.settings.blockedContacts[key] then return nil end
     local entry = self.settings.history[key]
     local status, changedAt = entry and entry.status, entry and entry.time
@@ -1283,8 +1304,6 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         return nil
     end
     if entry and entry.status then return nil end
-    local localNow
-    if entry and entry.awaitingEcho then localNow = localWallTime() end
     if entry and entry.awaitingEcho
         and contactAge(entry, now, elapsed, localNow) < contactIntervals[self:GetContactInterval()] then
         return nil
@@ -1303,7 +1322,6 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         local announcementAge = announcementReplyAge(settings, now, elapsed)
         if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
             or not (explicitInviteReplies[replyKey] or prompted) then return nil end
-        localNow = localNow or localWallTime()
         if not canCommit(true) or settings.lastConfirmedAnnouncementAt ~= confirmedAt or announcementConfirmations[settings] ~= confirmation
             or settings.lastConfirmedAnnouncementLocalAt ~= localAt or settings.lastConfirmedAnnouncementServerAt ~= serverAt
             or settings.lastAnnouncementAcceptsShortReplies ~= acceptsShort then return nil end
@@ -1325,14 +1343,17 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         end
     end
     entry.character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key])
+    entry.identityKey = key
     entry.status, entry.message, entry.time = "pending", message, math.max(now, entry.contactedAt)
+    entry.replyLocalAt = localNow
+    if localNow then self.nextLocalExpiry = math.min(self.nextLocalExpiry, localNow + HISTORY_LIFETIME) end
     setHistoryReceipt(self, replyReceiptClocks, entry, elapsed)
     self.replies[key] = entry
     return { name = entry.name, message = entry.message, time = entry.time }, nil, entry
 end
 
 function Model:UpdateReplyCharacter(entry, character)
-    if self.replies[Model.NameKey(entry.name)] ~= entry then return end
+    if self.replies[entry.identityKey] ~= entry then return end
     local observed = characterSnapshot(character)
     if not observed then return end
     local previous = characterSnapshot(entry.character)
@@ -1379,26 +1400,26 @@ end
 function Model:GetReplies(now, elapsed)
     local replies = {}
     if not timestamp(now) then return replies end
-    self:Prune(now, elapsed)
-    for _, entry in pairs(self.replies) do replies[#replies + 1] = entry end
-    table.sort(replies, function(a, b)
-        return replyBefore(a, receiptAge(now, a.time, elapsed, replyReceiptClocks[a]),
-            b, receiptAge(now, b.time, elapsed, replyReceiptClocks[b]))
-    end)
-    for index, entry in ipairs(replies) do
-        replies[index] = {
+    local localNow = self:Prune(now, elapsed)
+    for key, entry in pairs(self.replies) do
+        local receipt = timestamp(elapsed) and replyReceiptClocks[entry]
+        replies[#replies + 1] = {
             name = entry.name, message = entry.message, time = entry.time, source = entry.source,
-            character = characterSnapshot(entry.character) or self:CandidateCharacter(entry.name),
+            character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key]),
             inviteAttempted = entry.inviteAttempted == true,
             inviteAttemptUncertain = entry.inviteAttempted == true and entry.inviteAttemptUncertain == true,
+            age = receipt and elapsed - receipt or cooldownWallAge(now - entry.time, localNow, entry.replyLocalAt),
         }
     end
+    table.sort(replies, function(a, b)
+        return replyBefore(a, a.age, b, b.age)
+    end)
+    for _, reply in ipairs(replies) do reply.age = nil end
     return replies
 end
 
-local function resolveReply(self, name, now, status, elapsed, ownsResult)
-    local key = Model.NameKey(name)
-    if not key or not timestamp(now) then return nil, L("Ответ уже отсутствует.") end
+local function resolveReply(self, key, now, status, elapsed, ownsResult)
+    if not cleanString(key) or key == "" or not timestamp(now) then return nil, L("Ответ уже отсутствует.") end
     self:Prune(now, elapsed)
     local entry = self.settings.history[key]
     if ownsResult and (not ownsResult() or self.settings.history[key] ~= entry) then return end
@@ -1416,9 +1437,17 @@ function Model:RecordInviteAttempt(name, uncertain)
 end
 
 function Model:Dismiss(name, now, elapsed, ownsResult)
-    return resolveReply(self, name, now, "dismissed", elapsed, ownsResult)
+    return self:DismissKey(Model.NameKey(name), now, elapsed, ownsResult)
+end
+
+function Model:DismissKey(key, now, elapsed, ownsResult)
+    return resolveReply(self, key, now, "dismissed", elapsed, ownsResult)
 end
 
 function Model:MarkInvited(name, now, elapsed, ownsResult)
-    return resolveReply(self, name, now, "invited", elapsed, ownsResult)
+    return self:MarkInvitedKey(Model.NameKey(name), now, elapsed, ownsResult)
+end
+
+function Model:MarkInvitedKey(key, now, elapsed, ownsResult)
+    return resolveReply(self, key, now, "invited", elapsed, ownsResult)
 end
