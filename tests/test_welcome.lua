@@ -1578,4 +1578,21 @@ for _, stage in ipairs({ "parent", "size" }) do
     equal(panel.fixtureHeight, newer.contentHeight)
 end
 
+do
+    local outer = { contentWidth = 761, contentHeight = 370 }
+    local font, entered = addon.Localization.Font, false
+    function panel.close:SetShown(shown) self.shown = shown end
+    addon.Localization.Font = function(control, ...)
+        if control == panel.title and not entered then
+            entered = true
+            assert(addon.OpenWelcome())
+        end
+        return font(control, ...)
+    end
+    assert(not addon.OpenWelcome(outer), "a font callback can move the welcome panel back to standalone")
+    addon.Localization.Font = font
+    assert(entered and not panel.workspace and not outer.welcome)
+    assert(panel.close:IsShown(), "a superseded dock cannot hide the standalone close button")
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

@@ -838,15 +838,17 @@ local function arrangeWelcome(workspace)
     if panel.workspace ~= workspace then return false end
     panel.hint:SetWidth(workspace and width - 32 or panelWidth - 166)
     local increase = workspace and 2 or 0
-    Locale.Font(panel.title, 18 + increase)
-    Locale.Font(panel.hint, 13 + increase)
-    Locale.Font(panel.length, 13 + increase)
-    Locale.Font(panel.status, 14 + increase)
-    Locale.Font(panel.editor, 14 + increase, panel.templateLocale)
-    Locale.Font(panel.preview, 15 + increase, panel.previewLocale or nil)
-    for _, button in ipairs({ panel.saveTemplate, panel.resetTemplate, panel.skip, panel.prepare }) do
-        Locale.Font(button:GetFontString(), 14 + increase)
+    for _, font in ipairs({ { panel.title, 18 }, { panel.hint, 13 }, { panel.length, 13 }, { panel.status, 14 },
+        { panel.editor, 14, panel.templateLocale }, { panel.preview, 15, panel.previewLocale or nil } }) do
+        if panel.workspace ~= workspace then return false end
+        Locale.Font(font[1], font[2] + increase, font[3])
     end
+    for _, button in ipairs({ panel.saveTemplate, panel.resetTemplate, panel.skip, panel.prepare }) do
+        local label = button:GetFontString()
+        if panel.workspace ~= workspace then return false end
+        Locale.Font(label, 14 + increase)
+    end
+    if panel.workspace ~= workspace then return false end
     panel.saveTemplate:SetWidth(workspace and 120 or 106)
     panel.resetTemplate:SetWidth(workspace and 148 or 130)
     panel.skip:SetWidth(workspace and 130 or 110)
