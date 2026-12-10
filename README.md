@@ -14,8 +14,9 @@ interface translations, including Chinese and Korean.
 
 Install and enable [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
 to choose more fonts. **Settings → Font** lists fonts compatible with your interface language and
-previews them on hover. If a selected font is unavailable, the built-in font takes over while the
-selection stays saved. Font credits and license terms are in the [font notice](Media/fonts/NOTICE.txt).
+previews them on hover. Star a font to keep it near the top. Click outside either picker or press
+Escape to close it. If a selected font is unavailable, the built-in font takes over while the saved
+choice stays intact. Font credits and license terms are in the [font notice](Media/fonts/NOTICE.txt).
 
 **Template set** selects the saved texts for recruitment whispers, General announcements, and welcomes. Each editor shows the active set and falls back to its built-in template when there is no saved text. **Auto** follows **Interface language**. The addon sends your own wording with placeholders filled in.
 

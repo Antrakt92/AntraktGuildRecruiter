@@ -2752,58 +2752,137 @@ local function build()
         showView("blocked")
     end)
     panel.openBlocked.standaloneY = -menuEnd - 8
-    local function settingsMenu(y, height)
+    local activeMenu
+    local catcher = CreateFrame("Frame", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("DIALOG")
+    catcher:EnableMouse(true)
+    catcher:Hide()
+    panel.settingsMenuCatcher = catcher
+    local function dismissMenu()
+        if activeMenu then activeMenu:Hide() end
+    end
+    catcher:SetScript("OnMouseDown", dismissMenu)
+    catcher:SetScript("OnKeyDown", function(self, key)
+        if InCombatLockdown and InCombatLockdown() then return end
+        self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+        if key == "ESCAPE" then dismissMenu() end
+    end)
+
+    local function styleField(control, isRow, hovered)
+        local active = control.selected == true
+        if active then
+            control:SetBackdropColor(0.13, 0.21, 0.30, 1)
+        elseif hovered then
+            control:SetBackdropColor(0.105, 0.16, 0.23, 1)
+        elseif isRow then
+            control:SetBackdropColor(0.040, 0.050, 0.070, 1)
+        else
+            control:SetBackdropColor(0.090, 0.120, 0.165, 1)
+        end
+        control:SetBackdropBorderColor(0.30, 0.50, 0.68, active and 0.84 or (isRow and 0 or 0.42))
+        control:GetFontString():SetTextColor(active and 0.72 or 0.93, active and 0.82 or 0.94, 0.965)
+        if isRow then control.rail:SetShown(active) end
+    end
+
+    local function stylePickerButton(control, isRow, inset)
+        local caption = control:GetFontString()
+        caption:ClearAllPoints()
+        caption:SetPoint("LEFT", control, "LEFT", 12, 0)
+        caption:SetPoint("RIGHT", control, "RIGHT", -inset, 0)
+        caption:SetJustifyH("LEFT")
+        caption:SetWordWrap(false)
+        if isRow then
+            control.rail = control:CreateTexture(nil, "ARTWORK")
+            control.rail:SetPoint("TOPLEFT", 3, -4)
+            control.rail:SetPoint("BOTTOMLEFT", 3, 4)
+            control.rail:SetWidth(2)
+            control.rail:SetColorTexture(0.42, 0.65, 0.82, 1)
+        end
+        control:SetScript("OnEnter", function(self) styleField(self, isRow, true) end)
+        control:SetScript("OnLeave", function(self) styleField(self, isRow, false) end)
+        styleField(control, isRow, false)
+    end
+
+    local function settingsMenu(height)
         local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
-        menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
-        menu:SetSize(384, height)
-        menu:SetFrameLevel((advanced:GetFrameLevel() or 0) + 20)
+        menu:SetHeight(height)
+        menu:SetFrameStrata("DIALOG")
+        menu:SetClampedToScreen(true)
         menu:EnableMouse(true)
-        Window.Style(menu)
-        local background = menu:CreateTexture(nil, "BACKGROUND")
-        background:SetPoint("TOPLEFT", 1, -1)
-        background:SetPoint("BOTTOMRIGHT", -1, 1)
-        background:SetColorTexture(0.083, 0.077, 0.066, 1)
+        menu:SetBackdrop(surface)
+        menu:SetBackdropColor(0.040, 0.050, 0.070, 1)
+        menu:SetBackdropBorderColor(0.30, 0.50, 0.68, 0.84)
         menu:Hide()
+        menu:SetScript("OnHide", function(self)
+            if activeMenu ~= self then return end
+            activeMenu = nil
+            catcher:EnableKeyboard(false)
+            catcher:Hide()
+            self.trigger.selected = false
+            styleField(self.trigger, false, false)
+        end)
         return menu
     end
+
     local function settingsSelector(caption, y, menu, open)
-        local selector = button(advanced, "", 247, 155, y, function()
-            local opening = not menu:IsShown()
-            panel.languageMenu:Hide()
-            panel.messageLanguageMenu:Hide()
-            panel.fontMenu:Hide()
-            if opening then
-                if open then open() end
-                menu:Show()
+        local selector
+        selector = button(advanced, "", 247, 155, y, function()
+            local opening = activeMenu ~= menu
+            dismissMenu()
+            if not opening then return end
+            if open then open() end
+            local level = math.max(panel:GetFrameLevel(), advanced:GetFrameLevel()) + 20
+            local strata = panel:GetFrameStrata() or "DIALOG"
+            menu:SetFrameStrata(strata)
+            catcher:SetFrameStrata(strata)
+            menu:SetFrameLevel(level)
+            catcher:SetFrameLevel(level - 1)
+            activeMenu = menu
+            selector.selected = true
+            styleField(selector, false, false)
+            if not (InCombatLockdown and InCombatLockdown()) then
+                catcher:SetPropagateKeyboardInput(true)
+                catcher:EnableKeyboard(true)
             end
+            catcher:Show()
+            menu:Show()
         end)
+        stylePickerButton(selector, false, 27)
         local arrow = selector:CreateTexture(nil, "ARTWORK")
         arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-        arrow:SetSize(19, 19)
-        arrow:SetPoint("RIGHT", -7, 0)
+        arrow:SetDesaturated(true)
+        arrow:SetVertexColor(0.72, 0.82, 0.93)
+        arrow:SetSize(17, 17)
+        arrow:SetPoint("RIGHT", -6, 0)
         selector.settingLabel = label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
         selector.standaloneY, selector.menu = y, menu
+        menu.trigger = selector
+        menu:SetWidth(caption == "Шрифт" and 384 or 247)
+        menu:SetPoint("BOTTOMRIGHT", selector, "TOPRIGHT", 0, 4)
         return selector
     end
     local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
-        local menu = settingsMenu(y, 164)
+        local menu = settingsMenu(#Locale.Options * 24 + 12)
         local selector = settingsSelector(caption, y, menu)
         local function previewLanguage(option)
             Locale.PreviewLanguage(option)
             paintSession()
         end
         if not messagePicker then
-            menu:SetScript("OnHide", function() previewLanguage(nil) end)
+            menu:HookScript("OnHide", function() previewLanguage(nil) end)
         end
         local choices = {}
         for index, value in ipairs(Locale.Options) do
             local option = value
-            local column = math.floor((index - 1) / 6)
-            local row = (index - 1) % 6
-            choices[option] = button(menu, "", 184, 4 + column * 192, -4 - row * 26, function()
+            local choice = button(menu, "", 1, 6, -6 - (index - 1) * 24, function()
                 menu:Hide()
                 setLanguage(option)
             end)
+            choice:SetHeight(24)
+            choice:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, -6 - (index - 1) * 24)
+            stylePickerButton(choice, true, 8)
+            choices[option] = choice
             if not messagePicker then
                 choices[option]:HookScript("OnEnter", function() previewLanguage(option) end)
                 choices[option]:HookScript("OnLeave", function() previewLanguage(nil) end)
@@ -2822,7 +2901,7 @@ local function build()
             for option, choice in pairs(choices) do
                 choice.selected = current == option
                 paintLanguage(choice, option)
-                tintButton(choice, false)
+                styleField(choice, true, false)
             end
         end
         refreshLanguage()
@@ -2834,74 +2913,141 @@ local function build()
     panel.messageLanguage, panel.messageLanguageMenu = languagePicker(
         "Набор шаблонов", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
     do
-        local y, visibleRows = -126, 8
-        local menu = settingsMenu(y, visibleRows * 26 + 8)
+        local y, columns, visibleRows, pitch = -126, 2, 6, 28
+        local menu = settingsMenu(visibleRows * pitch + 12)
         menu:EnableMouseWheel(true)
         panel.fontMenu = menu
 
         local rows, choices, offset = {}, {}, 0
-        local paintRows
+        local paintRows, populate, paintSelection
         local selector = settingsSelector("Шрифт", y, menu, function()
             Locale.RefreshFonts()
-            offset, choices = 0, Locale.ListFonts()
-            table.insert(choices, 1, { id = "auto" })
-            menu:SetHeight(math.min(#choices, visibleRows) * 26 + 8)
-            paintRows()
+            populate(true)
         end)
         panel.fontChoice = selector
-        local function paintSelection()
-            local current = Locale.GetFontChoice()
-            selector:SetText(Locale.FontChoiceName(current))
+        paintSelection = function()
+            selector:SetText(Locale.FontChoiceName(Locale.GetFontChoice()))
         end
-        local scrollThumb = menu:CreateTexture(nil, "ARTWORK")
-        scrollThumb:SetColorTexture(0.75, 0.63, 0.43, 0.8)
-        scrollThumb:SetWidth(2)
+        local track = menu:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, -6)
+        track:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -6, 6)
+        track:SetWidth(3)
+        track:SetColorTexture(0.155, 0.24, 0.34, 0.85)
+        local thumb = menu:CreateTexture(nil, "ARTWORK")
+        thumb:SetColorTexture(0.42, 0.65, 0.82, 1)
+        thumb:SetWidth(3)
         paintRows = function()
             local current, locale = Locale.EffectiveFontChoice(), Locale.Resolve()
-            paintSelection()
-            local scrollable = #choices > visibleRows
-            local thumbHeight = visibleRows * 26 * math.min(1, visibleRows / #choices)
-            scrollThumb:ClearAllPoints()
-            scrollThumb:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -4, -4 - offset * thumbHeight / visibleRows)
-            scrollThumb:SetHeight(thumbHeight)
-            scrollThumb:SetShown(scrollable)
+            local totalRows = math.ceil(#choices / columns)
+            local scrollable = totalRows > visibleRows
+            local trackHeight = visibleRows * pitch
+            local thumbHeight = trackHeight * visibleRows / totalRows
+            track:SetShown(scrollable)
+            thumb:ClearAllPoints()
+            thumb:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, -6 - offset * thumbHeight / visibleRows)
+            thumb:SetHeight(math.min(trackHeight, thumbHeight))
+            thumb:SetShown(scrollable)
             for index, row in ipairs(rows) do
-                local choice = choices[index + offset]
+                local choice = choices[index + offset * columns]
                 row.fontID = choice and choice.id
                 if choice then
                     row.selected = current == choice.id
+                    row:SetWidth(#choices == 1 and 372 or 180)
                     Locale.Font(row:GetFontString(), 14, locale, choice.id)
                     row:SetText(choice.name or Locale.FontChoiceName("auto"))
-                    tintButton(row, false)
+                    local favorite = Locale.IsFontFavorite(choice.id)
+                    row.star.icon:SetTexture("Interface\\AddOns\\GuildWelcomeForever\\Media\\font-star-"
+                        .. (favorite and "filled" or "outline") .. ".tga")
+                    if favorite then row.star.icon:SetVertexColor(1, 0.8, 0.25)
+                    else row.star.icon:SetVertexColor(0.55, 0.65, 0.7) end
+                    row.star:SetShown(choice.id ~= "auto")
+                    styleField(row, true, false)
                 end
                 row:SetShown(choice ~= nil)
             end
         end
+        local function maxOffset()
+            return math.max(0, math.ceil(#choices / columns) - visibleRows)
+        end
+        populate = function(center)
+            local fonts = Locale.ListFonts()
+            choices = { { id = "auto" } }
+            for _, face in ipairs(fonts) do
+                if Locale.IsFontFavorite(face.id) then choices[#choices + 1] = face end
+            end
+            for _, face in ipairs(fonts) do
+                if not Locale.IsFontFavorite(face.id) then choices[#choices + 1] = face end
+            end
+            if center then
+                offset = 0
+                local current = Locale.EffectiveFontChoice()
+                for index, choice in ipairs(choices) do
+                    if choice.id == current then
+                        offset = math.max(0, math.floor((index - 1) / columns) - math.floor(visibleRows / 2))
+                        break
+                    end
+                end
+            end
+            offset = math.min(offset, maxOffset())
+            menu:SetHeight(math.min(math.ceil(#choices / columns), visibleRows) * pitch + 12)
+            paintSelection()
+            paintRows()
+        end
         local function scroll(_, delta)
             if delta == 0 then return end
-            local nextOffset = math.max(0, math.min(math.max(0, #choices - visibleRows), offset - (delta > 0 and 1 or -1)))
+            local nextOffset = math.max(0, math.min(maxOffset(), offset - (delta > 0 and 1 or -1)))
             if nextOffset == offset then return end
             Locale.PreviewFont(nil)
             offset = nextOffset
             paintRows()
         end
+        local function bindFontAction(control, row, action)
+            control:EnableMouseWheel(true)
+            control:SetScript("OnMouseWheel", scroll)
+            control:HookScript("OnMouseDown", function(self, key)
+                if key == "LeftButton" then self.pressedFont = row.fontID end
+            end)
+            control:SetScript("OnClick", function(self)
+                local id, pressed = row.fontID, self.pressedFont
+                self.pressedFont = nil
+                if not id or not self:IsVisible() or (type(pressed) == "string" and pressed ~= id) then return end
+                action(id)
+            end)
+            control:HookScript("OnEnter", function()
+                styleField(row, true, true)
+                Locale.PreviewFont(row.fontID)
+            end)
+            control:HookScript("OnLeave", function()
+                styleField(row, true, false)
+                Locale.PreviewFont(nil)
+            end)
+        end
         menu:SetScript("OnMouseWheel", scroll)
-        menu:SetScript("OnHide", function() Locale.PreviewFont(nil) end)
-        for index = 1, visibleRows do
-            local row = button(menu, "", 370, 4, -4 - (index - 1) * 26, function(control)
-                local id, pressed = control.fontID, control.pressedFont
-                control.pressedFont = nil
-                if not id or not control:IsVisible() or (type(pressed) == "string" and pressed ~= id) then return end
+        menu:HookScript("OnHide", function() Locale.PreviewFont(nil) end)
+        for index = 1, visibleRows * columns do
+            local column, line = (index - 1) % columns, math.floor((index - 1) / columns)
+            local row = button(menu, "", 180, 6 + column * 185, -6 - line * pitch, nil)
+            row:SetHeight(pitch)
+            stylePickerButton(row, true, 26)
+            row.star = CreateFrame("Button", nil, row)
+            row.star:SetPoint("RIGHT", -2, 0)
+            row.star:SetSize(20, 24)
+            row.star.icon = row.star:CreateTexture(nil, "ARTWORK")
+            row.star.icon:SetPoint("CENTER")
+            row.star.icon:SetSize(14, 14)
+            bindFontAction(row, row, function(id)
                 menu:Hide()
                 if Locale.SetFontChoice(id) then paintSelection() end
             end)
-            row:EnableMouseWheel(true)
-            row:SetScript("OnMouseWheel", scroll)
-            row:HookScript("OnMouseDown", function(control, key)
-                if key == "LeftButton" then control.pressedFont = control.fontID end
+            tooltip(row.star, function()
+                return Locale.IsFontFavorite(row.fontID) and L("Убрать из избранного") or L("В избранное")
             end)
-            row:HookScript("OnEnter", function(control) Locale.PreviewFont(control.fontID) end)
-            row:HookScript("OnLeave", function() Locale.PreviewFont(nil) end)
+            bindFontAction(row.star, row, function(id)
+                if Locale.ToggleFontFavorite(id) then
+                    Locale.PreviewFont(nil)
+                    populate(false)
+                end
+            end)
             rows[index] = row
         end
         paintSelection()
@@ -3325,8 +3471,9 @@ local function arrangeRecruitment(workspace, request)
         selector.settingLabel:SetWidth(workspace and selectorX - 29 or 135)
         local menu = selector.menu
         menu:ClearAllPoints()
-        if workspace then menu:SetPoint("BOTTOMRIGHT", selector, "TOPRIGHT", 0, 4)
-        else menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, selector.standaloneY) end
+        local fontPicker = selector == panel.fontChoice
+        menu:SetWidth(fontPicker and 384 or math.max(selectorWidth, 218))
+        menu:SetPoint("BOTTOMRIGHT", selector, "TOPRIGHT", 0, 4)
     end
     position(panel.templateHint, advanced, 18, -156, 18, -271)
     panel.templateHint:SetWidth(workspace and columnWidth or 384)

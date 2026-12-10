@@ -3,6 +3,8 @@ local Localization = {}
 addon.Localization = Localization
 
 local english = {
+    ["В избранное"] = "Add favorite",
+    ["Убрать из избранного"] = "Remove favorite",
     ["Принимать «+» из Общего"] = "Accept “+” from General",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "Accepts “+” and short replies such as “go.” Auto requires the standard prompt. Only confirmed announcements count.",
     ["Не писать"] = "Do not contact",
@@ -703,6 +705,31 @@ function Localization.ListFonts()
         if fontChoiceAvailable(face.id, locale) then available[#available + 1] = face end
     end
     return available
+end
+
+local function fontFavorites()
+    local db = savedSettings()
+    local list = db and db.recruiterFontFavorites
+    if not isSecret(list) and type(list) == "table" then return list end
+end
+
+function Localization.IsFontFavorite(id)
+    local list = fontFavorites()
+    if not list then return false end
+    local saved = list[id]
+    return not isSecret(saved) and saved == true
+end
+
+function Localization.ToggleFontFavorite(id)
+    local db = savedSettings()
+    if not db or not fontService or not fontService.Get(id, Localization.Resolve()) then return false end
+    local list = fontFavorites()
+    if not list then
+        list = {}
+        db.recruiterFontFavorites = list
+    end
+    list[id] = not Localization.IsFontFavorite(id) or nil
+    return true
 end
 
 function Localization.EffectiveFontChoice()
