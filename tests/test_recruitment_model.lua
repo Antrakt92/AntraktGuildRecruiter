@@ -1693,6 +1693,9 @@ do
     local saved = { contactInterval = "month", history = copySavedHistory(settings.history) }
     model = Model.New(saved)
     equal(model:CanContact(name, now + 15, 1), nil, "server-offset recovery after reload cannot shorten the month hold")
+    wall = now - 5
+    equal(model:CanContact(name, now + 40 * day, 2), nil, "local rollback plus a server correction cannot reopen a fresh contact")
+    wall = now + 15
     local _, delayed = model:GetJournalCounts(now + 15, 1)
     equal(delayed, 1, "statistics include the same held contact after reload")
     model:SetCandidates({ { name = name, guild = "", level = 43 } })
