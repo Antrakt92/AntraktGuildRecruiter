@@ -365,6 +365,16 @@ do
     layout.Dock(window, workspace)
     equal(window.parent, newer, "a reparent callback can select a newer workspace")
     equal(window.anchor[2], newer, "the older dock must not anchor to its old workspace")
+
+    layout.Dock(window)
+    local getWidth = UIParent.GetWidth
+    function UIParent:GetWidth()
+        self.GetWidth = getWidth
+        layout.Dock(window, newer)
+        return getWidth(self)
+    end
+    assert(not layout.Fit(window, 2500, 1700), "viewport fitting cannot resize a newly docked panel")
+    equal(window.scale, 1, "the docked scale must survive the old viewport fit")
 end
 
 local lastGoodAnchor, lastGoodPosition = badge.anchor, settings.badge
