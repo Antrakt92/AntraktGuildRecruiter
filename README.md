@@ -93,3 +93,10 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 ## Development checks
 
 Run `python tests/check.py` with Python 3 and the Lua 5.1 interpreter and compiler on `PATH` (`lua5.1` and `luac5.1`). Use `--lua` and `--luac` to point to differently named executables. Pull requests run the same command.
+
+## In the development version
+
+- In **General**, enable **Accept “+” from General** for a custom announcement that asks players to reply with `+`. **Auto** recognises the built-in prompt. Short replies still require a confirmed announcement and the existing five-minute reply window.
+- **Do not contact** beside a candidate or reply excludes that player from recruitment in the current guild. Open **Contact exclusions** in recruitment settings to allow contact again. The usual repeat-contact interval still applies.
+- In **Guild statistics**, click an activity count to see the loaded members in that group for the selected period. **Not loaded** counts members the client did not include in the roster. Select a rank directly from the roster filter.
+- The personal **History** tab supports name and action filters, shows previous and new ranks when available, and keeps up to 100 confirmed actions.
