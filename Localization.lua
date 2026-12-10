@@ -664,6 +664,7 @@ function Localization.Font(control, size, value, sample)
     return applyFont(control, size, value)
 end
 
+-- Player names and free text can use a different script from the interface.
 function Localization.KeepReadable(control)
     local font = fonts[control]
     if font then Localization.Font(control, font.size, font.value, "auto") end

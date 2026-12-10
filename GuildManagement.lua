@@ -114,7 +114,7 @@ local function showMemberTooltip(row)
     if not ownsTooltip() then return end
     for index = 1, memberTooltip:NumLines() do
         local line = _G["GuildRecruiterForeverNoteTooltipTextLeft" .. index]
-        if line then Locale.Font(line, 14) end
+        if line then Locale.Font(line, 14, nil, "auto") end
     end
     if ownsTooltip() then memberTooltip:Show() end
 end
@@ -1962,7 +1962,7 @@ do
         fill:SetAllPoints()
         Window.RowTint(fill, index)
         row.name = label(row, 10, -8, 200)
-        Locale.Font(row.name, 16)
+        Locale.Font(row.name, 16, nil, "auto")
         row.fields = {}
         for column, spec in ipairs(fields) do
             local field
@@ -2830,6 +2830,7 @@ function listView.buildRankMenu(frame, parent)
         row:GetFontString():SetMaxLines(1)
         row:EnableMouseWheel(true)
         row:SetScript("OnMouseWheel", wheel)
+        Locale.Font(row:GetFontString(), 14, nil, "auto")
         rows[index] = row
     end
     cover:SetScript("OnHide", function()
@@ -2954,6 +2955,7 @@ local function build(readOnly)
     header:SetSize(windowWidth - 54, 35)
     frame.title = label(header, 16, -10, 300, "Управление гильдией", "GameFontNormalLarge")
     frame.subtitle = label(header, 318, -11, windowWidth - 375)
+    Locale.KeepReadable(frame.subtitle)
     frame.subtitle:SetTextColor(0.73, 0.69, 0.61)
     frame.dragHeader = header
     if readOnly then
@@ -3026,6 +3028,7 @@ local function build(readOnly)
         self:ClearFocus()
     end)
     frame.rankFilter = button(rosterView, 16, -99, 171, "Все ранги", function() frame.rankMenu:Toggle() end)
+    Locale.Font(frame.rankFilter:GetFontString(), 14, nil, "auto")
     local rankArrow = frame.rankFilter:CreateTexture(nil, "ARTWORK")
     rankArrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
     rankArrow:SetSize(14, 14)
@@ -3102,6 +3105,7 @@ local function build(readOnly)
         row.icon:SetSize(18, 18)
         Locale.KeepReadable(row.name)
         Locale.KeepReadable(row.rank)
+        Locale.KeepReadable(row.suggested)
         Locale.KeepReadable(row.note)
         row.note:SetTextColor(0.82, 0.73, 0.60)
         row:SetScript("OnEnter", showMemberTooltip)
@@ -3148,6 +3152,7 @@ local function build(readOnly)
     frame.footer = footer
     frame.count = label(footer, 16, -3, 224)
     frame.actionStatus = label(footer, 247, -3, windowWidth - 360)
+    Locale.KeepReadable(frame.actionStatus)
     frame.previous = button(footer, 0, 0, 37, "‹", function() scrollBy(-frame.rosterCapacity) end)
     frame.next = button(footer, 0, 0, 37, "›", function() scrollBy(frame.rosterCapacity) end)
     frame.previous:ClearAllPoints()
