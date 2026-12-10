@@ -2593,4 +2593,33 @@ do
     assert(not panel:IsShown() and not host:IsShown())
 end
 
+do
+    combat = false
+    clubId, members, log = 99913, { self, member, newcomer }, {}
+    advance(300)
+    emit("PLAYER_GUILD_UPDATE")
+    advance(30)
+    assert(addon.OpenGuildManagement(nil, "journal"))
+    local started = logRequests
+    advance(20)
+    assert(logRequests == started, "a visible journal must keep the original reply window open")
+    advance(1)
+    assert(logRequests == started + 1, "a visible journal retries once after a successful dispatch never replies")
+    advance(25)
+    emit("PLAYER_REGEN_ENABLED")
+    assert(logRequests == started + 1, "an unanswered automatic retry cannot become polling")
+    local activity = assert(GuildRecruiterForeverActivity)
+    assert(activity.summary.text:find("часть данных недоступна", 1, true)
+        and not activity.summary.text:find("Ждём", 1, true), "the second timeout stops displaying a waiting state")
+
+    log = { { "invite", self.name, member.name, nil, 0, 0, 0, 1 } }
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(not addon.GetPersonalGuildInviteFloor("club:99913"), "a reply after both deadlines stays discarded")
+    click(panel.refresh)
+    assert(logRequests == started + 2, "manual refresh remains available after the bounded retry")
+    emit("GUILD_EVENT_LOG_UPDATE")
+    assert(addon.GetPersonalGuildInviteFloor("club:99913") == 1)
+    assert(not activity.summary.text:find("часть данных недоступна", 1, true), "a readable manual reply clears timeout state")
+end
+
 io.write("GuildManagement: roster, tenure, journal, leaderboard, guild statistics, rank rules, protection, scrolling, direct actions and native guild tab passed\n")
