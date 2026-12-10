@@ -1403,12 +1403,19 @@ function Model:GetReplies(now, elapsed)
     local localNow = self:Prune(now, elapsed)
     for key, entry in pairs(self.replies) do
         local receipt = timestamp(elapsed) and replyReceiptClocks[entry]
+        local age = now - entry.time
+        if receipt and elapsed >= receipt then
+            age = elapsed - receipt
+        elseif localNow and timestamp(entry.replyLocalAt) and localNow >= entry.replyLocalAt then
+            -- A shared local timeline preserves the order of receipts from different server epochs.
+            age = localNow - entry.replyLocalAt
+        end
         replies[#replies + 1] = {
             name = entry.name, message = entry.message, time = entry.time, source = entry.source,
             character = characterSnapshot(entry.character) or characterSnapshot(self.candidatesByKey[key]),
             inviteAttempted = entry.inviteAttempted == true,
             inviteAttemptUncertain = entry.inviteAttempted == true and entry.inviteAttemptUncertain == true,
-            age = receipt and elapsed - receipt or cooldownWallAge(now - entry.time, localNow, entry.replyLocalAt),
+            age = age,
         }
     end
     table.sort(replies, function(a, b)

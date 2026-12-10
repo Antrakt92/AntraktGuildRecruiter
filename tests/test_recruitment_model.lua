@@ -1812,6 +1812,9 @@ do
         "the oldest reviewed reply stays first after relog from mixed server epochs")
     equal(restored:NextInviteName(now + 4, 1800, 1), "Later Corrected Reply",
         "manual review order does not grant automatic permission to an ambiguous receipt")
+    localNow = now + 10
+    equal(restored:GetReplies(now + day + 2, 1)[1].name, "Earlier Shifted Reply",
+        "a second server correction cannot reorder locally timed replies")
     time = originalTime
 end
 
