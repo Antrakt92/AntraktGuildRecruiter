@@ -626,10 +626,12 @@ local function buildPanel()
     editor:SetMaxLetters(255)
     panel.templateLocale, panel.templateDrafts = Locale.MessageLocale(), {}
     Locale.Font(editor, 14, panel.templateLocale)
+    Locale.KeepReadable(editor)
     editor:SetText(model.GetWelcomeTemplate(db))
     editor:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     panel.preview = makeLabel(panel, 15)
+    Locale.KeepReadable(panel.preview)
     panel.previewLocale, panel.previewRevision = false, 0
     panel.preview:SetPoint("TOPLEFT", 16, -115)
     panel.preview:SetPoint("TOPRIGHT", -16, -115)

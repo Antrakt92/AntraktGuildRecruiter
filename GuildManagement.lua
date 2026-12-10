@@ -1842,6 +1842,7 @@ do
         end
         label(frame, x + 12, -8, 58, "Имя")
         frame.search = input(frame, x + 73, -5, 194, 128)
+        Locale.KeepReadable(frame.search)
         frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         frame.search:SetScript("OnTextChanged", function()
             if frame.resettingSearch then return end
@@ -3044,6 +3045,7 @@ local function build(readOnly)
     local searchLabel = label(rosterView, 198, -102, 44, "Имя")
     Locale.Font(searchLabel, 15)
     frame.search = input(rosterView, 247, -99, 162, 128)
+    Locale.KeepReadable(frame.search)
     Locale.Font(frame.search, 16)
     frame.search:SetScript("OnTextChanged", function() offset = 0 render() end)
     frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)

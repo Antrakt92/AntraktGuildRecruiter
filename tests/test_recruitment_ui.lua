@@ -560,7 +560,16 @@ if fullRuntime then
         do
             local locale = addon.Localization
             local base = addon.Fonts.baseline
-            CreateFont = function() return CreateFrame("Font") end
+            local unavailablePath
+            equal(panel.fontChoice:GetText(), "Auto (Game font)")
+            CreateFont = function()
+                local probe = CreateFrame("Font")
+                function probe:SetFont(path, size)
+                    if path == unavailablePath then return false end
+                    return methods.SetFont(self, path, size)
+                end
+                return probe
+            end
             click(panel.language)
             local simplified
             for _, row in ipairs(frames) do
@@ -586,10 +595,18 @@ if fullRuntime then
                     latin = true, cyrillic = false, hans = false, hant = false, hangul = false, japanese = false,
                 }
             end
+            unavailablePath = pack[10].path
             AntraktFonts = { GetCatalog = function()
                 return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack }
             end }
             emit("ADDON_LOADED", "AntraktFonts")
+            equal(#locale.ListFonts(), 9)
+            GuildWelcomeForeverDB.recruiterFont = "face-10"
+            equal(locale.EffectiveFontChoice(), "auto")
+            equal(locale.FontChoiceName("face-10"), "Auto (Antrakt UI Sans)")
+            assert(not locale.SetFontChoice("face-10"))
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-10")
+            assert(locale.SetFontChoice("auto"))
             click(panel.fontChoice)
             local fontRow
             for _, row in ipairs(frames) do
@@ -610,12 +627,15 @@ if fullRuntime then
             click(fontRow)
             equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
             equal(panel.sessionToggle.fontPath, pack[2].path)
+            equal(panel.template.fontPath, base)
+            equal(panel.command.fontPath, base)
             equal(panel.fontMenu:IsShown(), false)
 
             assert(locale.Set("zhCN"))
             equal(panel.sessionToggle.text, "开始")
             equal(panel.sessionToggle.fontPath, base)
             equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
+            equal(locale.EffectiveFontChoice(), "auto")
             assert(locale.Set("auto"))
             equal(panel.sessionToggle.fontPath, pack[2].path)
             AntraktFonts = nil
@@ -634,6 +654,9 @@ if fullRuntime then
         assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", addon)
         equal(addon.Localization.Resolve(), "zhTW")
         equal(addon.Localization.Text("Старт"), "開始")
+        assert(addon.Localization.Set("koKR"))
+        equal(addon.Localization.CaptionLocale("auto"), "zhTW")
+        equal(addon.Localization.Name("auto", true), "자동 (繁體中文)")
         io.write("GuildWelcomeForever: language picker, live refresh, templates and persistence passed\n")
         return
     end
