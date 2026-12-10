@@ -55,6 +55,66 @@ do
     equal(names:CanContact("großes HERZ", now + 1), nil, "capital sharp s shares a contact hold")
 end
 
+do
+    local upper, lower = "Šárka Łucja", "šárka łucja"
+    local oldKey = "Šárka Łucja"
+    local oldRegionalKey, regionalKey = "Žaneta Říhová", "žaneta říhová"
+    local settings = {
+        blockedContacts = { ["Ĺubica Ňemec"] = "Ĺubica Ňemec" },
+        history = {
+            [oldKey] = {
+                name = upper, identityKey = oldKey, contactedAt = now, time = now + 1,
+                status = "pending", message = "ginv",
+            },
+            [lower] = {
+                name = lower, identityKey = lower, contactedAt = now, time = now + 2, status = "dismissed",
+            },
+            [oldRegionalKey] = {
+                name = "Žaneta-Říhová", identityKey = oldRegionalKey, contactedAt = now, time = now + 1,
+                status = "pending", message = "ginv",
+            },
+        },
+        statistics = {
+            startedAt = now - day, recoveredWhispers = 2, whispers = 4, guildInvites = 3, searches = 3, scanned = 4,
+            scannedNames = { [oldKey] = true, [lower] = true, [oldRegionalKey] = true },
+            invitedTargets = { [oldKey] = 1, [lower] = 2 },
+        },
+    }
+
+    equal(Model.NameKey(upper), lower, "Extended-A aliases share a key")
+    equal(Model.NameKey("Ŀudovít"), "ŀudovít", "case pairs can cross a UTF-8 lead byte")
+    assert(Model.NameKey("I") ~= Model.NameKey("İ") and Model.NameKey("I") ~= Model.NameKey("ı"),
+        "dotted and dotless I keep distinct keys")
+    regionalNames = false -- Temporarily missing regional names during login.
+    for _ = 1, 2 do
+        local loaded = Model.New(settings)
+        equal(loaded:CanContact("ĺubica ňemec", now + 3), nil, "saved exclusions follow the corrected key")
+        equal(loaded:CanContact(upper, now + 3), nil, "aliases keep the saved cooldown")
+        equal(loaded:GetReplyCount(now + 3), 1, "a newer dismissal wins without losing another character's reply")
+        equal(settings.history[oldKey], nil, "the old alias is removed")
+        equal(settings.history[lower].status, "dismissed", "the merged alias stays dismissed")
+        equal(settings.history[regionalKey].identityKey, regionalKey, "the saved regional recipient retains its canonical key")
+
+        local stats = loaded:GetStatistics(now + 3)
+        equal(stats.uniqueScanned, 2, "previously split case aliases count as one character")
+        equal(stats.scanned, 4, "keep all previously observed rows")
+        equal(stats.searches, 3, "keep the recorded search count")
+        equal(stats.recoveredWhispers, 2, "keep the previously migrated whisper count")
+        equal(stats.whispers, 4, "keep the confirmed whisper count")
+        equal(stats.guildInvites, 3, "keep the confirmed invitation count")
+        equal(stats.invitedTargets[lower], 3, "sum confirmed invitations recorded under both aliases")
+        equal(stats.invitedTargets[oldKey], nil, "discard the duplicate invitation key")
+        local savedJournal = { [oldKey] = 3, [lower] = 2, [oldRegionalKey] = 1 }
+        equal(loaded:GetGuildInviteTotal(stats, 3, savedJournal), 4, "overlapping saved journal floors do not double-count aliases")
+        equal(savedJournal[oldKey], 3, "receiving a journal snapshot never replaces the owner's keys")
+        equal(savedJournal[regionalKey], nil, "receiving a journal snapshot does not edit its keys")
+        local updatedJournal = { [oldKey] = 3, [lower] = 4, [regionalKey] = 1 }
+        equal(loaded:GetGuildInviteTotal(stats, 3, updatedJournal), 5, "a new journal snapshot invalidates the cached merge")
+        equal(loaded:GetGuildInviteTotal(stats, 8, updatedJournal), 8, "a saved aggregate floor still applies")
+    end
+    regionalNames = true
+end
+
 local historySettings = { history = {
     ["старый участник"] = { name = "Старый Участник", contactedAt = now - 31 * day },
     ["ждёт эхо"] = { name = "Ждёт Эхо", contactedAt = now - day, awaitingEcho = true },

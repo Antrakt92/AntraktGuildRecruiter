@@ -128,6 +128,17 @@ for offset = 1, #uppercaseLetters, 2 do
     lowercase[uppercaseLetters:sub(offset, offset + 1)] = lowercaseLetters:sub(offset, offset + 1)
 end
 
+-- Latin Extended-A uses adjacent pairs, with a different parity in two sections.
+-- Keep dotted and dotless I distinct; simple adjacent pairs do not apply to them.
+for _, range in ipairs({ { 0x100, 0x12E }, { 0x132, 0x136 }, { 0x139, 0x147 },
+    { 0x14A, 0x176 }, { 0x179, 0x17D } }) do
+    for code = range[1], range[2], 2 do
+        local nextCode = code + 1
+        lowercase[string.char(192 + math.floor(code / 64), 128 + code % 64)] =
+            string.char(192 + math.floor(nextCode / 64), 128 + nextCode % 64)
+    end
+end
+
 local function foldName(value)
     local folded = value:gsub("[A-Z]", string.lower)
     folded = folded:gsub("[\194-\223][\128-\191]", lowercase)
@@ -919,9 +930,10 @@ local function migrateHistory(history, now, localNow)
         local key
         if type(entry) == "table" then
             local savedKey = cleanString(entry.identityKey)
-            if savedKey and savedKey == oldKey and nameMayRepresentKey(normalizedName(entry.name), savedKey) then
+            local foldedKey = savedKey and savedKey == oldKey and foldName(savedKey)
+            if foldedKey and nameMayRepresentKey(normalizedName(entry.name), foldedKey) then
                 -- A confirmed recipient key survives a temporarily unavailable realm or regional-name API.
-                key = savedKey
+                key, entry.identityKey = foldedKey, foldedKey
             else
                 key = Model.NameKey(entry.name)
             end
@@ -1003,6 +1015,10 @@ local function hasConfirmedWhisper(entry)
     return not entry.awaitingEcho and (entry.source ~= "announcement" or entry.confirmedWhisper == true)
 end
 
+local function inviteCount(value)
+    return finite(value) and value > 0 and value % 1 == 0 and value or 0
+end
+
 local function statisticsFromHistory(self, now)
     if self.statistics then return self.statistics end
     local stats = self.settings.statistics
@@ -1018,9 +1034,28 @@ local function statisticsFromHistory(self, now)
         local count = stats[key]
         stats[key] = finite(count) and count >= 0 and count % 1 == 0 and count or 0
     end
-    if type(stats.scannedNames) ~= "table" then stats.scannedNames = {} end
-    stats.uniqueScanned = 0
-    for _ in pairs(stats.scannedNames) do stats.uniqueScanned = stats.uniqueScanned + 1 end
+    local scannedNames, uniqueScanned = {}, 0
+    if type(stats.scannedNames) == "table" then
+        for savedKey in pairs(stats.scannedNames) do
+            local key = cleanString(savedKey) and foldName(savedKey)
+            if key and not scannedNames[key] then
+                scannedNames[key], uniqueScanned = true, uniqueScanned + 1
+            end
+        end
+    end
+    stats.scannedNames, stats.uniqueScanned = scannedNames, uniqueScanned
+
+    if type(stats.invitedTargets) == "table" then
+        local targets = {}
+        for savedKey, value in pairs(stats.invitedTargets) do
+            local key = cleanString(savedKey) and foldName(savedKey)
+            if key then
+                -- Previous case variants held separate confirmed invite events.
+                targets[key] = (targets[key] or 0) + inviteCount(value)
+            end
+        end
+        stats.invitedTargets = targets
+    end
     self.statistics = stats
     return stats
 end
@@ -1057,10 +1092,6 @@ function Model:RecordScanKeys(keys, now, elapsed, ownsResult)
     return true
 end
 
-local function inviteCount(value)
-    return finite(value) and value > 0 and value % 1 == 0 and value or 0
-end
-
 function Model:RecordGuildInvite(now, name, elapsed, ownsResult)
     if not timestamp(now) then return end
     return self:RecordGuildInviteKey(now, Model.NameKey(name), elapsed, ownsResult)
@@ -1085,12 +1116,20 @@ function Model:GetGuildInviteTotal(stats, journalFloor, journalTargets)
     local cached = self.inviteTotalCache
     if not cached or cached.journal ~= journalTargets or cached.confirmed ~= confirmed then
         local targets = type(stats.invitedTargets) == "table" and stats.invitedTargets or {}
+        local journal = {}
+        for savedKey, value in pairs(journalTargets) do
+            local key = cleanString(savedKey) and foldName(savedKey)
+            if key then
+                -- Journal values are floors from overlapping snapshots, not distinct receipts.
+                journal[key] = math.max(journal[key] or 0, inviteCount(value))
+            end
+        end
         local total = 0
         for key, count in pairs(targets) do
-            total = total + math.max(inviteCount(count), inviteCount(journalTargets[key]))
+            total = total + math.max(inviteCount(count), journal[key] or 0)
         end
-        for key, count in pairs(journalTargets) do
-            if targets[key] == nil then total = total + inviteCount(count) end
+        for key, count in pairs(journal) do
+            if targets[key] == nil then total = total + count end
         end
         cached = { journal = journalTargets, confirmed = confirmed, total = total }
         self.inviteTotalCache = cached
