@@ -1630,6 +1630,11 @@ do
         reads = reads + 1
         return reads == 1
     end
+    local key, display = Model.ResolveIdentity("Dual-Surname")
+    equal(key, "dual surname", "resolve canonical key and display in the same client mode")
+    equal(display, "Dual Surname", "the label preserves display case")
+    equal(reads, 1, "key and label share one native lookup")
+    reads = 0
     local attempt = assert(model:BeginWhisper("Dual-Surname", now))
     RegionalUniqueNamesEnabled = read
     regionalNames = true
@@ -1730,6 +1735,84 @@ do
     equal(reloaded:RecordReply("Uncertain Wall Contact", "+", now + 31, true, 3), nil,
         "server recovery cannot turn a still-held unconfirmed whisper into public consent")
     time = savedTime
+end
+
+do
+    local settings = {}
+    local source = Model.New(settings)
+    local originalTime = time
+    local localNow, shifted = now, now - 60 * day
+    time = function() return localNow end
+    assert(source:RecordWhisper("Fresh Receipt", shifted, 100))
+    localNow = localNow + 1
+    assert(source:RecordReply("Fresh Receipt", "+", shifted + 1, false, 101))
+    local profile = { history = copySavedHistory(settings.history) }
+    local restored = Model.New(profile)
+    localNow = now + 2
+    local backward = Model.New({ history = copySavedHistory(settings.history) })
+    equal(#backward:GetReplies(shifted - 31 * day, 1), 1,
+        "server rollback cannot invalidate a recent pending reply as future data")
+    equal(#restored:GetReplies(now + 2, 1), 1, "wall recovery after relog cannot erase accepted consent")
+    equal(restored:NextInviteName(now + 2, 1800, 1), nil, "ambiguous wall clocks do not widen automatic-invite eligibility")
+    localNow = now + 30 * day
+    equal(#restored:GetReplies(now + 30 * day, 2), 1, "reply lives to its last valid second")
+    localNow = localNow + 1
+    equal(#restored:GetReplies(now + 30 * day + 1, 3), 0, "accepted consent still expires in exactly 30 genuine days")
+    time = originalTime
+end
+
+do
+    local profile = {}
+    local model = Model.New(profile)
+    assert(model:RecordWhisperKey("target identity", "Target-Identity", now))
+    local _, _, pending = model:RecordReply("Target Identity", "ginv", now + 1)
+    regionalNames = false
+    model:SetCandidates({
+        { name = "Target-Identity", level = 60, guild = "", class = "Warrior", classFile = "WARRIOR" },
+        { name = "Target Identity", level = 20, guild = "", class = "Mage", classFile = "MAGE" },
+    })
+    local view = model:GetReplies(now + 2)[1]
+    equal(view.character.classFile, "MAGE", "a pending reply only borrows metadata for its original verified identity")
+    model:UpdateReplyCharacter(pending, { level = 21, classFile = "MAGE" })
+    equal(model:GetReplies(now + 2)[1].character.level, 21, "live metadata update uses the recorded identity")
+    equal(model:MarkInvitedKey("target identity", now + 3, nil, function() return false end), nil,
+        "lost guild ownership must leave the canonical pending reply")
+    assert(model:MarkInvitedKey("target identity", now + 3), "the verified join resolves the exact canonical reply")
+    equal(model:GetReplyCount(now + 3), 0, "the native join closes the matching reply")
+    regionalNames = true
+end
+
+do
+    local settings = {}
+    local model = Model.New(settings)
+    equal(model:RecordGuildInvite(now, "Invite Target", nil, function() return false end), nil,
+        "lost guild ownership does not record an invite")
+    equal(settings.statistics, nil, "lost guild ownership also leaves the statistics baseline untouched")
+    assert(model:RecordGuildInvite(now, "Invite Target"))
+    equal(model:RecordGuildInvite(math.huge, "Invite Target"), nil, "an invalid receipt time cannot use cached counters")
+    equal(model:GetStatistics(now).guildInvites, 1, "only valid verified invitations affect totals")
+end
+
+do
+    local originalTime = time
+    local localNow = now
+    time = function() return localNow end
+    local settings = {}
+    local model = Model.New(settings)
+    assert(model:RecordWhisper("Earlier Shifted Reply", now + day, 100))
+    localNow = now + 1
+    assert(model:RecordReply("Earlier Shifted Reply", "ginv", now + day + 1, false, 101))
+    localNow = now + 2
+    assert(model:RecordWhisper("Later Corrected Reply", now + 2, 102))
+    localNow = now + 3
+    assert(model:RecordReply("Later Corrected Reply", "ginv", now + 3, false, 103))
+    localNow = now + 4
+    local restored = Model.New({ history = copySavedHistory(settings.history) })
+    equal(restored:GetReplies(now + 4, 1)[1].name, "Earlier Shifted Reply",
+        "the oldest reviewed reply stays first after relog from mixed server epochs")
+    equal(restored:NextInviteName(now + 4, 1800, 1), "Later Corrected Reply",
+        "manual review order does not grant automatic permission to an ambiguous receipt")
+    time = originalTime
 end
 
 print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")

@@ -165,7 +165,7 @@ function Scan:Accept(range, rows, total, now, canContact, ownsResult)
     end
     local previousAt, unreadableAt = self.lastAt, range.unreadableAt
     local function ownsRange()
-        return range == self:Next() and self.lastAt == previousAt and range.unreadableAt == unreadableAt
+        return range == self:Next() and self.lastAt == previousAt
     end
     local function canCommit(keys)
         return ownsRange() and (not ownsResult or ownsResult(keys)) and ownsRange()
@@ -176,7 +176,7 @@ function Scan:Accept(range, rows, total, now, canContact, ownsResult)
         -- Retry an opaque result once. A repeatedly unreadable band must not
         -- block the rest of the search or invalidate earlier observations.
         if not unreadableAt or now <= unreadableAt then
-            if canCommit() then range.unreadableAt = unreadableAt or now end
+            if canCommit() and range.unreadableAt == unreadableAt then range.unreadableAt = unreadableAt or now end
             return nil, L("Во Who есть результаты, но не удалось их прочитать. Повтори диапазон.")
         end
     end

@@ -1595,4 +1595,41 @@ do
     assert(panel.close:IsShown(), "a superseded dock cannot hide the standalone close button")
 end
 
+do
+    guild, guildClubID, activeChat = "Departed Guild", 1061, nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CHAT_MSG_SYSTEM", "Игрок Twin-Stayer вступил в гильдию.")
+    local regional = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function()
+        RegionalUniqueNamesEnabled = regional
+        guild, guildClubID = "New Greeting Guild", 1062
+        event("PLAYER_GUILD_UPDATE")
+        event("CHAT_MSG_SYSTEM", "Игрок Twin Stayer вступил в гильдию.")
+        return true
+    end
+    event("CHAT_MSG_SYSTEM", "Игрок Twin-Stayer покинул гильдию.")
+    assert(panel.prepare.enabled, "the former guild's leave cannot discard a newcomer in the current guild")
+end
+
+do
+    guild, guildClubID = "Regional Greeting Guild", 1063
+    event("PLAYER_GUILD_UPDATE")
+    local regional, reads = RegionalUniqueNamesEnabled, 0
+    local onJoin, reportedKey = addon.OnGuildJoin
+    addon.OnGuildJoin = function(name, club, owner, key)
+        equal(name, "Split-Alias")
+        equal(owner, guild)
+        reportedKey = key
+    end
+    RegionalUniqueNamesEnabled = function()
+        reads = reads + 1
+        return reads == 1
+    end
+    event("CHAT_MSG_SYSTEM", "Игрок Split-Alias вступил в гильдию.")
+    RegionalUniqueNamesEnabled, addon.OnGuildJoin = regional, onJoin
+    equal(reads, 1)
+    equal(reportedKey, "split alias")
+    assert(panel.status:GetText():find("Split Alias", 1, true), "the greeting label must use the same read as its identity")
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

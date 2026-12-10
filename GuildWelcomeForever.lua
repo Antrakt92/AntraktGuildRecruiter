@@ -309,7 +309,7 @@ local function releaseClubEvent(pending)
     if not next(members) then pendingClubEvents[pending.club] = nil end
 end
 
-local function ownsJoin(owner, ownerClub, ownerQueue, pending)
+local function ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending)
     local current = currentGuild()
     return current and guildClub == ownerClub and (ownerClub or current == owner)
         and queue == ownerQueue and (not pending or isPendingClubEvent(pending))
@@ -324,20 +324,21 @@ local function addNewcomer(value, pending)
     local selfName = characterName(UnitName("player"))
     local key, selfKey, name = character, selfName, character
     if model then
-        key, selfKey, name = model.NameKey(character), model.NameKey(selfName), model.DisplayName(character)
+        key, name = model.ResolveIdentity(character)
+        selfKey = model.NameKey(selfName)
     end
     if not key or key == "" or key == selfKey or not name or name == "" then return true end
     local memberID = pending and pending.memberID
     local now = GetTime()
-    if not ownsJoin(owner, ownerClub, ownerQueue, pending) then return end
+    if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
     if addon and addon.OnGuildJoin and (not pending or not pending.reported) then
         if pending then pending.reported = true end
-        local reported = addon.OnGuildJoin(character, ownerClub, owner)
+        local reported = addon.OnGuildJoin(character, ownerClub, owner, key)
         if pending and reported == false then
             pending.reported = nil
             return
         end
-        if not ownsJoin(owner, ownerClub, ownerQueue, pending) then return end
+        if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
     end
     for previous, timestamp in pairs(recent) do
         if now - timestamp >= 30 then recent[previous] = nil end
@@ -779,9 +780,13 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         local left = guildLeave and message:match(guildLeave)
         if joined then
             addNewcomer(joined)
-        elseif left and currentGuild() then
+        elseif left then
+            local owner = currentGuild()
+            if not owner then return end
+            local ownerClub, ownerQueue = guildClub, queue
             local name = characterName(left)
-            discardDeparted(model and model.NameKey(name) or name)
+            local key = model and model.NameKey(name) or name
+            if ownsNewcomerQueue(owner, ownerClub, ownerQueue) then discardDeparted(key) end
         else
             local invited = guildInvite and characterName(message:match(guildInvite))
             if invited and addon.OnGuildInviteConfirmed then
