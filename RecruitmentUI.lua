@@ -22,7 +22,7 @@ local function detailCapacity(frame, candidateView)
     return height and math.max(detailRowsPerPage, math.floor((height - detailListTop - reservedBelow) / (detailRowStep + 2)))
         or detailRowsPerPage
 end
-local whisperHeight, announcementHeight = 316, 378
+local whisperHeight, announcementHeight = 316, 410
 local statisticsHeight = 380
 local compactWidth, compactHeight = 328, 106
 local iconSize = 34
@@ -285,9 +285,11 @@ local function syncGuild()
         state.lastKnownGuildKey = guildKey
     end
     local model = Model.New(settings)
+    if state.model ~= previousModel then return nil end
     state.guild, state.guildKey, state.model = guild, guildKey, model
     state.session = sessionFromSettings(settings, guild)
     state.settings, state.pendingDrafts, state.selection = settings, {}, nil
+    state.blockedPage = 1
     state.search, state.status, state.candidatesAt, state.scan, state.page = nil, nil, nil, nil, 1
     state.candidateScope = nil
     state.outbound, state.inviteAt = nil, nil
@@ -477,6 +479,27 @@ local function paintPreview(control, message, reason, revision)
     return state.refreshRevision == revision
 end
 
+local function paintBlockedContacts()
+    if not panel.blockedView:IsShown() then return end
+    local model = state.model
+    local names = model:GetBlockedContacts()
+    if state.model ~= model then return end
+    local rows = panel.blockedRows
+    local pages = math.max(1, math.ceil(#names / #rows))
+    state.blockedPage = math.min(state.blockedPage or 1, pages)
+    local first = (state.blockedPage - 1) * #rows
+    panel.blockedEmpty:SetShown(#names == 0)
+    panel.blockedPages:SetText(state.blockedPage .. " / " .. pages)
+    panel.blockedPrevious:SetEnabled(state.blockedPage > 1)
+    panel.blockedNext:SetEnabled(state.blockedPage < pages)
+    for index, row in ipairs(rows) do
+        local name = names[first + index]
+        row.remove.target = name
+        row.name:SetText(name or "")
+        row:SetShown(name ~= nil)
+    end
+end
+
 local function refresh()
     if not panel or not state.model then return end
     local revision = (state.refreshRevision or 0) + 1
@@ -630,6 +653,10 @@ local function refresh()
     local publicSample, publicError = state.model:RenderAnnouncement(state.guild, publicText)
     if not paintPreview(panel.announcementPreview, publicSample, publicError, revision) then return end
     local publicSaved, publicDefault = state.model:GetAnnouncementTemplate(), state.model:GetDefaultAnnouncement()
+    local replyChoice = state.model:GetAnnouncementReplyChoice()
+    panel.announcementReplies:SetChecked(replyChoice == true
+        or (replyChoice == nil and publicSample ~= nil and Model.AnnouncementRequestsPlus(publicSample)))
+    panel.announcementRepliesAuto:SetEnabled(replyChoice ~= nil)
     panel.saveAnnouncement:SetEnabled(publicSample ~= nil and publicText ~= publicSaved)
     panel.resetAnnouncement:SetEnabled(publicText ~= publicDefault or publicSaved ~= publicDefault)
     panel.generalNotice:SetText(state.announcementNotice or "")
@@ -652,9 +679,14 @@ local function refresh()
     panel.finish:SetEnabled(selected ~= nil and (not isCandidate or isAvailable(selected)))
     panel.primary:SetShown(selected ~= nil)
     panel.finish:SetShown(selected ~= nil)
+    panel.blockContact.target = selected and selected.name
+    panel.blockContact:SetShown(selected ~= nil and state.guild ~= nil)
     local command = not isCandidate and selected and not directInvite and ("/ginvite " .. selected.name) or ""
     if panel.command:GetText() ~= command then panel.command:SetText(command) end
     panel.command:SetShown(command ~= "")
+    panel.status:SetWidth(panel.workspace and panel:GetWidth() - (command ~= "" and 175 or 36)
+        or (command ~= "" and 257 or detailListWidth))
+    paintBlockedContacts()
     if paintSession then paintSession() end
 end
 
@@ -960,9 +992,11 @@ local function prepare()
     if not guild or not name then refresh() return end
     local guildKey = state.guildKey
     local model, session, tab, scope = state.model, state.session, state.tab, state.candidateScope
+    local key = Model.NameKey(name)
     local function selectionIsCurrent()
         return state.model == model and state.session == session
             and state.selection == name and state.tab == tab and state.candidateScope == scope
+            and not model:IsContactKeyBlocked(key)
     end
     local function stillSelected()
         return ownsGuild(guildKey) and selectionIsCurrent()
@@ -988,7 +1022,7 @@ local function prepare()
             return cleanString(edit:GetChatType())
         end)
         if not stillSelected() then return end
-        local record = { edit = edit, kind = kind, text = text }
+        local record = { edit = edit, kind = kind, text = text, recipient = key, guildKey = guildKey }
         if not verified or not kind or not stageManualEdit(record, active, selectionIsCurrent) then
             if selectionIsCurrent() then display(L("Введи команду в игровом чате: /ginvite ") .. name) end
             return
@@ -1017,7 +1051,7 @@ local function prepare()
     local allowed, reason = model:CanContact(name, now(), runtimeClock())
     if not stillSelected() then return end
     if not allowed then display(reason) return end
-    local expectedKey = Model.NameKey(name)
+    local expectedKey = key
     local pending = pendingFor(expectedKey, nil, runtimeClock())
     if pending then
         display(L("Подожди подтверждения предыдущей лички этому игроку."))
@@ -1082,6 +1116,29 @@ local function finish()
     refresh()
 end
 
+local function blockSelected(control)
+    local target, tab = control.target, state.tab
+    if not target or not panel.detailsView:IsShown() then return end
+    local guild, name = actionSelection()
+    if not guild or name ~= target then return end
+    local model, guildKey = state.model, state.guildKey
+    local timestamp, elapsed = now(), runtimeClock()
+    local key = Model.NameKey(name)
+    local function ownsTarget()
+        return ownsSettings(model, guildKey) and control.target == target and state.selection == target
+            and state.tab == tab and panel.detailsView:IsShown()
+    end
+    if not model:BlockContact(name, timestamp, elapsed, ownsTarget) then return end
+    local draft = state.manualEdit
+    if draft and (draft.recipient or draft.target) == key and draft.guildKey == guildKey then cancelManualEdit() end
+    if state.model ~= model then return end
+    if tab == "replies" and state.selection == target then panel.command:ClearFocus() end
+    if state.model ~= model then return end
+    if state.selection == target and state.tab == tab then state.selection = nil end
+    display(L("%s добавлен в исключения."):format(name))
+    refresh()
+end
+
 local function chatIsActive()
     local active = Draft.GetActiveReader()
     return active and active() ~= nil
@@ -1114,10 +1171,14 @@ local function ownsRunningSession(session, guildKey)
     return ownsGuild(guildKey) and state.session == session and session.running
 end
 
-local function canSendRecruitmentChat(session, guildKey, model, elapsed)
-    if Draft.IsChatLocked() or not ownsGuild(guildKey) or Draft.IsChatLocked() then return false end
+local function ownsChatSession(session, guildKey, model, elapsed)
     return state.guildKey == guildKey and state.session == session and state.model == model and session.running
         and (not state.locationReadyAt or elapsed >= state.locationReadyAt)
+end
+
+local function canSendRecruitmentChat(session, guildKey, model, elapsed)
+    if Draft.IsChatLocked() or not ownsGuild(guildKey) or Draft.IsChatLocked() then return false end
+    return ownsChatSession(session, guildKey, model, elapsed)
 end
 
 local function invokeChat(send, request, message, kind, target)
@@ -1135,21 +1196,26 @@ local function sendAnnouncement(channel)
     if not ownsRunningSession(session, guildKey) then return end
     local send = whisperAPI()
     if type(send) ~= "function" then return end
-    local message, err = model:RenderAnnouncement(state.guild)
+    local template, choice = model:GetAnnouncementTemplate(), model:GetAnnouncementReplyChoice()
+    local message, err = model:RenderAnnouncement(state.guild, template)
     if not message then
         state.announcementInvalid = true
         announcementNotice(err)
         return
     end
-    -- Require the same General channel after the lock check before reserving a send.
+    -- Check General again after the guild and lock reads. The lookup can trigger
+    -- guild or zone changes, so verify ownership before reserving the interval.
     if Draft.IsChatLocked() or generalChannel() ~= channel
-        or not canSendRecruitmentChat(session, guildKey, model, elapsed) then return end
+        or not canSendRecruitmentChat(session, guildKey, model, elapsed)
+        or generalChannel() ~= channel or not ownsGuild(guildKey)
+        or not ownsChatSession(session, guildKey, model, elapsed) then return end
+    if model:GetAnnouncementTemplate() ~= template or model:GetAnnouncementReplyChoice() ~= choice then return end
     if not model:ReserveAnnouncement(timestamp, elapsed) then return end
 
     local receipt = {
         message = message, channel = channel, model = model, guildKey = guildKey,
         expires = elapsed + chatEchoLifetime,
-        acceptsShortReplies = Model.AnnouncementRequestsPlus(model:GetAnnouncementTemplate()),
+        acceptsShortReplies = choice == true or (choice == nil and Model.AnnouncementRequestsPlus(message)),
     }
     state.publicSend, state.lastUnconfirmedPost = receipt, receipt
     local ok = invokeChat(send, receipt, message, "CHANNEL", tostring(channel))
@@ -1199,7 +1265,7 @@ local function sendWhisper(name)
     end
     local attempt, reason = model:BeginWhisper(name, timestamp, elapsed)
     if (scope.zone and currentZone() ~= scope.zone) or not canSendRecruitmentChat(session, guildKey, model, elapsed)
-        or state.candidateScope ~= scope then
+        or state.candidateScope ~= scope or (attempt and model:IsContactKeyBlocked(attempt.key)) then
         if attempt then model:ResolveWhisper(attempt, false) end
         return
     end
@@ -1226,9 +1292,13 @@ end
 
 local function sendInvite(name)
     local token = { model = state.model, session = state.session }
+    local guildKey, key = state.guildKey, Model.NameKey(name)
+    local invite = inviteAPI()
+    if not ownsGuild(guildKey) or state.model ~= token.model or state.session ~= token.session
+        or token.model:IsContactKeyBlocked(key) then return end
     local previous = state.invokingInvite
     state.invokingInvite = token
-    local ok = pcall(inviteAPI(), name)
+    local ok = pcall(invite, name)
     state.invokingInvite = previous
     if token.blocked then return end
     local elapsed = runtimeClock()
@@ -1248,15 +1318,18 @@ local function primaryAction()
         local guild, name = actionSelection()
         if not guild or not name then return end
         local model, guildKey = state.model, state.guildKey
+        local key = Model.NameKey(name)
         if hasInvitePermission() == false then
             display(L("У твоего ранга нет права приглашать в гильдию."))
             return
         end
         local replies = model:GetReplies(now(), runtimeClock())
-        if not ownsGuild(guildKey) or state.model ~= model or state.selection ~= name or state.tab ~= "replies" then return end
+        if not ownsGuild(guildKey) or state.model ~= model or state.selection ~= name or state.tab ~= "replies"
+            or model:IsContactKeyBlocked(key) then return end
         for _, entry in ipairs(replies) do
             if entry.name == name then
                 panel.command:SetText("/ginvite " .. name)
+                if state.model ~= model or state.selection ~= name or model:IsContactKeyBlocked(key) then return end
                 panel.command:SetFocus()
                 panel.command:HighlightText()
                 display(L("Скопируй Ctrl+C. Нажми Esc, открой чат, вставь Ctrl+V и отправь Enter."))
@@ -1270,13 +1343,15 @@ local function primaryAction()
     local guild, name = actionSelection()
     if not guild or not name then return end
     local model, guildKey = state.model, state.guildKey
+    local key = Model.NameKey(name)
     if hasInvitePermission() ~= true then
         display(L("У твоего ранга нет права приглашать в гильдию."))
         return
     end
     if combatLocked() then display(L("Приглашение доступно после боя.")) return end
     local replies = model:GetReplies(now(), runtimeClock())
-    if not ownsGuild(guildKey) or state.model ~= model or state.selection ~= name or state.tab ~= "replies" then return end
+    if not ownsGuild(guildKey) or state.model ~= model or state.selection ~= name or state.tab ~= "replies"
+        or model:IsContactKeyBlocked(key) then return end
     for _, reply in ipairs(replies) do
         if reply.name == name and not reply.inviteAttempted then
             sendInvite(reply.name)
@@ -1794,7 +1869,8 @@ resizePanel = function(rowCount, candidateView)
     if panel.settingsView:IsShown() then
         height = panel.workspace and 369
             or panel.settingsHeight + (panel.advancedView:IsShown() and panel.advancedHeight or 0)
-    elseif panel.generalView:IsShown() then height = panel.workspace and 378 or announcementHeight
+    elseif panel.generalView:IsShown() then height = panel.workspace and 394 or announcementHeight
+    elseif panel.blockedView:IsShown() then height = 362
     elseif panel.statisticsView:IsShown() then height = panel.workspace and 400 or statisticsHeight
     elseif panel.whisperView:IsShown() then height = panel.workspace and 301 or whisperHeight
     elseif panel.detailsView:IsShown() then
@@ -1826,14 +1902,15 @@ resizePanel = function(rowCount, candidateView)
         addon.ResizeGuildWorkspace(panel.workspace, "recruitment", panel)
     end
     if not listBottom or panel.currentHeight ~= height then return end
-    for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.command }) do
+    for _, item in ipairs({ panel.preview, panel.status, panel.primary, panel.finish, panel.blockContact, panel.command }) do
         item:ClearAllPoints()
     end
     panel.preview:SetPoint("TOPLEFT", 18, -listBottom - 8)
     panel.status:SetPoint("TOPLEFT", 18, -statusTop)
     panel.primary:SetPoint("TOPLEFT", 18, -buttonsTop)
     panel.finish:SetPoint("TOPLEFT", 158, -buttonsTop)
-    panel.command:SetPoint("TOPLEFT", 281, -buttonsTop)
+    panel.blockContact:SetPoint("TOPLEFT", 281, -buttonsTop)
+    panel.command:SetPoint("TOPRIGHT", -18, -statusTop)
 end
 
 local function updateVisibleStatus(self, elapsed)
@@ -1990,11 +2067,12 @@ local function showView(tab, request)
         { panel.settingsView, tab == nil }, { panel.detailsView, isDetails },
         { panel.generalView, tab == "general" }, { panel.statisticsView, tab == "statistics" },
         { panel.whisperView, tab == "whisper" },
+        { panel.blockedView, tab == "blocked" },
     }) do
         view[1]:SetShown(view[2])
         if state.navigation ~= request then return false end
     end
-    local active = (isDetails or tab == "statistics" or panel.workspace) and tab or "settings"
+    local active = tab == "blocked" and "settings" or (isDetails or tab == "statistics" or panel.workspace) and tab or "settings"
     for name, control in pairs(panel.navigation) do
         control.selected = name == active
         tintButton(control, false)
@@ -2004,6 +2082,7 @@ local function showView(tab, request)
         setTab(tab)
     else
         resizePanel()
+        if state.navigation == request and tab == "blocked" then paintBlockedContacts() end
         if state.navigation == request and (tab == "general" or tab == "statistics") then paintSession() end
     end
     if tab == "statistics" and state.navigation == request and addon.RequestPersonalGuildInvites then
@@ -2128,14 +2207,15 @@ local function activateCompact(request)
                     return
                 end
                 local reply = model:GetReplies(now(), runtimeClock())[1]
+                local key = reply and Model.NameKey(reply.name)
                 if not ownsGuild(guildKey) or model ~= state.model or not bar:IsShown() then return end
-                if reply then
+                if reply and not model:IsContactKeyBlocked(key) then
                     local generation = bar.commandGeneration + 1
                     bar.commandGeneration = generation
                     bar.commandReply, bar.commandModel = reply.name, model
                     local function ownsCommand()
                         return bar.commandGeneration == generation and bar.commandModel == model
-                            and state.model == model and bar:IsShown()
+                            and state.model == model and bar:IsShown() and not model:IsContactKeyBlocked(key)
                     end
                     bar.summary:Hide()
                     bar.summaryButton:Hide()
@@ -2338,6 +2418,44 @@ local function build()
     local general = view()
     general:Hide()
     panel.generalView = general
+    local blocked = view()
+    blocked:Hide()
+    panel.blockedView = blocked
+    label(blocked, "Список «Не писать»", 16, "TOPLEFT", 18, -109)
+    button(blocked, "Настройки", 120, 282, -101, function() showView("settings") end)
+    panel.blockedEmpty = label(blocked, "Список исключений пуст.", 14, "TOPLEFT", 18, -153)
+    panel.blockedRows = {}
+    for index = 1, 6 do
+        local row = CreateFrame("Frame", nil, blocked)
+        row:SetPoint("TOPLEFT", 18, -140 - (index - 1) * 29)
+        row:SetSize(384, 27)
+        row.name = label(row, "", 14, "LEFT", 0, 0)
+        row.name:SetWidth(221)
+        row.name:SetMaxLines(1)
+        row.remove = button(row, "Снова разрешить", 154, 230, 0, function(control)
+            local target, model, guildKey = control.target, state.model, state.guildKey
+            if not target or not panel.blockedView:IsShown() then return end
+            local function ownsTarget()
+                return ownsSettings(model, guildKey) and control.target == target and panel.blockedView:IsShown()
+            end
+            if model:UnblockContact(target, ownsTarget) and state.model == model then refresh() end
+        end)
+        row:Hide()
+        panel.blockedRows[index] = row
+    end
+    local function changeBlockedPage(step)
+        local arrow = step < 0 and panel.blockedPrevious or panel.blockedNext
+        if not arrow:IsEnabled() then return end
+        state.blockedPage = state.blockedPage + step
+        paintBlockedContacts()
+    end
+    blocked:EnableMouseWheel(true)
+    blocked:SetScript("OnMouseWheel", function(_, delta)
+        if delta ~= 0 then changeBlockedPage(delta < 0 and 1 or -1) end
+    end)
+    panel.blockedPrevious = button(blocked, "‹", 26, 18, -323, function() changeBlockedPage(-1) end)
+    panel.blockedPages = label(blocked, "", 13, "TOPLEFT", 52, -330)
+    panel.blockedNext = button(blocked, "›", 26, 108, -323, function() changeBlockedPage(1) end)
     local statistics = view()
     statistics:Hide()
     panel.statisticsView = statistics
@@ -2600,6 +2718,11 @@ local function build()
         resizePanel()
     end)
     panel.advancedToggle.indicator = label(panel.advancedToggle, "+", 14, "RIGHT", -8, 0)
+    panel.openBlocked = button(settingsView, "Список «Не писать»", 144, 258, -menuEnd - 8, function()
+        state.blockedPage = 1
+        showView("blocked")
+    end)
+    panel.openBlocked.standaloneY = -menuEnd - 8
     local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
         local title = label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
         local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
@@ -2714,17 +2837,30 @@ local function build()
     panel.announcementPreview = label(general, "", 14, "TOPLEFT", 18, -280)
     panel.announcementPreview:SetWidth(384)
     panel.announcementPreview:SetMaxLines(3)
+    panel.announcementReplies, panel.announcementRepliesCaption = checkOption(general, "Принимать «+» из Общего", 18, -321, 275)
+    local function setAnnouncementReplyChoice(choice)
+        local model, guildKey, locale = state.model, state.guildKey, panel.announcementLocale
+        if ownsSettings(model, guildKey) and panel.generalView:IsShown() and Locale.MessageLocale() == locale then
+            model:SetAnnouncementReplyChoice(choice)
+        end
+        if state.model == model then refresh() end
+    end
+    panel.announcementReplies:SetScript("OnClick", function(self) setAnnouncementReplyChoice(self:GetChecked() == true) end)
+    panel.announcementRepliesAuto = button(general, "Авто", 96, 306, -321, function() setAnnouncementReplyChoice(nil) end)
+    tooltip(panel.announcementReplies, "Принимать «+» из Общего", function()
+        return L("Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление.")
+    end)
     panel.generalPreviewSurface = previewSurface(general, -220)
     panel.generalPreviewHeading = label(general, "Предпросмотр", 15, "TOPLEFT", 18, -220)
     panel.generalPreviewHeading:Hide()
     panel.announcementLength = label(general, "", 13, "TOPLEFT", 18, -275)
     panel.announcementLength:Hide()
-    panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -330)
+    panel.announcementHistory = label(general, "", 13, "TOPLEFT", 18, -362)
     panel.announcementHistory:SetWidth(282)
     panel.announcementHistory:SetMaxLines(1)
     panel.announcementHistory:SetTextColor(0.68, 0.76, 0.80)
-    panel.saveAnnouncement = button(general, "Сохранить", 96, 306, -324, saveAnnouncement, true)
-    panel.generalNotice = label(general, "", 13, "TOPLEFT", 18, -348)
+    panel.saveAnnouncement = button(general, "Сохранить", 96, 306, -356, saveAnnouncement, true)
+    panel.generalNotice = label(general, "", 13, "TOPLEFT", 18, -380)
     panel.generalNotice:SetWidth(280)
     panel.generalNotice:SetMaxLines(2)
     panel.settingsEditors = {
@@ -2808,6 +2944,10 @@ local function build()
     panel.status:SetMaxLines(2)
     panel.primary = button(details, "Пригласить", 134, 18, -382, primaryAction, true)
     panel.finish = button(details, "Закрыть отклик", 117, 158, -382, finish)
+    panel.blockContact = button(details, "Не писать", 121, 281, -382, blockSelected)
+    tooltip(panel.blockContact, "Не писать", function()
+        return L("Исключить из рассылки и убрать из очереди откликов. Отменить можно в списке «Не писать».")
+    end)
     panel.command = input(details, 121, 281, -382, 145)
     panel.command:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
     panel.command:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -2869,7 +3009,7 @@ local function arrangeRecruitment(workspace)
         topLeft(control, workspace and 18 + (index - 1) * (tabWidth + 6) or control.tabX, -8 - inset)
     end
     for _, view in ipairs({ panel.settingsView, panel.detailsView, panel.whisperView,
-        panel.generalView, panel.statisticsView }) do
+        panel.generalView, panel.statisticsView, panel.blockedView }) do
         view:ClearAllPoints()
         view:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -inset)
         view:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT")
@@ -2940,8 +3080,8 @@ local function arrangeRecruitment(workspace)
         position(caption, view, 18, public and -215 or -110, 18, y)
         position(set, view, 18, public and -232 or -165, 18, y - 25)
         position(reset, view, public and 278 or 176, public and -211 or -240, 18, y - 101)
-        position(save, view, 306, public and -324 or -240, 149, y - 101)
-        position(notice, view, 18, public and -348 or -275, 18, y - 132)
+        position(save, view, 306, public and -356 or -240, 149, y - 101)
+        position(notice, view, 18, public and -380 or -275, 18, y - (public and 163 or 132))
         position(preview, view, 18, public and -280 or -186, rightX + 14, y - 44)
         position(heading, view, 18, y, rightX + 14, y - 14)
         editor:SetWidth(workspace and leftWidth or 379)
@@ -2977,7 +3117,10 @@ local function arrangeRecruitment(workspace)
         position(interval, general, 118 + (index - 1) * 72, -134, rightX + (index - 1) * (intervalWidth + 6), -139)
     end
     position(panel.announcementCountdown, general, 18, -178, 18, -141)
-    position(panel.announcementHistory, general, 18, -330, 18, -169)
+    position(panel.announcementHistory, general, 18, -362, 18, -169)
+    position(panel.announcementReplies, general, 18, -321, 18, -333)
+    position(panel.announcementRepliesCaption, general, 48, -328, 48, -340)
+    position(panel.announcementRepliesAuto, general, 306, -321, leftWidth - 78, -333)
     panel.announcementCountdown:SetWidth(workspace and leftWidth or 384)
     panel.announcementHistory:SetWidth(workspace and leftWidth or 282)
     panel.announcementRule:ClearAllPoints()
@@ -3017,6 +3160,7 @@ local function arrangeRecruitment(workspace)
     position(panel.zone, settings, 225, -127, 225, -137)
     position(panel.zoneCaption, settings, 255, -134, 255, -144)
     position(panel.repeatHeading, settings, 18, -155, 18, -175)
+    position(panel.openBlocked, settings, 258, panel.openBlocked.standaloneY, 18 + columnWidth - 144, -229)
     local repeatWidth = (columnWidth - 4 * (#repeatChoices - 1)) / #repeatChoices
     for index, choice in ipairs(repeatChoices) do
         local control = panel.repeatButtons[choice[1]]
@@ -3415,14 +3559,19 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
         if sender and (sender == key or sender == realmKey) then return end
         local elapsed = runtimeClock()
         local timestamp = now()
-        if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
-        local reply, result, entry = model:RecordReply(name, message, timestamp, session.running, elapsed)
+        local function ownsReply()
+            return ownsGuild(guildKey) and state.model == model and state.session == session
+        end
+        if not ownsReply() then return end
+        local reply, result, entry = model:RecordReply(name, message, timestamp, session.running, elapsed, ownsReply)
+        if (reply or result) and not ownsReply() then return end
         if reply then
             local guid = cleanString(select(10, ...))
             if guid and guid:match("^Player%-%d+%-%x+$") and type(GetPlayerInfoByGUID) == "function" then
                 local ok, class, classFile, _, _, _, _, _, level = pcall(GetPlayerInfoByGUID, guid)
-                if not ownsGuild(guildKey) or state.model ~= model or state.session ~= session then return end
+                if not ownsReply() then return end
                 if ok then model:UpdateReplyCharacter(entry, { level = level, class = class, classFile = classFile }) end
+                if state.model ~= model or state.session ~= session then return end
             end
             display(L("Новый отклик от ") .. reply.name .. ".")
             if not forever or state.settings.inviteOnReply then

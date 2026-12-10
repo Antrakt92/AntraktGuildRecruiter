@@ -1462,4 +1462,150 @@ do
     equal(replies:GetReplies(now + 2)[1].name, "Later Reply", "stored wall time still orders replies without a live clock")
 end
 
+do
+    local replies = Model.New({})
+    assert(replies:RecordWhisper("Width Consent", now))
+    local reply = assert(replies:RecordReply("Width Consent", "ＧＩＮＶ。", now + 1))
+    equal(reply.message, "ＧＩＮＶ。", "display original reply")
+    equal(replies:RecordReply("Width Consent", "ＤＯＮ’Ｔ invite me！", now + 2), nil, "fullwidth refusal")
+    equal(replies:GetReplyCount(now + 2), 0, "normalized refusal closes prior consent")
+    assert(replies:RecordWhisper("Width Plus", now))
+    assert(replies:RecordReply("Width Plus", "　＋！　", now + 1))
+    equal(replies:RecordReply("No Public Context", "请邀请我加入公会。", now + 1, true), nil,
+        "explicit guild invitation requires recruitment context")
+    assert(replies:ReserveAnnouncement(now))
+    replies:ConfirmAnnouncement(now, false)
+    equal(replies:RecordReply("No Public Prompt", "＋", now + 1, true), nil,
+        "fullwidth plus requires the public prompt")
+    equal(replies:RecordReply("Public Disabled", "請邀請我加入公會。", now + 1, false), nil,
+        "explicit guild invitation requires an eligible announcement source")
+    for index, phrase in ipairs({
+        "invÍtame a la hermandad", "lade mich in die gilde ein", "Invite-moi dans la guilde",
+        "invitami nella gilda", "me convide para a guilda", "길드에 초대해 주세요",
+        "请邀请我加入公会。", "請邀請我加入公會！",
+    }) do
+        assert(replies:RecordReply("Localized " .. index, phrase, now + 1, true), phrase)
+    end
+    local consentCount = replies:GetReplyCount(now + 1)
+    equal(replies:RecordReply("Localized 7", "请不要邀请我加入公会。", now + 2, true), nil,
+        "explicit localized withdrawal is not an invitation")
+    equal(replies:GetReplyCount(now + 2), consentCount - 1, "localized withdrawal dismisses prior consent")
+    for index, phrase in ipairs({
+        "ｇｉｎｖ？", "＋， потом", "no, invítame a la hermandad", "invítame al grupo",
+        "invite-moi dans le groupe", "请邀请我加入队伍",
+    }) do
+        equal(replies:RecordReply("Not Consent " .. index, phrase, now + 1, true), nil, phrase)
+    end
+    equal(replies:RecordReply("Stale Consent", "请邀请我加入公会。", now + day, true), nil,
+        "explicit guild invitations expire")
+    assert(replies:ReserveAnnouncement(now + day))
+    replies:ConfirmAnnouncement(now + day, true)
+    assert(replies:RecordReply("Public Width Plus", "＋", now + day + 1, true))
+end
+
+do
+    local settings = { contactInterval = "day", blockedContacts = { legacy = "  Zed-Last ", bad = "/cmd", badValue = false } }
+    local model = Model.New(settings)
+    assert(model:IsContactBlocked("ZED LAST"))
+    assert(model:RecordWhisper("Anna-Last", now, 100))
+    assert(model:RecordReply("Anna Last", "ginv", now + 1, false, 101))
+    equal(model:BlockContact("Anna Last", now + 2, 102, function() return false end), nil,
+        "profile switch cancels permanent block")
+    equal(model:GetReplyCount(now + 2, 102), 1, "cancelled block keeps reply")
+    assert(model:BlockContact(" Anna-Last ", now + 2, 102))
+    equal(table.concat(model:GetBlockedContacts(), "/"), "Anna Last/Zed Last", "clean stable alphabetical list")
+    equal(model:GetReplyCount(now + 2, 102), 0, "block closes pending consent")
+    equal(model:GetStatistics(now + 2, 102).whispers, 1, "block retains recorded contact stats")
+    local reloaded = Model.New(settings)
+    assert(reloaded:IsContactBlocked("ANNA LAST"))
+    equal(reloaded:BeginWhisper("anna-last", now + 2 * day), nil, "block outlives repeat interval")
+    local separate = Model.New({})
+    assert(separate:CanContact("Anna Last", now + 2 * day))
+    assert(reloaded:ReserveAnnouncement(now + 2 * day))
+    reloaded:ConfirmAnnouncement(now + 2 * day, true)
+    equal(reloaded:RecordReply("Zed Last", "+", now + 2 * day + 1, true), nil, "block also stops public consent")
+    equal(reloaded:UnblockContact("anna-last", function() return false end), nil, "stale unblock is ignored")
+    assert(reloaded:UnblockContact("anna-last"))
+    equal(reloaded:GetReplyCount(now + 2 * day + 1), 0, "unblock does not resurrect discarded reply")
+    equal(reloaded:CanContact("Anna Last", now + 3), nil, "unblock keeps previous repeat interval")
+    assert(reloaded:RecordWhisper("Anna Last", now + 2 * day + 1))
+    assert(reloaded:RecordReply("Anna Last", "ginv", now + 2 * day + 2))
+    local alias = Model.New({
+        history = {
+            ["Old Reply"] = { name = "Old Reply", contactedAt = now, time = now + 1,
+                status = "pending", message = "ginv" },
+        },
+        blockedContacts = { ["old reply"] = "Old Reply" },
+    })
+    assert(alias:UnblockContact("Old Reply"))
+    equal(alias:GetReplyCount(now + 2), 0, "unblocking before the first history read cannot revive a saved alias reply")
+end
+
+do
+    local savedDB = GuildWelcomeForeverDB
+    GuildWelcomeForeverDB = {}
+    local settings = {}
+    local profile = Model.New(settings)
+    assert(namespace.Localization.SetMessageLanguage("enUS"))
+    equal(profile:GetAnnouncementReplyChoice(), nil, "new plus preference defaults to auto")
+    assert(profile:SetAnnouncementReplyChoice(false))
+    assert(namespace.Localization.SetMessageLanguage("ruRU"))
+    equal(profile:GetAnnouncementReplyChoice(), nil, "separate choice per message language")
+    assert(profile:SetAnnouncementReplyChoice(true))
+    profile = Model.New(settings)
+    equal(profile:GetAnnouncementReplyChoice(), true, "opt-in survives reload")
+    assert(namespace.Localization.SetMessageLanguage("enUS"))
+    equal(profile:GetAnnouncementReplyChoice(), false, "opt-out survives reload")
+    equal(profile:SetAnnouncementReplyChoice("false"), nil, "invalid preferences ignored")
+    assert(profile:SetAnnouncementReplyChoice(nil))
+    equal(profile:GetAnnouncementReplyChoice(), nil, "reset reinstates auto-detection")
+    GuildWelcomeForeverDB = savedDB
+end
+
+do
+    local settings = {}
+    local model = Model.New(settings)
+    assert(model:RecordWhisper("Owned Reply", now))
+    equal(model:RecordReply("Owned Reply", "ginv", now + 1, false, nil, function() return false end), nil,
+        "lost ownership cannot queue consent for a detached guild")
+    assert(model:RecordReply("Owned Reply", "ginv", now + 1))
+    local _, withdrawal = model:RecordReply("Owned Reply", "no", now + 2, false, nil, function() return false end)
+    equal(withdrawal, nil, "lost ownership cannot report a withdrawal")
+    equal(model:GetReplyCount(now + 2), 1, "lost ownership leaves the existing consent queued")
+    local function attemptedDuringCheck()
+        model:RecordInviteAttempt("Owned Reply", false)
+        return true
+    end
+    local _, staleWithdrawal = model:RecordReply("Owned Reply", "no", now + 3, false, nil, attemptedDuringCheck)
+    equal(staleWithdrawal, nil, "a newly attempted invite cannot be closed by a stale withdrawal")
+    equal(model:GetReplyCount(now + 3), 1, "a newer attempt remains queued for the game outcome")
+
+    assert(model:RecordWhisper("Reply Changed", now))
+    local function newerConsent()
+        assert(model:RecordReply("Reply Changed", "invite me", now + 4))
+        return true
+    end
+    equal(model:RecordReply("Reply Changed", "ginv", now + 4, false, nil, newerConsent), nil,
+        "an older whisper event cannot overwrite a reply accepted during ownership validation")
+    equal(settings.history["reply changed"].message, "invite me", "preserve the newer consent text")
+
+    local prior = { history = { ["public candidate"] = { name = "Public Candidate", contactedAt = now - day } } }
+    local public = Model.New(prior)
+    assert(public:ReserveAnnouncement(now))
+    public:ConfirmAnnouncement(now, true)
+    -- A short reply relies on the recent announcement because the old private contact is stale.
+    equal(public:RecordReply("Public Candidate", "+", now + 1, true, nil, function() return false end), nil,
+        "a detached public receipt cannot replace private history")
+    equal(prior.statistics, nil, "detach before initializing the historical whisper baseline")
+    equal(prior.history["public candidate"].contactedAt, now - day, "keep the existing private cooldown")
+    local function confirmNewPost()
+        assert(public:ReserveAnnouncement(now + 1801))
+        public:ConfirmAnnouncement(now + 1801, false)
+        return true
+    end
+    equal(public:RecordReply("Public Candidate", "+", now + 1, true, nil, confirmNewPost), nil,
+        "a new confirmation cannot inherit short consent from a superseded announcement")
+    equal(prior.history["public candidate"].status, nil, "superseded public evidence leaves private history intact")
+end
+
 print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")
