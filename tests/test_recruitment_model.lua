@@ -1506,7 +1506,7 @@ end
 do
     local settings = { contactInterval = "day", blockedContacts = { legacy = "  Zed-Last ", bad = "/cmd", badValue = false } }
     local model = Model.New(settings)
-    assert(model:IsContactBlocked("ZED LAST"))
+    assert(model:IsContactKeyBlocked(Model.NameKey("ZED LAST")))
     assert(model:RecordWhisper("Anna-Last", now, 100))
     assert(model:RecordReply("Anna Last", "ginv", now + 1, false, 101))
     equal(model:BlockContact("Anna Last", now + 2, 102, function() return false end), nil,
@@ -1517,7 +1517,7 @@ do
     equal(model:GetReplyCount(now + 2, 102), 0, "block closes pending consent")
     equal(model:GetStatistics(now + 2, 102).whispers, 1, "block retains recorded contact stats")
     local reloaded = Model.New(settings)
-    assert(reloaded:IsContactBlocked("ANNA LAST"))
+    assert(reloaded:IsContactKeyBlocked(Model.NameKey("ANNA LAST")))
     equal(reloaded:BeginWhisper("anna-last", now + 2 * day), nil, "block outlives repeat interval")
     local separate = Model.New({})
     assert(separate:CanContact("Anna Last", now + 2 * day))
@@ -1606,6 +1606,116 @@ do
     equal(public:RecordReply("Public Candidate", "+", now + 1, true, nil, confirmNewPost), nil,
         "a new confirmation cannot inherit short consent from a superseded announcement")
     equal(prior.history["public candidate"].status, nil, "superseded public evidence leaves private history intact")
+end
+
+do
+    local settings = {}
+    local model = Model.New(settings)
+    regionalNames = false
+    assert(model:BlockContact("Dual-Surname", now))
+    local read = RegionalUniqueNamesEnabled
+    local reads = 0
+    RegionalUniqueNamesEnabled = function()
+        reads = reads + 1
+        return reads == 1
+    end
+    local attempt = assert(model:BeginWhisper("Dual-Surname", now))
+    RegionalUniqueNamesEnabled = read
+    regionalNames = true
+    equal(attempt.key, "dual surname", "reserve exactly the key checked against exclusions")
+    equal(reads, 1, "resolve an identity once before reserving its cooldown")
+    equal(settings.history["dual-surname"], nil, "never reserve under the other, blocked key")
+    assert(model:ResolveWhisper(attempt, false))
+
+    model:SetCandidates({ { name = "Dual-Surname", level = 50, guild = "" } })
+    reads = 0
+    RegionalUniqueNamesEnabled = function()
+        reads = reads + 1
+        return false
+    end
+    local candidates = model:GetCandidates(now)
+    RegionalUniqueNamesEnabled = read
+    equal(reads, 0, "read-only candidate output reuses the already observed identity")
+    equal(candidates[1] and candidates[1].name, "Dual-Surname", "eligibility for the validated snapshot is stable")
+end
+
+do
+    local settings = {}
+    local model = Model.New(settings)
+    local key = Model.NameKey("Replay Target")
+    equal(model:RecordWhisper("Replay Target", now, nil, nil, function() return false end), nil,
+        "lost guild ownership never records an outgoing whisper")
+    equal(settings.history[key], nil, "lost guild ownership does not create a cooldown")
+    equal(settings.statistics, nil, "lost guild ownership does not initialize counters")
+    local callback = function()
+        assert(model:BlockContact("Replay Target", now))
+        return true
+    end
+    equal(model:BeginWhisper("Replay Target", now, nil, nil, callback), nil, "late exclusion cancels reservation")
+    equal(settings.history[key], nil, "late exclusion does not create a hold")
+end
+
+do
+    local settings = {}
+    local model = Model.New(settings)
+    local name, key = "Captured-Identity", "captured identity"
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() error("matched echo must not resolve the recipient again") end
+    assert(model:RecordWhisperKey(key, name, now))
+    assert(model:RecordReply("Captured Identity", "ginv", now + 1))
+    RegionalUniqueNamesEnabled = function() return false end
+    local saved = Model.New({ history = copySavedHistory(settings.history) })
+    local entries, delayed = saved:GetJournalCounts(now + 1)
+    equal(entries, 1, "keyed echo records one contact")
+    equal(delayed, 1, "keyed echo keeps one cooldown")
+    equal(saved:CanContact("Captured Identity", now + 1), nil, "the validated identity survives reload while native alias mode is unavailable")
+    equal(saved:CanContact("Captured-Identity", now + 1), true, "unrelated identity is not substituted during migration")
+    equal(saved:GetReplies(now + 1)[1].name, name, "the pending reply stays on its exact saved identity and display name")
+    local malformed = Model.New({ history = {
+        ["other player"] = { name = "Actual Player", identityKey = "other player", contactedAt = now },
+    } })
+    assert(malformed:CanContact("Other Player", now + 1))
+    assert(not malformed:CanContact("Actual Player", now + 1), "an unrelated saved key does not take over a contact")
+    RegionalUniqueNamesEnabled = read
+end
+
+do
+    local savedTime = time
+    local wall = now
+    time = function() return wall end
+    local settings = { contactInterval = "month" }
+    local model = Model.New(settings)
+    local name = "Wall Corrected Contact"
+    local shifted = now - 60 * day
+    assert(model:RecordWhisper(name, shifted, 100))
+    wall = wall + 15
+    equal(model:CanContact(name, now + 15, 115), nil, "live elapsed time remains authoritative")
+    local saved = { contactInterval = "month", history = copySavedHistory(settings.history) }
+    model = Model.New(saved)
+    equal(model:CanContact(name, now + 15, 1), nil, "server-offset recovery after reload cannot shorten the month hold")
+    local _, delayed = model:GetJournalCounts(now + 15, 1)
+    equal(delayed, 1, "statistics include the same held contact after reload")
+    model:SetCandidates({ { name = name, guild = "", level = 43 } })
+    equal(#model:GetCandidates(now + 15, 1), 0, "candidate list agrees with the hold after server recovery")
+    equal(model:CanContact(name, now + 40 * day, 2), nil, "a further server jump does not shorten the hold")
+    wall = now + 40 * day
+    equal(model:CanContact(name, shifted + 20, 2), nil, "a local forward jump does not shorten the hold")
+    wall = now + 30 * day
+    assert(model:CanContact(name, now + 30 * day, 2), "a genuine full month expires the saved hold")
+    wall = now
+    local legacy = Model.New({ contactInterval = "day", history = {
+        ["legacy clock"] = { name = "Legacy Clock", contactedAt = now - day },
+    } })
+    assert(legacy:CanContact("Legacy Clock", now), "old data still uses the wall stamp it actually recorded")
+    local uncertain = { contactInterval = "day" }
+    assert(Model.New(uncertain):BeginWhisper("Uncertain Wall Contact", shifted, 100))
+    local reloaded = Model.New({ contactInterval = "day", history = copySavedHistory(uncertain.history) })
+    wall = now + 30
+    assert(reloaded:ReserveAnnouncement(now + 30, 2))
+    reloaded:ConfirmAnnouncement(now + 30, true, 2)
+    equal(reloaded:RecordReply("Uncertain Wall Contact", "+", now + 31, true, 3), nil,
+        "server recovery cannot turn a still-held unconfirmed whisper into public consent")
+    time = savedTime
 end
 
 print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")

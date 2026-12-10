@@ -261,4 +261,38 @@ assert(worst:Accept(worst:Next(), { row("Sparse Candidate", 60) }, 1, count + 1)
 equal(worst:Next(), nil, "the next sparse sweep takes one query")
 assert(worst:Restart())
 equal(worst:Next().query, "1-60", "steady sparse scans stay coalesced")
+do
+    local owned = assert(Scan.New("1-30", 1, 30, "", { pageLimit = 3, candidateLimit = 1 }))
+    local range = owned:Next()
+    local rows = { row("Taller One", 22), row("Shorter-Two", 14) }
+    equal(owned:Accept(range, rows, 3, 10, nil, function() return false end), nil,
+        "lost ownership must not commit an otherwise valid split")
+    equal(owned:Next(), range, "lost split keeps the exact current range")
+    equal(owned:IsFresh("Taller One", 10), false, "lost search does not stage a fresh candidate")
+    equal(owned:Accept(range, {}, 1, 11, nil, function() return false end), nil, "lost opaque result cannot add a retry")
+    equal(range.unreadableAt, nil, "lost search leaves the opaque retry counter unchanged")
+    local result = assert(owned:Accept(range, rows, 3, 12, function(_, key)
+        return key == "shorter two"
+    end, function() return true end))
+    equal(result[1].name, "Shorter-Two", "cap uses the exact normalized key of each staged candidate")
+    equal(owned:IsFreshKey("shorter two", 12), true, "freshness can use a validated key without resolving it again")
+end
+
+do
+    local scan = assert(Scan.New("1-30", 1, 30, "", { candidateLimit = 1 }))
+    local range = scan:Next()
+    local entered = false
+    local newer = function()
+        if not entered then
+            entered = true
+            assert(scan:Accept(range, { row("Newer Search", 27) }, 1, 20))
+        end
+        return true
+    end
+    local older = { row("Older Search", 10), row("Another Old", 15) }
+    equal(scan:Accept(range, older, #older, 19, newer), nil, "nested newer observation cannot be replaced by older results")
+    equal(scan:IsFresh("Newer Search", 20), true, "keep only the latest committed observation")
+    equal(scan:IsFresh("Another Old", 20), false, "nested result invalidates the stage")
+end
+
 print("RecruitmentScan: bounded partitions, scoped replacement, freshness, cooldown-safe retry and cap assertions passed")
