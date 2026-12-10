@@ -11,7 +11,7 @@ local surface = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface
 local panel, guild, profile, roster, selection
 local nativeGuild = {}
 local placeNativePanel
-local classWindow, classFilter, classLevelFilter, renderClasses
+local classWindow, classFilter, classLevelFilter, activityFilter, renderClasses
 local pendingAction, actionStatus
 local windowWidth, pageTop = 956, 66
 local nativeSideInset, nativeTopInset, nativeBottomInset = 5, 28, 4
@@ -51,7 +51,8 @@ local rankFilter, journalGuild, journalRequestedAt
 local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
 local journalActivity, activityWindow, journalReadRetried, journalDispatchRetried, journalNeedsRoster, renderActivity
 local badgeWantsJournal
-local historyOffset = 0
+local historyOffset, historyLimit = 0, 100
+local activityFilters = { "За %d дн. ×", "Неактивны %d дн. ×", "Без данных · %d дн. ×" }
 local snapshotGeneration = 0
 
 local promote = { command = "/gpromote", rankStep = -1, permission = "CanGuildPromote", label = "Повышение" }
@@ -313,10 +314,13 @@ local function matchesInactive(member)
     return days > 0 and not member.protected and member.offline and member.offline >= days * 24
 end
 
-local function noteAction(action, member, now)
+local function noteAction(action, member, current, now)
     local history = profile.history
-    table.insert(history, 1, { name = member.name, action = action.label, at = now })
-    if #history > 30 then history[31] = nil end
+    table.insert(history, 1, {
+        name = member.name, action = action.label, at = now,
+        fromRank = member.rank, toRank = action.rankStep and current.rank or nil,
+    })
+    for index = #history, historyLimit + 1, -1 do history[index] = nil end
     historyOffset = 0
 end
 
@@ -339,7 +343,7 @@ local function snapshot()
             journalFenceUntil = math.max(journalFenceUntil or 0, journalLastAttemptAt + journalReplyLifetime)
         end
         guild, profile, selection, observations, knownIds, removedIds, offset = key, nil, nil, {}, {}, {}, 0
-        membershipEvents, classFilter, classLevelFilter = {}, nil, nil
+        membershipEvents, classFilter, classLevelFilter, activityFilter = {}, nil, nil, nil
         pendingAction, actionStatus, rankFilter, journalGuild = nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyOffset = nil, nil, 0
         journalForceGuild, journalForceWait = nil, nil
@@ -466,12 +470,12 @@ local function snapshot()
         updateTenure(member, saved, now)
     end
     local ranks, listed = {}, {}
-    for _, rank in pairs(ranksByOrder) do
+    for order = 1, 100 do
+        local rank = ranksByOrder[order]
         if rank and not listed[rank] then
             ranks[#ranks + 1], listed[rank] = rank, true
         end
     end
-    table.sort(ranks)
     if complete then
         if rankFilter and not listed[rankFilter] then rankFilter, offset = nil, 0 end
     end
@@ -484,7 +488,7 @@ local function snapshot()
         local confirmed = action.rankStep and current and current.order == target.order + action.rankStep
             or action == remove and not current and (complete or removedIds[target.id])
         if confirmed then
-            noteAction(action, target, now)
+            noteAction(action, target, current, now)
             actionStatus = (action == remove and L("Исключение подтверждено: ") or L("Ранг обновлён: ")) .. target.name
             pendingAction = nil
         end
@@ -755,6 +759,8 @@ local function whyUnavailable(action, member, permissions)
 end
 
 local function actionMatchesView(action, member)
+    if activityFilter and Statistics.ActivityCohort(rosterStatistics(roster), member.nativeGuid:lower(), activityFilter.days)
+        ~= activityFilter.cohort then return false end
     if action == remove and filter == "offline" then return matchesInactive(member) end
     if action == promote and filter == "promote" then return matchesPromotion(member) end
     return true
@@ -807,11 +813,12 @@ local function filterRows(permissions, statistics)
         if roster ~= checkedRoster then return end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
-        local guid = classFilter and member.nativeGuid:lower()
+        local guid = (classFilter or activityFilter) and member.nativeGuid:lower()
         local level = guid and statistics.levelByGuid[guid]
         if (not rankFilter or member.rank == rankFilter)
             and (not classFilter or (statistics.classByGuid[guid] or member.classID) == classFilter)
             and (not classLevelFilter or (level and level >= classLevelFilter.min and level <= classLevelFilter.max))
+            and (not activityFilter or Statistics.ActivityCohort(statistics, guid, activityFilter.days) == activityFilter.cohort)
             and (query == "" or (queryKey and key and key:find(queryKey, 1, true)))
             and (filter == "all" or filter == "age"
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
@@ -1078,6 +1085,18 @@ local function render()
     panel.next:SetEnabled(offset < maxOffset)
     for _, button in ipairs(panel.filters) do button:SetEnabled(filter ~= button.mode) end
     panel.rankFilter:SetText(rankFilter or L("Все ранги"))
+    panel.rankFilter:SetEnabled(checkedRoster ~= nil and #checkedRoster.ranks > 0 and (panel.readOnly or not combat))
+    panel.activityChip:SetShown(activityFilter ~= nil)
+    if activityFilter then
+        panel.activityChip:SetText(L(activityFilters[activityFilter.cohort]):format(activityFilter.days))
+        if activityFilter.cohort == 3 and total and total > statistics.loaded then
+            panel.filterHint:SetText(L("Не загружено: %d"):format(total - statistics.loaded))
+        else
+            panel.filterHint:SetText("")
+        end
+    else
+        panel.filterHint:SetText(filterHints[filter] and L(filterHints[filter]) or "")
+    end
     panel.classFilter:SetShown(classFilter ~= nil)
     if classFilter then
         local id = classFilter
@@ -1094,7 +1113,6 @@ local function render()
     local threshold = thresholds[filter]
     panel.days:SetShown(threshold ~= nil)
     panel.daysLabel:SetShown(threshold ~= nil)
-    panel.filterHint:SetText(filterHints[filter] and L(filterHints[filter]) or "")
     if threshold then
         panel.daysLabel:SetText(L(threshold.label))
         if not panel.days:HasFocus() then
@@ -1140,7 +1158,7 @@ local function prepareRowAction(button, row, mouseButton, down)
     if inCombat() then return end
     button:SetAttribute("macrotext", nil)
     if panel.page ~= "roster" or not row:IsVisible() or down or mouseButton ~= "LeftButton" or not pressed or pendingAction or guild ~= pressed.guild
-        or filter ~= pressed.filter then return end
+        or filter ~= pressed.filter or activityFilter ~= pressed.activity then return end
     if not row.member or row.member.guid ~= pressed.guid then return end
     snapshot()
     local checkedRoster = roster
@@ -1149,7 +1167,7 @@ local function prepareRowAction(button, row, mouseButton, down)
     if guild ~= pressed.guild or not current or current.name ~= pressed.name or current.order ~= pressed.order
         or current.rank ~= pressed.rank or not actionMatchesView(action, current) or whyUnavailable(action, current)
         or guildContext() ~= pressed.guild or inCombat() or roster ~= checkedRoster or pendingAction
-        or panel.page ~= "roster" or not row:IsVisible() or filter ~= pressed.filter
+        or panel.page ~= "roster" or not row:IsVisible() or filter ~= pressed.filter or activityFilter ~= pressed.activity
         or not row.member or row.member.guid ~= pressed.guid then return end
     button:SetAttribute("macrotext", "/stopmacro [combat]\n" .. action.command .. " " .. current.name)
     button.removalTarget, button.actionGuild = current, pressed.guild
@@ -1549,15 +1567,6 @@ local function openNativeGuild()
     if nativeGuildSelected(frame) then return frame end
 end
 
-local function nextRank(current)
-    if not roster then return end
-    local ranks = roster.ranks
-    for index, rank in ipairs(ranks) do
-        if current == rank then return ranks[index + 1] end
-    end
-    return ranks[1]
-end
-
 local activityLabels = { remove = "Исключил", join = "Вступил", quit = "Вышел" }
 
 local function journalCharacter(member, statistics, appearances)
@@ -1766,10 +1775,10 @@ local function buildActivity()
 end
 
 do
-    local historyTop, historyRowHeight = 35, 25
+    local historyTop, historyRowHeight = 66, 25
     local function arrangeHistoryRow(columns, width, verticalOffset)
         local left = 0
-        for index, fraction in ipairs({ 0.50, 0.27, 0.23 }) do
+        for index, fraction in ipairs({ 0.27, 0.15, 0.20, 0.20, 0.18 }) do
             local column = columns[index]
             column:ClearAllPoints()
             column:SetPoint("TOPLEFT", left + 6, verticalOffset)
@@ -1783,12 +1792,34 @@ do
         frame:SetPoint("TOPLEFT", 0, -pageTop)
         frame:SetPoint("TOPRIGHT", 0, -pageTop)
         frame:Hide()
+        frame.actions = {}
+        local x = 16
+        for _, spec in ipairs({ { "Все", 67 }, { promote.label, 110 }, { demote.label, 110 }, { remove.label, 110 } }) do
+            local action = spec[1]
+            local item = button(frame, x, -5, spec[2], action, function()
+                frame.action = action ~= "Все" and action or nil
+                historyOffset = 0
+                listView.renderHistory()
+            end)
+            item:SetTab()
+            frame.actions[action] = item
+            x = x + spec[2] + 6
+        end
+        label(frame, x + 12, -8, 58, "Имя")
+        frame.search = input(frame, x + 73, -5, 194, 128)
+        frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+        frame.search:SetScript("OnTextChanged", function()
+            if frame.resettingSearch then return end
+            historyOffset = 0
+            listView.renderHistory()
+        end)
+        frame:SetScript("OnHide", function() frame.search:ClearFocus() end)
         local header = CreateFrame("Frame", nil, frame)
-        header:SetPoint("TOPLEFT", 16, -5)
+        header:SetPoint("TOPLEFT", 16, -36)
         header:SetPoint("RIGHT", -16, 0)
         header:SetHeight(22)
         frame.headings, frame.entries = {}, {}
-        for index, key in ipairs({ "Участник", "Действие", "Когда" }) do
+        for index, key in ipairs({ "Участник", "Действие", "Предыдущий ранг", "Новый ранг", "Когда" }) do
             frame.headings[index] = label(header, 0, 0, 1, key, "GameFontNormal")
             Locale.Font(frame.headings[index], 16)
         end
@@ -1802,14 +1833,35 @@ do
     end
 
     function listView.renderHistory()
-        local frame = panel.historyView
-        local entries, now = profile and profile.history or {}, timestamp() or 0
+        local current, owner = panel, profile
+        local frame = current.historyView
+        if current.page ~= "history" or not frame:IsShown() then return end
+        local revision = (frame.revision or 0) + 1
+        frame.revision = revision
+        local function ownsRender()
+            return panel == current and profile == owner and current.page == "history" and frame.revision == revision
+        end
+        local entries, now = owner and owner.history or {}, timestamp() or 0
+        if not ownsRender() then return end
+        if frame.owner ~= owner then
+            frame.owner, frame.action, frame.resettingSearch = owner, nil, true
+            frame.search:SetText("")
+            frame.resettingSearch = nil
+            historyOffset = 0
+        end
+        for action, button in pairs(frame.actions) do button:SetEnabled(action ~= (frame.action or "Все")) end
+        local query = (readable(call(frame.search.GetText, frame.search), "string") or ""):match("^%s*(.-)%s*$")
+        local queryKey = Model.NameKey(query)
+        if not ownsRender() then return end
         local records = {}
-        for index = 1, math.min(#entries, 30) do
+        for index = 1, math.min(#entries, historyLimit) do
             local entry = entries[index]
             if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= ""
-                and type(entry.action) == "string" and integer(entry.at, 1, now) then
-                records[#records + 1] = entry
+                and type(entry.action) == "string" and integer(entry.at, 1, now)
+                and (not frame.action or frame.action == entry.action) then
+                local nameKey = queryKey and Model.NameKey(entry.name)
+                if not ownsRender() then return end
+                if query == "" or (nameKey and nameKey:find(queryKey, 1, true)) then records[#records + 1] = entry end
             end
         end
         frame.offset = historyOffset
@@ -1817,6 +1869,7 @@ do
         historyOffset = frame.offset
         local width = panel:GetWidth() - 32
         arrangeHistoryRow(frame.headings, width, -2)
+        frame.empty:SetText(L(#entries > 0 and "По выбранным фильтрам записей нет." or "Нет записей."))
         frame.empty:SetShown(#records == 0)
         for index = #frame.entries + 1, math.min(frame.capacity, #records) do
             local row = CreateFrame("Frame", nil, frame)
@@ -1826,7 +1879,7 @@ do
             background:SetAllPoints()
             Window.RowTint(background, index)
             row.columns = {}
-            for column = 1, 3 do
+            for column = 1, 5 do
                 row.columns[column] = label(row, 0, 0, 1)
                 Locale.Font(row.columns[column], 16)
             end
@@ -1838,9 +1891,11 @@ do
             if entry then
                 row:SetWidth(width)
                 arrangeHistoryRow(row.columns, width, -3)
-                row.columns[1]:SetText(entry.name)
+                row.columns[1]:SetText(readableNote(entry.name) or "—")
                 row.columns[2]:SetText(L(entry.action))
-                row.columns[3]:SetText(date("%d.%m.%Y  %H:%M", entry.at))
+                row.columns[3]:SetText(readableNote(entry.fromRank) or "—")
+                row.columns[4]:SetText(readableNote(entry.toRank) or "—")
+                row.columns[5]:SetText(date("%d.%m.%Y  %H:%M", entry.at))
             end
         end
         sizePage("history", nativeGuild.active and maximumHeight or pageTop + height)
@@ -2256,12 +2311,14 @@ end
 local function paintActivity(activity, active, inactive, unknown)
     local counts, total = { active, inactive, unknown }, active + inactive + unknown
     local width, offset = activity:GetWidth(), 0
+    local interactive = panel.readOnly or not inCombat()
     for index, value in ipairs(counts) do
         local count, segment = activity.counts[index], activity.segments[index]
         local share = total > 0 and value / total or 0
         count.value:SetText(tostring(value))
         count.share:SetText(share > 0 and ("%.1f%%"):format(share * 100) or "0%")
         count:SetShown(index ~= 3 or value > 0)
+        count:SetEnabled(value > 0 and interactive)
         segment:SetShown(share > 0)
         if share > 0 then
             segment:SetPoint("LEFT", activity.track, "LEFT", offset, 0)
@@ -2337,6 +2394,23 @@ end
 
 local showPage
 
+local function openActivityRoster(frame, section, cohort)
+    local ownerPanel = panel
+    if not ownerPanel or (inCombat() and not ownerPanel.readOnly) or not frame:IsVisible()
+        or not roster or frame.roster ~= roster then return end
+    local owner, current = guild, roster
+    if section.edit:HasFocus() then section.edit:ClearFocus() end
+    local days = section.days
+    if guildContext() ~= owner or (inCombat() and not ownerPanel.readOnly) then return end
+    if panel ~= ownerPanel or guild ~= owner or roster ~= current or frame.roster ~= current
+        or not frame:IsVisible() or section.days ~= days then return end
+    activityFilter = { days = days, cohort = cohort }
+    filter, classFilter, classLevelFilter, rankFilter, offset, selection, actionStatus = "all", nil, nil, nil, 0, nil, nil
+    rosterSort, rosterSortDescending = nil, nil
+    ownerPanel.search:SetText("")
+    showPage("roster")
+end
+
 local function openClassRoster(frame, row)
     if (inCombat() and not panel.readOnly) or not roster or row.classID == nil or frame.roster ~= roster then return end
     local owner, current, id = guild, roster, row.classID
@@ -2346,7 +2420,7 @@ local function openClassRoster(frame, row)
     panel.days:ClearFocus()
     if roster ~= current or not frame:IsShown() or row.classID ~= id
         or range.minimum ~= minimum or range.maximum ~= maximum then return end
-    filter, classFilter, rankFilter, offset, selection, actionStatus = "all", id, nil, 0, nil, nil
+    filter, classFilter, rankFilter, offset, selection, actionStatus, activityFilter = "all", id, nil, 0, nil, nil, nil
     rosterSort, rosterSortDescending = nil, nil
     classLevelFilter = (minimum > 1 or maximum < Statistics.MaxLevel) and { min = minimum, max = maximum } or nil
     panel.search:SetText("")
@@ -2539,7 +2613,16 @@ local function buildActivityPeriod(frame)
         section.presets[days] = preset
     end
     for index, caption in ipairs({ "За период", "Неактивные", "Без данных" }) do
-        local count = chartSection(section, (index - 1) * 144, -54, 138, 42)
+        local cohort = index
+        local count = CreateFrame("Button", nil, section)
+        count:SetSize(138, 42)
+        count:SetPoint("TOPLEFT", (index - 1) * 144, -54)
+        local hover = count:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(0.82, 0.70, 0.49, 0.12)
+        count:SetScript("OnClick", function(self)
+            if self:IsEnabled() then openActivityRoster(frame, section, cohort) end
+        end)
         local heading = label(count, 0, -1, 138, caption, "GameFontNormal")
         Locale.Font(heading, 15)
         count.value = label(count, 0, -16, 126, "", "GameFontNormalLarge")
@@ -2622,6 +2705,8 @@ showPage = function(page, view)
     if page ~= "recruitment" and addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(panel.pageHost) end
     if page ~= "welcome" and addon.HideEmbeddedWelcome then addon.HideEmbeddedWelcome(panel.pageHost) end
     panel.page = page
+    panel.rankMenu.cover:Hide()
+    if page ~= "history" then panel.historyView.search:ClearFocus() end
     if nativeGuild.active and page == "roster" then placeNativePanel() end
     panel.refresh:SetShown(not panel.readOnly and (not nativeGuild.active or page == "roster" or page == "statistics" or page == "journal"))
     panel.rosterView:SetShown(page == "roster")
@@ -2649,6 +2734,109 @@ function addon.ResizeGuildWorkspace(workspace, page, content)
         sizePage(page, pageTop + (content.minimumWorkspaceHeight or content:GetHeight()))
     end
 end
+function listView.buildRankMenu(frame, parent)
+    local cover = CreateFrame("Frame", nil, parent)
+    cover:SetPoint("TOPLEFT", 0, -pageTop)
+    cover:SetPoint("BOTTOMRIGHT")
+    cover:SetFrameLevel(parent:GetFrameLevel() + 8)
+    cover:EnableMouse(true)
+    cover:SetScript("OnMouseDown", function(self) self:Hide() end)
+    cover:Hide()
+
+    local menu = CreateFrame("Frame", nil, cover, "BackdropTemplate")
+    menu:SetFrameLevel(cover:GetFrameLevel() + 1)
+    menu:SetClampedToScreen(true)
+    menu:EnableMouse(true)
+    menu:SetPoint("TOPLEFT", frame.rankFilter, "BOTTOMLEFT", 0, -3)
+    Window.Style(menu)
+
+    local shown, first, cursor, options = 8, 1, 1, {}
+    local rows = {}
+    menu.cover, menu.rows = cover, rows
+    local function selectRank(option)
+        if not option or panel ~= frame or not cover:IsVisible() or frame.page ~= "roster"
+            or (not frame.readOnly and inCombat()) then return end
+        local owner, current = menu.owner, roster
+        if not current or guild ~= owner or guildContext() ~= owner or current ~= roster then cover:Hide() return end
+        cover:Hide()
+        if (not frame.readOnly and inCombat()) or panel ~= frame or frame.page ~= "roster"
+            or guild ~= owner or current ~= roster then return end
+        if option.rank then
+            local found
+            for _, rank in ipairs(current.ranks) do if rank == option.rank then found = true break end end
+            if not found then return end
+        end
+        rankFilter, offset, selection, actionStatus = option.rank, 0, nil, nil
+        render()
+    end
+    local function paint()
+        for index, row in ipairs(rows) do
+            local position = first + index - 1
+            local option = options[position]
+            row.option = option
+            row:SetShown(option ~= nil)
+            if option then
+                row:SetText((position == cursor and "> " or "") .. (option.rank or L("Все ранги")))
+            end
+        end
+    end
+    local function move(amount, scroll)
+        if scroll then
+            first = math.max(1, math.min(first + amount, #options - shown + 1))
+            cursor = math.max(first, math.min(cursor, first + shown - 1))
+        else
+            cursor = math.max(1, math.min(cursor + amount, #options))
+            first = math.min(first, math.max(1, cursor))
+            first = math.max(first, cursor - shown + 1)
+        end
+        paint()
+    end
+    local function wheel(_, delta) move(delta > 0 and -1 or 1, true) end
+    menu:EnableMouseWheel(true)
+    menu:SetScript("OnMouseWheel", wheel)
+    for index = 1, shown do
+        local row = button(menu, 4, -4 - (index - 1) * 25, 207, "", function(self) selectRank(self.option) end)
+        row:GetFontString():SetWidth(199)
+        row:GetFontString():SetMaxLines(1)
+        row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", wheel)
+        rows[index] = row
+    end
+    cover:SetScript("OnHide", function()
+        if not inCombat() then menu:EnableKeyboard(false) end
+    end)
+    menu:SetScript("OnKeyDown", function(self, key)
+        if inCombat() then return end
+        local handles = key == "UP" or key == "DOWN" or key == "ENTER" or key == "ESCAPE"
+        if not pcall(self.SetPropagateKeyboardInput, self, not handles) then return end
+        if key == "UP" then move(-1)
+        elseif key == "DOWN" then move(1)
+        elseif key == "ENTER" then selectRank(options[cursor])
+        elseif key == "ESCAPE" then cover:Hide() end
+    end)
+    function menu:Toggle()
+        if cover:IsShown() then cover:Hide() return end
+        if panel ~= frame or not roster or #roster.ranks == 0 or (not frame.readOnly and inCombat()) then return end
+        local owner, current = guild, roster
+        frame.search:ClearFocus()
+        frame.days:ClearFocus()
+        if (not frame.readOnly and inCombat()) or panel ~= frame or frame.page ~= "roster"
+            or guild ~= owner or roster ~= current then return end
+        options, cursor = { {} }, 1
+        for _, rank in ipairs(roster.ranks) do
+            options[#options + 1] = { rank = rank }
+            if rank == rankFilter then cursor = #options end
+        end
+        self.owner = guild
+        first = math.max(1, cursor - shown + 1)
+        self:SetSize(215, 8 + math.min(#options, shown) * 25)
+        paint()
+        cover:Show()
+        if not inCombat() and pcall(self.SetPropagateKeyboardInput, self, true) then self:EnableKeyboard(true) end
+    end
+    return menu
+end
+
 local function buildRosterControls(frame, rosterView)
     frame.filters = {}
     local x = 16
@@ -2657,7 +2845,7 @@ local function buildRosterControls(frame, rosterView)
         local mode = choice[1]
         local control = button(rosterView, x, -67, choice[3], choice[2], function()
             frame.days:ClearFocus()
-            filter, offset, actionStatus = mode, 0, nil
+            filter, offset, actionStatus, activityFilter = mode, 0, nil, nil
             rosterSort, rosterSortDescending = nil, nil
             render()
         end)
@@ -2795,15 +2983,23 @@ local function build(readOnly)
         self.thresholdEdit = nil
         self:ClearFocus()
     end)
-    frame.rankFilter = button(rosterView, 16, -99, 171, "Все ранги", function()
-        rankFilter, offset = nextRank(rankFilter), 0
-        render()
-    end)
+    frame.rankFilter = button(rosterView, 16, -99, 171, "Все ранги", function() frame.rankMenu:Toggle() end)
+    local rankArrow = frame.rankFilter:CreateTexture(nil, "ARTWORK")
+    rankArrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+    rankArrow:SetSize(14, 14)
+    rankArrow:SetPoint("RIGHT", -4, 0)
+    frame.rankFilter:GetFontString():SetWidth(138)
+    frame.rankFilter:GetFontString():SetMaxLines(1)
     frame.classFilter = button(rosterView, 650, -99, 151, "", function()
         classFilter, classLevelFilter, offset, selection, actionStatus = nil, nil, 0, nil, nil
         render()
     end)
     frame.classFilter:Hide()
+    frame.activityChip = button(rosterView, 421, -99, 210, "", function()
+        activityFilter, offset, selection, actionStatus = nil, 0, nil, nil
+        render()
+    end)
+    frame.activityChip:Hide()
     local searchLabel = label(rosterView, 198, -102, 44, "Имя")
     Locale.Font(searchLabel, 15)
     frame.search = input(rosterView, 247, -99, 162, 128)
@@ -2828,7 +3024,7 @@ local function build(readOnly)
     end
     frame.protection:ClearAllPoints()
     frame.protection:SetPoint("TOPRIGHT", rosterView, "TOPRIGHT", -16, -99)
-    for _, control in ipairs({ frame.rankFilter, frame.classFilter, frame.protection }) do
+    for _, control in ipairs({ frame.rankFilter, frame.classFilter, frame.activityChip, frame.protection }) do
         Locale.Font(control:GetFontString(), 15)
     end
     frame.empty = label(rosterView, 20, -156, 625)
@@ -2880,7 +3076,8 @@ local function build(readOnly)
             control:HookScript("OnMouseDown", function(self, mouseButton)
                 local member = row.member
                 self.pressed = mouseButton == "LeftButton" and member and {
-                    guild = guild, filter = filter, guid = member.guid, name = member.name, order = member.order, rank = member.rank,
+                    guild = guild, filter = filter, activity = activityFilter, guid = member.guid,
+                    name = member.name, order = member.order, rank = member.rank,
                 } or nil
             end)
             configureActionButton(control, function(self, mouseButton, down)
@@ -2912,6 +3109,7 @@ local function build(readOnly)
     frame.next:ClearAllPoints()
     frame.next:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -16, 0)
     frame.historyView = listView.buildHistory(frame)
+    frame.rankMenu = listView.buildRankMenu(frame, rosterView)
     frame.rules = listView.buildRules(frame)
     frame:SetScript("OnHide", function()
         if addon.HideEmbeddedRecruitment then addon.HideEmbeddedRecruitment(frame.pageHost) end
@@ -2929,6 +3127,7 @@ local function build(readOnly)
         if panel == frame then selection = nil end
         frame.search:ClearFocus()
         frame.days:ClearFocus()
+        frame.rankMenu.cover:Hide()
         listView.clearRuleFocus(frame.rules)
     end)
     fitRoster(frame)
@@ -3126,6 +3325,7 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
     end
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
         if event == "PLAYER_REGEN_ENABLED" then installNativeTab() end
+        if event == "PLAYER_REGEN_DISABLED" and panel then panel.rankMenu.cover:Hide() end
         updateNativeTab()
         if event == "PLAYER_REGEN_ENABLED" and panel and panel.readOnly and panel:IsShown() then
             local page, nativeFrame = panel.page, nativeGuild.active and nativeGuild.frame

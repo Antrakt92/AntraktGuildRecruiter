@@ -6,6 +6,14 @@ local now, timerClock = 1000000, 0
 local clubId, requests = 100, 0
 local locked, offline, rankAllowed = false, true, true
 local combat = false
+function methods:EnableKeyboard(enabled)
+    assert(not combat, "keyboard capture must be configured outside combat")
+    self.keyboardEnabled = enabled
+end
+function methods:SetPropagateKeyboardInput(propagate)
+    assert(not combat, "keyboard propagation must be configured outside combat")
+    self.keyboardPropagates = propagate
+end
 local logRequests, log = 0, {}
 date = os.date
 QueryGuildEventLog = function() logRequests = logRequests + 1 end
@@ -495,7 +503,20 @@ click(panel.tabs.history)
 assert(panel.historyView.shown and not panel.rosterView.shown)
 assert(panel.historyView.entries[1].columns[2].text == "Повышение")
 assert(panel.historyView.entries[2].columns[2].text == "Исключение")
+assert(panel.historyView.entries[1].columns[3].text == "Участник" and panel.historyView.entries[1].columns[4].text == "Офицер")
+assert(panel.historyView.entries[2].columns[4].text == "—")
 assert(panel.historyView.paging.text == "1–2 / 2" and not panel.historyView.scroll.shown)
+click(panel.historyView.actions["Повышение"])
+assert(panel.historyView.paging.text == "1–1 / 1" and not panel.historyView.entries[2]:IsShown())
+panel.historyView.search:SetText("неизвестный")
+panel.historyView.search.scripts.OnTextChanged()
+assert(panel.historyView.empty:IsShown() and not panel.historyView.entries[1]:IsShown())
+panel.historyView.search:SetText("СТАРЫЙ")
+panel.historyView.search.scripts.OnTextChanged()
+assert(panel.historyView.entries[1].columns[1].text == member.name)
+click(panel.historyView.actions["Все"])
+panel.historyView.search:SetText("")
+panel.historyView.search.scripts.OnTextChanged()
 click(panel.tabs.roster)
 assert(not panel.historyView.shown and panel.rosterView.shown)
 
@@ -1540,6 +1561,39 @@ do
     assert(activity.counts[1].share.text == "50.0%" and activity.counts[2].share.text == "25.0%"
         and activity.counts[3].share.text == "25.0%")
     assert(activity.segments[1].width + activity.segments[2].width + activity.segments[3].width == activity.width)
+    click(activity.counts[2])
+    assert(panel.rosterView:IsShown() and panel.activityChip:GetText() == "Неактивны 1 дн. ×")
+    assert(rowFor(panel, member.name) and not rowFor(panel, newcomer.name) and not rowFor(panel, self.name),
+        "activity inspection uses the selected one-day period instead of the roster's seven-day removal policy")
+    assert(GuildWelcomeForeverDB.guildManagement[tostring(clubId)].inactiveDays == 7)
+    local remove = assert(rowFor(panel, member.name).remove)
+    remove.scripts.OnMouseDown(remove, "LeftButton")
+    member.lastOnlineDay = 0
+    remove.scripts.PreClick(remove, "LeftButton", false)
+    assert(not remove.attributes.macrotext, "a member no longer in the clicked cohort cannot be affected from its old row")
+    member.lastOnlineDay = 1
+    click(panel.activityChip)
+    assert(rowFor(panel, newcomer.name))
+    click(panel.tabs.statistics)
+    click(activity.counts[1])
+    assert(rowFor(panel, newcomer.name) and rowFor(panel, self.name) and not rowFor(panel, member.name))
+    local getClubInfo = C_Club.GetClubInfo
+    C_Club.GetClubInfo = function() return { memberCount = #members + 2 } end
+    click(panel.tabs.statistics)
+    assert(activity.counts[3].value.text == "3")
+    click(activity.counts[3])
+    local visible = 0
+    for _, row in ipairs(panel.rows) do
+        if row:IsShown() then
+            visible = visible + 1
+            assert(row.member.nativeGuid == unreadable.guid and not row.remove.enabled)
+        end
+    end
+    assert(visible == 1 and panel.filterHint.text == "Не загружено: 2",
+        "partial roster totals account for the difference between the unknown count and the rows available to inspect")
+    C_Club.GetClubInfo = getClubInfo
+    click(panel.activityChip)
+    click(panel.tabs.statistics)
     click(activity.presets[2])
     assert(activity.counts[1].value.text == "3" and activity.counts[2].value.text == "0")
     assert(not activity.segments[2]:IsShown() and activity.segments[3]:IsShown())
@@ -2252,7 +2306,7 @@ do
     assert(journal.capacity > 12 and journal.entries[13]:IsShown(), "tall windows gain rows")
     near(journal.height, panel.height - 66)
     local history = GuildWelcomeForeverDB.guildManagement[tostring(clubId)].history
-    for index = 1, 30 do
+    for index = 1, 105 do
         history[index] = { name = "History " .. index, action = "Исключение", at = now - index }
     end
     click(panel.tabs.history)
@@ -2262,7 +2316,23 @@ do
     historyView.scripts.OnMouseWheel(historyView, -1)
     assert(historyView.entries[1].columns[1].text == "History 4")
     click(historyView.next)
-    assert(historyView.offset == historyView.maxOffset and historyView.paging.text:find("/ 30", 1, true))
+    historyView.scroll.scripts.OnValueChanged(historyView.scroll, 0)
+    assert(historyView.offset == historyView.maxOffset and historyView.paging.text:find("/ 100", 1, true))
+    assert(historyView.entries[historyView.capacity].columns[1].text == "History 100")
+    assert(historyView.entries[1].columns[3].text == "—", "legacy records don't acquire inferred ranks")
+    local nameKey = addon.RecruitmentModel.NameKey
+    addon.RecruitmentModel.NameKey = function(value)
+        if value == "History 1" then
+            addon.RecruitmentModel.NameKey = nameKey
+            historyView.search:SetText("History 44")
+            historyView.search.scripts.OnTextChanged()
+        end
+        return nameKey(value)
+    end
+    historyView.search:SetText("History 1")
+    historyView.search.scripts.OnTextChanged()
+    assert(historyView.entries[1].columns[1].text == "History 44" and not historyView.entries[2]:IsShown(),
+        "a history render superseded during name normalization cannot overwrite the latest result")
     click(panel.tabs.journal)
     nativeWidth, nativeHeight = 1100, 360
     emit("DISPLAY_SIZE_CHANGED")
@@ -2278,6 +2348,24 @@ do
     GuildControlGetNumRanks = function() return 12 end
     GuildControlGetRankName = function(order) return order <= 4 and getRank(order) or "Rank " .. order end
     emit("GUILD_ROSTER_UPDATE")
+    click(panel.tabs.roster)
+    click(panel.rankFilter)
+    local menu = panel.rankMenu
+    assert(menu.cover:IsShown() and menu.keyboardEnabled and menu.keyboardPropagates and menu.rows[1]:GetText() == "> Все ранги")
+    assert(menu.rows[2]:GetText() == "Глава" and menu.rows[3]:GetText() == "Офицер")
+    click(menu.rows[3])
+    assert(not menu.cover:IsShown() and not menu.keyboardEnabled and panel.rankFilter:GetText() == "Офицер")
+    click(panel.rankFilter)
+    menu.scripts.OnKeyDown(menu, "UP")
+    menu.scripts.OnKeyDown(menu, "UP")
+    menu.scripts.OnKeyDown(menu, "ENTER")
+    assert(not menu.cover:IsShown() and panel.rankFilter:GetText() == "Все ранги")
+    click(panel.rankFilter)
+    for _ = 1, 5 do menu.scripts.OnMouseWheel(menu, -1) end
+    assert(menu.rows[8]:GetText() == "Rank 12")
+    menu.cover.scripts.OnMouseDown(menu.cover)
+    assert(not menu.cover:IsShown())
+    click(panel.tabs.rules)
     assert(panel.rules.scroll.shown and panel.rules.rows[1].rank == "Глава")
     panel.rules.scripts.OnMouseWheel(panel.rules, -1)
     assert(panel.rules.rows[1].rank == "Новобранец")
@@ -2319,6 +2407,18 @@ do
     assert(combatView.page == "roster" and not combatView.refresh:IsShown() and not combatView.protection:IsShown())
     click(combatView.tabs.statistics)
     assert(combatView.page == "statistics")
+    local combatActivity
+    for _, child in ipairs(frames) do
+        if child.parent == combatView and child.activityPeriod then combatActivity = child end
+    end
+    assert(combatActivity and combatActivity.activityPeriod.counts[1]:IsEnabled())
+    click(combatActivity.activityPeriod.counts[1])
+    assert(combatView.page == "roster" and combatView.activityChip:IsShown() and #combatView.rows[1].controls == 0)
+    click(combatView.rankFilter)
+    assert(combatView.rankMenu.cover:IsShown() and not combatView.rankMenu.keyboardEnabled)
+    click(combatView.rankMenu.rows[1])
+    assert(not combatView.rankMenu.cover:IsShown() and #combatView.rows[1].controls == 0)
+    click(combatView.tabs.statistics)
     click(native.ChatTab)
     assert(not combatView:IsShown() and not tab.checked)
     assert(native.ChatTab.checkedTexture:GetAlpha() == 1)
