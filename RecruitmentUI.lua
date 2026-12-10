@@ -3349,6 +3349,8 @@ function addon.OnGuildJoin(name, clubID, guildName, resolvedKey)
 end
 
 function addon.OnGuildInviteConfirmed(name, lineId)
+    local guild = syncGuild()
+    local model, session, guildKey = state.model, state.session, state.guildKey
     local key = Model.NameKey(name)
     if not key then return end
     local hasReceiptID = not isSecret(lineId) and type(lineId) == "number"
@@ -3360,8 +3362,7 @@ function addon.OnGuildInviteConfirmed(name, lineId)
         inviteLineRing[nextInviteLine], recentInviteLines[lineId] = lineId, true
         nextInviteLine = nextInviteLine % inviteReceiptLimit + 1
     end
-    if not syncGuild() or (state.inviteReceiptReadyAt and runtimeClock() < state.inviteReceiptReadyAt) then return end
-    local model, session, guildKey = state.model, state.session, state.guildKey
+    if not guild or (state.inviteReceiptReadyAt and runtimeClock() < state.inviteReceiptReadyAt) then return end
     local timestamp, elapsed = now(), runtimeClock()
     local function ownsOutcome()
         return ownsGuild(guildKey) and state.model == model and state.session == session
@@ -3379,10 +3380,12 @@ function addon.OnGuildInviteConfirmed(name, lineId)
     end
 end
 
-local function dismissGuildInviteReply(name, message)
-    local key = Model.NameKey(name)
-    if not key or not syncGuild() then return end
+local function dismissGuildInviteReply(name, message, checkPermission)
+    if not syncGuild() then return end
     local model, guildKey = state.model, state.guildKey
+    if checkPermission and hasInvitePermission() == false then return end
+    local key = Model.NameKey(name)
+    if not key then return end
     local timestamp, elapsed = now(), runtimeClock()
     local function ownsOutcome()
         return ownsGuild(guildKey) and state.model == model
@@ -3394,7 +3397,9 @@ local function dismissGuildInviteReply(name, message)
     end
 end
 
-addon.OnGuildInviteFailed = dismissGuildInviteReply
+function addon.OnGuildInviteFailed(name, message)
+    dismissGuildInviteReply(name, message)
+end
 
 if forever and C_GuildInfo and type(C_GuildInfo.Invite) == "function" and type(hooksecurefunc) == "function" then
     -- Observe Blizzard's invite call after it runs. The chat draft never reaches this hook.
@@ -3406,7 +3411,7 @@ if forever and C_GuildInfo and type(C_GuildInfo.Invite) == "function" and type(h
             return
         end
         local name = cleanString(target)
-        if name and hasInvitePermission() ~= false then dismissGuildInviteReply(name) end
+        if name then dismissGuildInviteReply(name, nil, true) end
     end)
 end
 
