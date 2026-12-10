@@ -65,12 +65,17 @@ local activityRoster = Statistics.Build({
     },
     expected = 8,
 })
-local active, inactive, unknown = Statistics.ActivityInWindow(activityRoster, 1)
-assert(active == 2 and inactive == 3 and unknown == 3, "the exact day boundary counts as inactive")
+local active, inactive, unknown, missing = Statistics.ActivityInWindow(activityRoster, 1)
+assert(active == 2 and inactive == 3 and unknown == 3 and missing == 1, "the exact day boundary counts as inactive")
+assert(Statistics.ActivityCohort(activityRoster, "player-1-00000002", 1) == 1)
+assert(Statistics.ActivityCohort(activityRoster, "player-1-00000003", 1) == 2)
+assert(Statistics.ActivityCohort(activityRoster, "player-1-00000003", 2) == 1)
+assert(Statistics.ActivityCohort(activityRoster, "player-1-00000007", 2) == 3, "duplicate presence conflicts remain unknown")
 active, inactive, unknown = Statistics.ActivityInWindow(activityRoster, 2)
 assert(active == 3 and inactive == 2 and unknown == 3)
 active, inactive, unknown = Statistics.ActivityInWindow(activityRoster, 30)
 assert(active == 4 and inactive == 0 and unknown == 4, "a rounded month straddling day 30 stays unclassified")
+assert(Statistics.ActivityCohort(activityRoster, "player-1-00000005", 30) == 3)
 
 local rows = {}
 for index, level in ipairs({ 1, 19, 20, 29, 30, 39, 40, 49, 50, 59, 60 }) do

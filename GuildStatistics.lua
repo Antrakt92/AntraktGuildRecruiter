@@ -40,7 +40,7 @@ end
 
 local function newResult()
     local result = { loaded = 0, complete = false, online = 0, unknownPresence = 0,
-        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {}, levelByGuid = {}, onlineByGuid = {}, offlineIntervals = {} }
+        atCap = 0, unknownLevel = 0, classes = {}, levels = {}, classByGuid = {}, levelByGuid = {}, onlineByGuid = {}, offlineByGuid = {} }
     for index, range in ipairs(levelRanges) do
         result.levels[index] = { min = range[1], max = range[2], total = 0, online = 0 }
     end
@@ -85,14 +85,25 @@ function Statistics.ClassesInRange(statistics, minimum, maximum)
     return classes, total, online, unknownPresence
 end
 
-function Statistics.ActivityInWindow(statistics, days)
-    local threshold = days * 24
-    local active, inactive = statistics.online, 0
-    for _, interval in ipairs(statistics.offlineIntervals) do
-        if interval.upper <= threshold then active = active + 1
-        elseif interval.lower >= threshold then inactive = inactive + 1 end
+function Statistics.ActivityCohort(statistics, key, days)
+    if statistics.onlineByGuid[key] == true then return 1 end
+    local interval = statistics.offlineByGuid[key]
+    if interval then
+        local threshold = days * 24
+        if interval.upper <= threshold then return 1 end
+        if interval.lower >= threshold then return 2 end
     end
-    return active, inactive, (statistics.total or statistics.loaded) - active - inactive
+    return 3
+end
+
+function Statistics.ActivityInWindow(statistics, days)
+    local missing = (statistics.total or statistics.loaded) - statistics.loaded
+    local counts = { 0, 0, missing }
+    for key in pairs(statistics.classByGuid) do
+        local cohort = Statistics.ActivityCohort(statistics, key, days)
+        counts[cohort] = counts[cohort] + 1
+    end
+    return counts[1], counts[2], counts[3], missing
 end
 
 function Statistics.Build(roster)
@@ -133,7 +144,7 @@ function Statistics.Build(roster)
         result.onlineByGuid[key] = clean(member.isOnline, "boolean")
         if member.isOnline == false and member.offline and member.offline ~= conflicting
             and member.offlineUpper ~= conflicting then
-            result.offlineIntervals[#result.offlineIntervals + 1] = {
+            result.offlineByGuid[key] = {
                 lower = member.offline, upper = member.offlineUpper,
             }
         end
