@@ -3559,8 +3559,9 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
         if sender and (sender == key or sender == realmKey) then return end
         local elapsed = runtimeClock()
         local timestamp = now()
-        local function ownsReply()
+        local function ownsReply(fromAnnouncement)
             return ownsGuild(guildKey) and state.model == model and state.session == session
+                and (not fromAnnouncement or session.running)
         end
         if not ownsReply() then return end
         local reply, result, entry = model:RecordReply(name, message, timestamp, session.running, elapsed, ownsReply)

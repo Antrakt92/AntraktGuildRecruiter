@@ -4314,4 +4314,38 @@ do
     assert(not profile.history[key].status, "a late reply cannot mutate the previous guild profile")
     assert(not byClub["18671"].history[key], "the reply cannot be transferred to the new guild")
 end
+for index, fromAnnouncement in ipairs({ false, true }) do
+    local model = addon.RecruitmentModel
+    local name = "Late-Afterstop"
+    local profile = { announcementEnabled = true, recruitmentActive = true, lastAnnouncementAt = GetServerTime() }
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return true end
+    local recruitment = model.New(profile)
+    if fromAnnouncement then
+        recruitment:ConfirmAnnouncement(GetServerTime(), true, GetTime())
+    else
+        assert(recruitment:RecordWhisper(name, GetServerTime(), GetTime()))
+    end
+    local key = model.NameKey(name)
+    guild, clubID = "Guild for Stop During Reply " .. index, 18698 + index
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    local stopped
+    RegionalUniqueNamesEnabled = function()
+        local caller = debug.getinfo(4, "n")
+        if not stopped and caller and caller.name == "RecordReply" then
+            stopped = true
+            click(panel.sessionToggle)
+        end
+        return true
+    end
+    emit("CHAT_MSG_WHISPER", fromAnnouncement and "+" or "ginv", name)
+    RegionalUniqueNamesEnabled = read
+    assert(stopped and not profile.recruitmentActive, "Stop must run while RecordReply resolves the sender")
+    if fromAnnouncement then
+        assert(not profile.history[key], "a stopped session cannot create consent from General")
+    else
+        assert(profile.history[key].status == "pending", "a stopped session can save a direct reply to its confirmed whisper")
+    end
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
