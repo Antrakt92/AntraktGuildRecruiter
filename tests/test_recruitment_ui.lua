@@ -573,7 +573,8 @@ if fullRuntime then
         assert(addon.Localization.Set("auto"))
         do
             local locale = addon.Localization
-            local base = addon.Fonts.baseline
+            local base = "Interface\\AddOns\\AntraktFonts\\fonts\\AntraktUISans.ttf"
+            local game = "Fonts\\ARIALN.TTF"
             local unavailablePath
             equal(panel.fontChoice:GetText(), "Auto (Game font)")
             CreateFont = function()
@@ -592,7 +593,7 @@ if fullRuntime then
             assert(simplified)
             simplified.scripts.OnEnter(simplified)
             equal(panel.sessionToggle.text, "开始")
-            equal(panel.sessionToggle.fontPath, base)
+            equal(panel.sessionToggle.fontPath, "Fonts\\ARKai_T.ttf")
             equal(locale.Get(), "auto")
             equal(locale.MessageLocale(), "enUS")
             equal(locale.Text("Старт"), "Start")
@@ -623,14 +624,22 @@ if fullRuntime then
                 }
             end
             unavailablePath = pack[18].path
+            local shared = {
+                id = "antrakt-ui-sans", name = "Antrakt UI Sans", path = base,
+                latin = true, cyrillic = true, hans = true, hant = true, hangul = true, japanese = true,
+            }
             AntraktFonts = { GetCatalog = function()
-                return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack }
+                return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack, baseline = shared }
             end }
             emit("ADDON_LOADED", "AntraktFonts")
-            equal(#locale.ListFonts(), 17)
+            equal(#locale.ListFonts(), 18)
+            equal(locale.FontChoiceName("antrakt-ui-sans"), "Antrakt UI Sans")
+            assert(locale.SetFontChoice("antrakt-ui-sans"))
+            assert(locale.ToggleFontFavorite("antrakt-ui-sans"))
+            equal(panel.sessionToggle.fontPath, base)
             GuildWelcomeForeverDB.recruiterFont = "face-18"
             equal(locale.EffectiveFontChoice(), "auto")
-            equal(locale.FontChoiceName("face-18"), "Auto (Antrakt UI Sans)")
+            equal(locale.FontChoiceName("face-18"), "Auto (Game font)")
             assert(not locale.SetFontChoice("face-18"))
             equal(GuildWelcomeForeverDB.recruiterFont, "face-18")
             assert(locale.SetFontChoice("auto"))
@@ -654,7 +663,7 @@ if fullRuntime then
             catcher.scripts.OnMouseDown(catcher, "LeftButton")
             equal(panel.fontMenu:IsShown(), false)
             equal(catcher:IsShown(), false)
-            equal(panel.sessionToggle.fontPath, base)
+            equal(panel.sessionToggle.fontPath, game)
             click(panel.fontChoice)
 
             fontRow.scripts.OnMouseDown(fontRow, "LeftButton")
@@ -697,14 +706,14 @@ if fullRuntime then
                 if row.parent == panel.fontMenu and row:GetText() == "Face 5" then click(row.star) break end
             end
             assert(locale.IsFontFavorite("face-5"))
-            equal(fontRow:GetText(), "Face 5")
+            equal(fontRow:GetText(), "Antrakt UI Sans")
             equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             catcher.scripts.OnMouseDown(catcher, "RightButton")
             equal(catcher:IsShown(), false)
 
             assert(locale.Set("zhCN"))
             equal(panel.sessionToggle.text, "开始")
-            equal(panel.sessionToggle.fontPath, base)
+            equal(panel.sessionToggle.fontPath, "Fonts\\ARKai_T.ttf")
             equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             click(panel.language)
             local autoCaption
@@ -724,9 +733,24 @@ if fullRuntime then
             assert(panel.whisperSet:GetText():find("简体中文", 1, true))
             equal(panel.whisperSet.fontPath, base)
             assert(locale.SetMessageLanguage("auto"))
+            unavailablePath = base
+            AntraktFonts.GetCatalog = function()
+                return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack, baseline = shared }
+            end
+            locale.RefreshFonts()
+            equal(locale.FontChoiceName("antrakt-ui-sans"), "Auto (Game font)")
+            equal(panel.command.fontPath, game)
+            assert(locale.IsFontFavorite("antrakt-ui-sans"))
+            AntraktFonts = { GetCatalog = function()
+                return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack }
+            end }
+            locale.RefreshFonts()
+            equal(locale.FontChoiceName("antrakt-ui-sans"), "Auto (Game font)")
+            assert(locale.IsFontFavorite("antrakt-ui-sans"))
+            equal(panel.sessionToggle.fontPath, pack[3].path)
             AntraktFonts = nil
             locale.RefreshFonts()
-            equal(panel.sessionToggle.fontPath, base)
+            equal(panel.sessionToggle.fontPath, game)
             equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             assert(locale.SetFontChoice("auto"))
             CreateFont = nil

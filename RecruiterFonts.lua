@@ -1,8 +1,9 @@
 -- Catalogue validation follows the Antrakt Fonts independent consumer example.
-local addonName, addon = ...
+local _, addon = ...
 local Fonts = {}
 addon.Fonts = Fonts
-Fonts.baseline = "Interface\\AddOns\\" .. addonName .. "\\Media\\fonts\\AntraktUISans.ttf"
+local baselineID = "antrakt-ui-sans"
+local baselinePath = "Interface\\AddOns\\AntraktFonts\\fonts\\AntraktUISans.ttf"
 
 local fields = {enUS='latin',deDE='latin',esES='latin',esMX='latin',frFR='latin',itIT='latin',ptBR='latin',
     ruRU='cyrillic',koKR='hangul',zhCN='hans',zhTW='hant'}
@@ -65,6 +66,16 @@ local function readCatalog(getCatalog)
         ids[font.id], files[font.file:lower()] = copy, true
         list[#list+1] = copy
     end
+    local shared = catalog.baseline
+    if plain(shared) and shared.id == baselineID and shared.path == baselinePath
+        and text(shared.name, 128) and not ids[baselineID] and not files["antraktuisans.ttf"] then
+        local face = {id=baselineID, name=shared.name, path=baselinePath}
+        for _, field in ipairs(glyphs) do
+            if not clean(shared[field], 'boolean') or not shared[field] then return list, ids end
+            face[field] = true
+        end
+        list[#list+1], ids[baselineID] = face, face
+    end
     return list, ids
 end
 local provider, getCatalog, records, byID = nil, nil, {}, {}
@@ -85,6 +96,11 @@ function Fonts.Refresh()
 end
 
 Fonts.Refresh()
+
+function Fonts.SharedBaseline()
+    local face = byID[baselineID]
+    return face and face.path == baselinePath and face
+end
 
 function Fonts.Get(id, locale)
     local font = byID[id]
