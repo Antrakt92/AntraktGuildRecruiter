@@ -298,9 +298,10 @@ end
 local function rankRule(rank)
     local saved = rank and profile.rules[rank]
     if type(saved) ~= "table" then saved = nil end
+    local offline = saved and integer(saved.offline, 0, 365)
     return saved and integer(saved.tenure, 0, 365) or 0,
         saved and integer(saved.recent, 0, 365) or 3,
-        saved and integer(saved.offline, 0, 365) or profile.inactiveDays
+        offline or profile.inactiveDays, offline
 end
 
 local function matchesPromotion(member)
@@ -395,6 +396,7 @@ local function snapshot()
                 observedGuids[guidKey] = true
                 local guid = savedKeys[guidKey] or nativeGuid
                 local nameKey = memberName and not memberName:find("[%c|]") and Model.NameKey(memberName)
+                local rankName = readable(info.guildRank, "string")
                 local member = {
                     id = memberId, guid = guid, nativeGuid = nativeGuid,
                     name = nameKey and memberName, nameKey = nameKey,
@@ -403,7 +405,7 @@ local function snapshot()
                     profession = readableNote(info.profession1Name), professionRank = integer(info.profession1Rank, 1, 1000),
                     secondProfession = readableNote(info.profession2Name), secondRank = integer(info.profession2Rank, 1, 1000),
                     achievementPoints = integer(info.achievementPoints, 1, 1000000),
-                    rank = readable(info.guildRank, "string"), order = rank, isSelf = isSelf,
+                    rank = rankName ~= "" and rankName or nil, order = rank, isSelf = isSelf,
                     offline = offline, offlineUpper = offlineUpper, presence = presence, isOnline = presenceOnline(presence),
                     classID = classID, level = level,
                 }
@@ -429,9 +431,10 @@ local function snapshot()
     local club = readable(call(C_Club.GetClubInfo, id), "table")
     local expected = club and integer(club.memberCount, 1, 10000)
     local rankCount = integer(call(GuildControlGetNumRanks), 1, 100)
+    local nativeRanks = {}
     for order = 1, rankCount or 0 do
         local rank = readable(call(GuildControlGetRankName, order), "string")
-        if rank and rank ~= "" then ranksByOrder[order] = rank end
+        if rank and rank ~= "" then ranksByOrder[order], nativeRanks[order] = rank, rank end
     end
     -- API reads may cause another snapshot. Publish only to the profile that owns this one.
     if guildContext() ~= key or generation ~= snapshotGeneration or guild ~= key or profile ~= ownedProfile then return end
@@ -449,6 +452,7 @@ local function snapshot()
         for memberId, guid in pairs(nextIds) do knownIds[memberId] = guid end
     end
     for _, member in ipairs(members) do
+        if not member.rank then member.rank = nativeRanks[member.order] end
         local guid = member.guid
         local saved = ownedProfile.members[guid]
         if type(saved) ~= "table" then saved = {} ownedProfile.members[guid] = saved end
@@ -941,6 +945,9 @@ local function render()
         listView.renderHistory()
         return
     elseif panel.page ~= "roster" then return end
+    local ownerPanel = panel
+    ownerPanel.rankMenu:Sync(checkedRoster)
+    if panel ~= ownerPanel or roster ~= checkedRoster or panel.page ~= "roster" then return end
     local permissions = {}
     local rows, promotionCount, inactiveCount = filterRows(permissions, statistics)
     if not rows or roster ~= checkedRoster or panel.page ~= "roster" then return end
@@ -1841,8 +1848,7 @@ do
         local function ownsRender()
             return panel == current and profile == owner and current.page == "history" and frame.revision == revision
         end
-        local entries, now = owner and owner.history or {}, timestamp() or 0
-        if not ownsRender() then return end
+        local entries = owner and owner.history or {}
         if frame.owner ~= owner then
             frame.owner, frame.action, frame.resettingSearch = owner, nil, true
             frame.search:SetText("")
@@ -1857,7 +1863,7 @@ do
         for index = 1, math.min(#entries, historyLimit) do
             local entry = entries[index]
             if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= ""
-                and type(entry.action) == "string" and integer(entry.at, 1, now)
+                and type(entry.action) == "string" and integer(entry.at, 1, 9007199254740991)
                 and (not frame.action or frame.action == entry.action) then
                 local nameKey = queryKey and Model.NameKey(entry.name)
                 if not ownsRender() then return end
@@ -1895,7 +1901,9 @@ do
                 row.columns[2]:SetText(L(entry.action))
                 row.columns[3]:SetText(readableNote(entry.fromRank) or "—")
                 row.columns[4]:SetText(readableNote(entry.toRank) or "—")
-                row.columns[5]:SetText(date("%d.%m.%Y  %H:%M", entry.at))
+                local formatted = readable(call(date, "%d.%m.%Y  %H:%M", entry.at), "string")
+                if not ownsRender() then return end
+                row.columns[5]:SetText(formatted or "—")
             end
         end
         sizePage("history", nativeGuild.active and maximumHeight or pageTop + height)
@@ -2009,13 +2017,7 @@ do
     function listView.renderRules()
         local frame = panel.rules
         if inCombat() and not panel.readOnly then return end
-        local ranks, seen = {}, {}
-        for order = 1, 100 do
-            local rank = roster and roster.ranksByOrder[order]
-            if rank and not seen[rank] then
-                ranks[#ranks + 1], seen[rank] = rank, true
-            end
-        end
+        local ranks = roster and roster.ranks or {}
         if frame.owner ~= profile then frame.owner, frame.offset = profile, 0 end
         local height = listView.layoutScroll(frame, top, rowHeight, #ranks, footerHeight, 6)
         local width = panel:GetWidth() - 32
@@ -2049,9 +2051,7 @@ do
                 row:SetWidth(width)
                 row.name:SetWidth(width * positions[1] - 20)
                 row.name:SetText(rank)
-                local tenure, recent, effectiveOffline = rankRule(rank)
-                local rule = profile.rules[rank]
-                local offline = type(rule) == "table" and integer(rule.offline, 0, 365)
+                local tenure, recent, effectiveOffline, offline = rankRule(rank)
                 local values = { tenure, recent, offline }
                 for column, field in ipairs(row.fields) do
                     place(field, width * positions[column], frame.readOnly and -8 or -5)
@@ -2814,6 +2814,17 @@ function listView.buildRankMenu(frame, parent)
         elseif key == "ENTER" then selectRank(options[cursor])
         elseif key == "ESCAPE" then cover:Hide() end
     end)
+    function menu:Sync(current)
+        if not cover:IsShown() then return end
+        local ranks = current and current.ranks
+        if self.owner ~= guild or not ranks or #ranks + 1 ~= #options then
+            cover:Hide()
+            return
+        end
+        for index, rank in ipairs(ranks) do
+            if options[index + 1].rank ~= rank then cover:Hide() return end
+        end
+    end
     function menu:Toggle()
         if cover:IsShown() then cover:Hide() return end
         if panel ~= frame or not roster or #roster.ranks == 0 or (not frame.readOnly and inCombat()) then return end
