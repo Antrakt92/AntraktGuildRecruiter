@@ -1,5 +1,22 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.16.0 — 2026-12-10
+
+### Language and fonts
+
+- Choose the interface language in Recruitment Settings. It follows the game language by default, and hovering over a language previews the translation before you select it.
+- The new built-in Antrakt UI Sans covers the supported interface languages, including Chinese and Korean. Install the optional Antrakt Fonts addon for more choices. Preview compatible fonts on hover and star your favorites to keep them near the top.
+- Character and guild names, reply text, and other mixed-language text stay readable when the selected font lacks the needed characters. If a font is unavailable, the built-in font takes over while your preference is kept.
+- The interface language, template set, and font selectors now use the guild window's colors. Click outside a list or press Escape to close it. Spanish recruitment labels fit their controls.
+
+### Recruitment and guild management
+
+- If the client cannot tell whether a chat box is active, recruitment pauses instead of sending while you may be typing.
+- Recruitment history keeps contact dates, replies, and counts when differently capitalized versions of the same player name are merged.
+- The guild log reports when WoW cannot load it and stops retrying after repeated failures.
+- A roster action is cancelled if the roster view changes between pressing and releasing its button.
+- The recruitment guide explains how the addon waits for the native Who window.
+
 ## 1.15.0 — 2026-12-10
 
 ### Recruitment
