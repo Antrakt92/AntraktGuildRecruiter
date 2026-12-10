@@ -640,8 +640,16 @@ if fullRuntime then
                 if row.parent == panel.fontMenu and row:GetText() == "Face 1" then fontRow = row end
             end
             assert(fontRow and fontRow:IsVisible())
+            local setStableFont = methods.SetFont
+            local stableFontWrites = 0
+            function badge.summary:SetFont(path, size)
+                stableFontWrites = stableFontWrites + 1
+                return setStableFont(self, path, size)
+            end
             fontRow.scripts.OnEnter(fontRow)
             equal(panel.sessionToggle.fontPath, pack[1].path)
+            equal(stableFontWrites, 0)
+            equal(badge.summary.fontPath, base)
             equal(GuildWelcomeForeverDB.recruiterFont, nil)
             catcher.scripts.OnMouseDown(catcher, "LeftButton")
             equal(panel.fontMenu:IsShown(), false)
@@ -659,6 +667,12 @@ if fullRuntime then
             equal(panel.sessionToggle.fontPath, pack[3].path)
             equal(panel.template.fontPath, base)
             equal(panel.command.fontPath, base)
+            local tooltipTitle = CreateFrame("FontString", "GuildRecruiterForeverTooltipTextLeft1")
+            local tooltipDetail = CreateFrame("FontString", "GuildRecruiterForeverTooltipTextLeft2")
+            badge.quickReplies.scripts.OnEnter(badge.quickReplies)
+            equal(tooltipTitle.fontPath, base)
+            equal(tooltipDetail.fontPath, base)
+            badge.quickReplies.scripts.OnLeave(badge.quickReplies)
             local management = assert(GuildRecruiterForeverManagement)
             local welcome = assert(GuildWelcomeForeverPanel)
             local mixed = "Ёжик Жёлтый / 青龍 / 한글"
@@ -692,9 +706,24 @@ if fullRuntime then
             equal(panel.sessionToggle.text, "开始")
             equal(panel.sessionToggle.fontPath, base)
             equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
+            click(panel.language)
+            local autoCaption
+            for _, choice in ipairs(frames) do
+                if choice.parent == panel.languageMenu and choice:GetText():find("自动", 1, true) then
+                    autoCaption = choice
+                    break
+                end
+            end
+            assert(autoCaption, "the Auto row needs a translated caption")
+            equal(autoCaption.fontPath, base)
+            panel.languageMenu:Hide()
             equal(locale.EffectiveFontChoice(), "auto")
             assert(locale.Set("auto"))
             equal(panel.sessionToggle.fontPath, pack[3].path)
+            assert(locale.SetMessageLanguage("zhCN"))
+            assert(panel.whisperSet:GetText():find("简体中文", 1, true))
+            equal(panel.whisperSet.fontPath, base)
+            assert(locale.SetMessageLanguage("auto"))
             AntraktFonts = nil
             locale.RefreshFonts()
             equal(panel.sessionToggle.fontPath, base)
@@ -712,7 +741,7 @@ if fullRuntime then
         equal(addon.Localization.Resolve(), "zhTW")
         equal(addon.Localization.Text("Старт"), "開始")
         assert(addon.Localization.Set("koKR"))
-        equal(addon.Localization.CaptionLocale("auto"), "zhTW")
+        equal(addon.Localization.Resolve("auto"), "zhTW")
         equal(addon.Localization.Name("auto", true), "자동 (繁體中文)")
         io.write("GuildWelcomeForever: language picker, live refresh, templates and persistence passed\n")
         return
