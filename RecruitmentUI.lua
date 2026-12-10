@@ -1159,7 +1159,7 @@ end
 
 local function chatIsActive()
     local active = Draft.GetActiveReader()
-    return active and active() ~= nil
+    return active and not Draft.IsIdle(active)
 end
 
 local function whisperAPI()
