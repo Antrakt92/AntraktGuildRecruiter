@@ -477,6 +477,7 @@ local english = {
     ["Ответ уже отсутствует."] = "The reply is no longer available.",
     ["Язык"] = "Language",
     ["Шрифт"] = "Font",
+    ["Шрифт игры"] = "Game font",
     ["Язык интерфейса"] = "Interface language",
     ["Набор шаблонов"] = "Template set",
     ["Набор · %s"] = "Set · %s",
@@ -507,6 +508,8 @@ local scriptFontPaths = {}
 local findScriptFont, fontProbe, baselineAvailable
 local fontService = addon.Fonts
 local previewLocale, previewFont
+local fontAvailability = {}
+local fontChoiceAvailable
 local isSecret = issecretvalue or function() return false end
 
 local function savedSettings()
@@ -547,9 +550,7 @@ function Localization.MessageLocale()
 end
 
 function Localization.CaptionLocale(value)
-    if value ~= "auto" then return value end
-    local active = Localization.Resolve()
-    return scriptFonts[active] and active or clientLocale
+    return Localization.Resolve(value)
 end
 
 local function translated(source, locale)
@@ -631,7 +632,8 @@ local function applyFont(control, size, value)
     if fontService then
         local id = font.sample or (hoverFont or Localization.GetFontChoice())
         local face = fontService.Get(id, locale)
-        if face and setScriptFont(control, face.path, size) then return isCurrent() end
+        if face and fontChoiceAvailable(id, locale) and isCurrent()
+            and setScriptFont(control, face.path, size) then return isCurrent() end
         if not isCurrent() then return false end
         if baselineAvailable() and setScriptFont(control, fontService.baseline, size) then return isCurrent() end
         if not isCurrent() then return false end
@@ -678,27 +680,47 @@ function Localization.GetFontChoice()
     return not isSecret(id) and type(id) == "string" and id or "auto"
 end
 
+fontChoiceAvailable = function(id, locale)
+    if isSecret(id) or type(id) ~= "string" then return false end
+    if id == "auto" then return true end
+    local face = fontService and fontService.Get(id, locale)
+    if not face then return false end
+    local available = fontAvailability[face.path]
+    if available == nil then
+        local probe = getFontProbe()
+        if not probe then return false end
+        available = setScriptFont(probe, face.path, 14)
+        fontAvailability[face.path] = available
+    end
+    return available
+end
+
 function Localization.ListFonts()
-    return fontService and fontService.List(Localization.Resolve()) or {}
+    local locale = Localization.Resolve()
+    local choices = fontService and fontService.List(locale) or {}
+    local available = {}
+    for _, face in ipairs(choices) do
+        if fontChoiceAvailable(face.id, locale) then available[#available + 1] = face end
+    end
+    return available
+end
+
+function Localization.EffectiveFontChoice()
+    local id = Localization.GetFontChoice()
+    return fontChoiceAvailable(id, Localization.Resolve()) and id or "auto"
 end
 
 function Localization.FontChoiceName(id)
-    local face = fontService and fontService.Get(id, Localization.Resolve())
-    return face and face.name or Localization.Text("Авто (%s)"):format("Antrakt UI Sans")
-end
-
-local function fontChoiceAvailable(id)
-    if isSecret(id) or type(id) ~= "string" then return false end
-    if id == "auto" then return true end
-    if not fontService then return false end
-    local face = fontService.Get(id, Localization.Resolve())
-    local probe = face and getFontProbe()
-    return probe and setScriptFont(probe, face.path, 14) or false
+    local locale = Localization.Resolve()
+    local face = fontService and fontService.Get(id, locale)
+    if face and fontChoiceAvailable(id, locale) then return face.name end
+    if baselineAvailable() then return Localization.Text("Авто (%s)"):format("Antrakt UI Sans") end
+    return Localization.Text("Авто (%s)"):format(Localization.Text("Шрифт игры"))
 end
 
 function Localization.SetFontChoice(id)
     local db = savedSettings()
-    if not db or not fontChoiceAvailable(id) then return false end
+    if not db or not fontChoiceAvailable(id, Localization.Resolve()) then return false end
     db.recruiterFont = id ~= "auto" and id or nil
     previewFont = nil
     repaint(false)
@@ -706,7 +728,7 @@ function Localization.SetFontChoice(id)
 end
 
 function Localization.PreviewFont(id)
-    if not fontChoiceAvailable(id) then id = nil end
+    if not fontChoiceAvailable(id, Localization.Resolve()) then id = nil end
     if previewFont == id then return end
     previewFont = id
     repaint(false)
@@ -720,7 +742,11 @@ function Localization.PreviewLanguage(id)
 end
 
 function Localization.RefreshFonts()
-    if fontService and fontService.Refresh() then repaint(false) end
+    if fontService and fontService.Refresh() then
+        fontAvailability = {}
+        previewFont = nil
+        repaint(false)
+    end
 end
 
 function Localization.PaintTemplateSet(control)

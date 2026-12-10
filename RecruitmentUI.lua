@@ -2627,6 +2627,7 @@ local function build()
     panel.whisperLabel = label(whisper, "Шаблон лички · {first}, {name}, {guild}", 14, "TOPLEFT", 18, -110)
     panel.length = label(whisper, "", 13, "TOPRIGHT", -18, -110)
     panel.template = input(whisper, 379, 22, -134, 255)
+    Locale.KeepReadable(panel.template)
     panel.template:SetScript("OnTextChanged", refresh)
     local function saveWhisper(_, useDefault)
         local editor, model, guildKey = panel.template, state.model, state.guildKey
@@ -2650,6 +2651,7 @@ local function build()
     panel.whisperSet = label(whisper, "", 13, "TOPLEFT", 18, -165)
     panel.whisperSet:SetTextColor(0.73, 0.69, 0.61)
     panel.example = label(whisper, "", 14, "TOPLEFT", 18, -186)
+    Locale.KeepReadable(panel.example)
     panel.example:SetWidth(384)
     panel.example:SetMaxLines(3)
     local function previewSurface(view, y)
@@ -2750,11 +2752,10 @@ local function build()
         showView("blocked")
     end)
     panel.openBlocked.standaloneY = -menuEnd - 8
-    local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
-        local title = label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
+    local function settingsMenu(y, height)
         local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
         menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
-        menu:SetSize(384, 164)
+        menu:SetSize(384, height)
         menu:SetFrameLevel((advanced:GetFrameLevel() or 0) + 20)
         menu:EnableMouse(true)
         Window.Style(menu)
@@ -2763,6 +2764,30 @@ local function build()
         background:SetPoint("BOTTOMRIGHT", -1, 1)
         background:SetColorTexture(0.083, 0.077, 0.066, 1)
         menu:Hide()
+        return menu
+    end
+    local function settingsSelector(caption, y, menu, open)
+        local selector = button(advanced, "", 247, 155, y, function()
+            local opening = not menu:IsShown()
+            panel.languageMenu:Hide()
+            panel.messageLanguageMenu:Hide()
+            panel.fontMenu:Hide()
+            if opening then
+                if open then open() end
+                menu:Show()
+            end
+        end)
+        local arrow = selector:CreateTexture(nil, "ARTWORK")
+        arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+        arrow:SetSize(19, 19)
+        arrow:SetPoint("RIGHT", -7, 0)
+        selector.settingLabel = label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
+        selector.standaloneY, selector.menu = y, menu
+        return selector
+    end
+    local function languagePicker(caption, y, getLanguage, setLanguage, messagePicker)
+        local menu = settingsMenu(y, 164)
+        local selector = settingsSelector(caption, y, menu)
         local function previewLanguage(option)
             Locale.PreviewLanguage(option)
             paintSession()
@@ -2770,17 +2795,6 @@ local function build()
         if not messagePicker then
             menu:SetScript("OnHide", function() previewLanguage(nil) end)
         end
-        local selector = button(advanced, "", 247, 155, y, function()
-            local opening = not menu:IsShown()
-            panel.languageMenu:Hide()
-            panel.messageLanguageMenu:Hide()
-            panel.fontMenu:Hide()
-            menu:SetShown(opening)
-        end)
-        local arrow = selector:CreateTexture(nil, "ARTWORK")
-        arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-        arrow:SetSize(19, 19)
-        arrow:SetPoint("RIGHT", -7, 0)
         local choices = {}
         for index, value in ipairs(Locale.Options) do
             local option = value
@@ -2814,7 +2828,6 @@ local function build()
         refreshLanguage()
         Locale.Observe(refreshLanguage)
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
-        selector.settingLabel, selector.standaloneY, selector.menu = title, y, menu
         return selector, menu
     end
     panel.language, panel.languageMenu = languagePicker("Язык интерфейса", -62, Locale.Get, Locale.Set)
@@ -2822,39 +2835,19 @@ local function build()
         "Набор шаблонов", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
     do
         local y, visibleRows = -126, 8
-        local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
-        menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
-        menu:SetSize(384, visibleRows * 26 + 8)
-        menu:SetFrameLevel((advanced:GetFrameLevel() or 0) + 20)
-        menu:EnableMouse(true)
+        local menu = settingsMenu(y, visibleRows * 26 + 8)
         menu:EnableMouseWheel(true)
-        Window.Style(menu)
-        local background = menu:CreateTexture(nil, "BACKGROUND")
-        background:SetPoint("TOPLEFT", 1, -1)
-        background:SetPoint("BOTTOMRIGHT", -1, 1)
-        background:SetColorTexture(0.083, 0.077, 0.066, 1)
-        menu:Hide()
         panel.fontMenu = menu
 
         local rows, choices, offset = {}, {}, 0
         local paintRows
-        local selector = button(advanced, "", 247, 155, y, function()
-            if menu:IsShown() then menu:Hide() return end
-            panel.languageMenu:Hide()
-            panel.messageLanguageMenu:Hide()
+        local selector = settingsSelector("Шрифт", y, menu, function()
             Locale.RefreshFonts()
             offset, choices = 0, Locale.ListFonts()
             table.insert(choices, 1, { id = "auto" })
             menu:SetHeight(math.min(#choices, visibleRows) * 26 + 8)
             paintRows()
-            menu:Show()
         end)
-        local arrow = selector:CreateTexture(nil, "ARTWORK")
-        arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-        arrow:SetSize(19, 19)
-        arrow:SetPoint("RIGHT", -7, 0)
-        selector.settingLabel = label(advanced, "Шрифт", 14, "TOPLEFT", 18, y - 6)
-        selector.standaloneY, selector.menu = y, menu
         panel.fontChoice = selector
         local function paintSelection()
             local current = Locale.GetFontChoice()
@@ -2864,7 +2857,7 @@ local function build()
         scrollThumb:SetColorTexture(0.75, 0.63, 0.43, 0.8)
         scrollThumb:SetWidth(2)
         paintRows = function()
-            local current, locale = Locale.GetFontChoice(), Locale.Resolve()
+            local current, locale = Locale.EffectiveFontChoice(), Locale.Resolve()
             paintSelection()
             local scrollable = #choices > visibleRows
             local thumbHeight = visibleRows * 26 * math.min(1, visibleRows / #choices)
@@ -2885,7 +2878,8 @@ local function build()
             end
         end
         local function scroll(_, delta)
-            local nextOffset = math.max(0, math.min(math.max(0, #choices - visibleRows), offset - delta))
+            if delta == 0 then return end
+            local nextOffset = math.max(0, math.min(math.max(0, #choices - visibleRows), offset - (delta > 0 and 1 or -1)))
             if nextOffset == offset then return end
             Locale.PreviewFont(nil)
             offset = nextOffset
@@ -2949,6 +2943,7 @@ local function build()
     panel.announcementSet = label(general, "", 13, "TOPLEFT", 18, -232)
     panel.announcementSet:SetTextColor(0.73, 0.69, 0.61)
     panel.announcementTemplate = input(general, 379, 22, -249, 255)
+    Locale.KeepReadable(panel.announcementTemplate)
     panel.announcementTemplate:EnableMouse(true)
     panel.announcementTemplate:SetScript("OnTextChanged", refresh)
     local function saveAnnouncement(_, useDefault)
@@ -2971,6 +2966,7 @@ local function build()
     panel.announcementTemplate:SetScript("OnEnterPressed", saveAnnouncement)
     panel.resetAnnouncement = button(general, "По умолчанию", 124, 278, -211, function() saveAnnouncement(nil, true) end)
     panel.announcementPreview = label(general, "", 14, "TOPLEFT", 18, -280)
+    Locale.KeepReadable(panel.announcementPreview)
     panel.announcementPreview:SetWidth(384)
     panel.announcementPreview:SetMaxLines(3)
     panel.announcementReplies, panel.announcementRepliesCaption = checkOption(general, "Принимать «+» из Общего", 18, -321, 275)
@@ -3087,6 +3083,7 @@ local function build()
         return L("Исключить из рассылки и убрать из очереди откликов. Отменить можно в списке «Не писать».")
     end)
     panel.command = input(details, 121, 281, -382, 145)
+    Locale.KeepReadable(panel.command)
     panel.command:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
     panel.command:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     panel:SetScript("OnHide", function(self)
