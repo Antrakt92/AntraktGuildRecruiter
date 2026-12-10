@@ -2,6 +2,8 @@ local _, addon = ...
 local add = addon.Localization.AddTranslations
 
 add("deDE", {
+    ["В избранное"] = "Zu Favoriten",
+    ["Убрать из избранного"] = "Aus Favoriten entfernen",
     ["Шрифт игры"] = "Spielschrift",
     ["Шрифт"] = "Schriftart",
     ["Принимать «+» из Общего"] = "„+“ aus dem Allgemein-Kanal annehmen",
@@ -485,6 +487,8 @@ add("deDE", {
 })
 
 add("esES", {
+    ["В избранное"] = "Añadir a favoritos",
+    ["Убрать из избранного"] = "Quitar de favoritos",
     ["Шрифт игры"] = "Fuente del juego",
     ["Шрифт"] = "Fuente",
     ["Принимать «+» из Общего"] = "Aceptar «+» del canal General",
@@ -968,6 +972,8 @@ add("esES", {
 })
 
 add("frFR", {
+    ["В избранное"] = "Ajouter aux favoris",
+    ["Убрать из избранного"] = "Retirer des favoris",
     ["Шрифт игры"] = "Police du jeu",
     ["Шрифт"] = "Police",
     ["Принимать «+» из Общего"] = "Accepter « + » du canal Général",
@@ -1451,6 +1457,8 @@ add("frFR", {
 })
 
 add("itIT", {
+    ["В избранное"] = "Aggiungi ai preferiti",
+    ["Убрать из избранного"] = "Rimuovi dai preferiti",
     ["Шрифт игры"] = "Carattere di gioco",
     ["Шрифт"] = "Carattere",
     ["Принимать «+» из Общего"] = "Accetta «+» dal canale Generale",
@@ -1934,6 +1942,8 @@ add("itIT", {
 })
 
 add("ptBR", {
+    ["В избранное"] = "Adicionar aos favoritos",
+    ["Убрать из избранного"] = "Remover dos favoritos",
     ["Шрифт игры"] = "Fonte do jogo",
     ["Шрифт"] = "Fonte",
     ["Принимать «+» из Общего"] = "Aceitar “+” do canal Geral",
@@ -2417,6 +2427,8 @@ add("ptBR", {
 })
 
 add("koKR", {
+    ["В избранное"] = "즐겨찾기 추가",
+    ["Убрать из избранного"] = "즐겨찾기 삭제",
     ["Шрифт игры"] = "게임 글꼴",
     ["Шрифт"] = "글꼴",
     ["Принимать «+» из Общего"] = "공개 채널의 ‘+’ 응답 받기",
@@ -2900,6 +2912,8 @@ add("koKR", {
 })
 
 add("zhCN", {
+    ["В избранное"] = "添加收藏",
+    ["Убрать из избранного"] = "移除收藏",
     ["Шрифт игры"] = "游戏字体",
     ["Шрифт"] = "字体",
     ["Принимать «+» из Общего"] = "接受综合频道的“+”回复",
@@ -3383,6 +3397,8 @@ add("zhCN", {
 })
 
 add("zhTW", {
+    ["В избранное"] = "加入最愛",
+    ["Убрать из избранного"] = "移除最愛",
     ["Шрифт игры"] = "遊戲字型",
     ["Шрифт"] = "字型",
     ["Принимать «+» из Общего"] = "接受綜合頻道的「+」回覆",
@@ -3866,6 +3882,8 @@ add("zhTW", {
 })
 
 add("esMX", {
+    ["В избранное"] = "Agregar a favoritos",
+    ["Убрать из избранного"] = "Quitar de favoritos",
     ["Шрифт игры"] = "Fuente del juego",
     ["Шрифт"] = "Fuente",
     ["За период"] = "Activos en el periodo",

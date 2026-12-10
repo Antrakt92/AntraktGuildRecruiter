@@ -96,10 +96,12 @@ function methods:SetWidth(width) self.width = width end
 function methods:SetHeight(height) self.height = height end
 function methods:SetPoint(...) self.point = { ... } end
 function methods:SetParent(parent) self.parent = parent end
-function methods:GetFrameLevel() return 1 end
+function methods:SetFrameLevel(level) self.frameLevel = level end
+function methods:GetFrameLevel() return rawget(self, "frameLevel") or 1 end
 function methods:SetHitRectInsets(...) self.hitInsets = { ... } end
 function methods:SetBackdropColor(...) self.backdropColor = { ... } end
 function methods:SetFrameStrata(strata) self.strata = strata end
+function methods:GetFrameStrata() return rawget(self, "strata") or "MEDIUM" end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
 function methods:SetScale(scale) self.scale = scale end
@@ -582,12 +584,25 @@ if fullRuntime then
             equal(locale.Get(), "auto")
             equal(locale.MessageLocale(), "enUS")
             equal(locale.Text("Старт"), "Start")
-            simplified.scripts.OnLeave(simplified)
+            local catcher = panel.settingsMenuCatcher
+            equal(catcher:IsShown(), true)
+            equal(catcher:GetFrameStrata(), panel:GetFrameStrata())
+            equal(panel.languageMenu:GetFrameStrata(), panel:GetFrameStrata())
+            equal(catcher:GetFrameLevel() + 1, panel.languageMenu:GetFrameLevel())
+            catcher.scripts.OnMouseDown(catcher, "LeftButton")
+            equal(panel.languageMenu:IsShown(), false)
+            equal(catcher:IsShown(), false)
             equal(panel.sessionToggle.text, "Start")
-            panel.languageMenu:Hide()
+            equal(locale.Get(), "auto")
+            click(panel.messageLanguage)
+            equal(catcher:IsShown(), true)
+            catcher.scripts.OnKeyDown(catcher, "ESCAPE")
+            equal(catcher:IsShown(), false)
+            equal(panel.messageLanguageMenu:IsShown(), false)
+            equal(panel:IsShown(), true)
 
             local pack = {}
-            for index = 1, 10 do
+            for index = 1, 18 do
                 local file = "Face" .. index .. ".ttf"
                 pack[index] = {
                     id = "face-" .. index, name = "Face " .. index, file = file,
@@ -595,17 +610,17 @@ if fullRuntime then
                     latin = true, cyrillic = false, hans = false, hant = false, hangul = false, japanese = false,
                 }
             end
-            unavailablePath = pack[10].path
+            unavailablePath = pack[18].path
             AntraktFonts = { GetCatalog = function()
                 return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack }
             end }
             emit("ADDON_LOADED", "AntraktFonts")
-            equal(#locale.ListFonts(), 9)
-            GuildWelcomeForeverDB.recruiterFont = "face-10"
+            equal(#locale.ListFonts(), 17)
+            GuildWelcomeForeverDB.recruiterFont = "face-18"
             equal(locale.EffectiveFontChoice(), "auto")
-            equal(locale.FontChoiceName("face-10"), "Auto (Antrakt UI Sans)")
-            assert(not locale.SetFontChoice("face-10"))
-            equal(GuildWelcomeForeverDB.recruiterFont, "face-10")
+            equal(locale.FontChoiceName("face-18"), "Auto (Antrakt UI Sans)")
+            assert(not locale.SetFontChoice("face-18"))
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-18")
             assert(locale.SetFontChoice("auto"))
             click(panel.fontChoice)
             local fontRow
@@ -616,32 +631,44 @@ if fullRuntime then
             fontRow.scripts.OnEnter(fontRow)
             equal(panel.sessionToggle.fontPath, pack[1].path)
             equal(GuildWelcomeForeverDB.recruiterFont, nil)
-            fontRow.scripts.OnLeave(fontRow)
+            catcher.scripts.OnMouseDown(catcher, "LeftButton")
+            equal(panel.fontMenu:IsShown(), false)
+            equal(catcher:IsShown(), false)
             equal(panel.sessionToggle.fontPath, base)
+            click(panel.fontChoice)
 
             fontRow.scripts.OnMouseDown(fontRow, "LeftButton")
             fontRow.scripts.OnMouseWheel(fontRow, -1)
-            equal(fontRow:GetText(), "Face 2")
+            equal(fontRow:GetText(), "Face 3")
             click(fontRow)
             equal(GuildWelcomeForeverDB.recruiterFont, nil)
             click(fontRow)
-            equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
-            equal(panel.sessionToggle.fontPath, pack[2].path)
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
+            equal(panel.sessionToggle.fontPath, pack[3].path)
             equal(panel.template.fontPath, base)
             equal(panel.command.fontPath, base)
             equal(panel.fontMenu:IsShown(), false)
+            click(panel.fontChoice)
+            for _, row in ipairs(frames) do
+                if row.parent == panel.fontMenu and row:GetText() == "Face 5" then click(row.star) break end
+            end
+            assert(locale.IsFontFavorite("face-5"))
+            equal(fontRow:GetText(), "Face 5")
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
+            catcher.scripts.OnMouseDown(catcher, "RightButton")
+            equal(catcher:IsShown(), false)
 
             assert(locale.Set("zhCN"))
             equal(panel.sessionToggle.text, "开始")
             equal(panel.sessionToggle.fontPath, base)
-            equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             equal(locale.EffectiveFontChoice(), "auto")
             assert(locale.Set("auto"))
-            equal(panel.sessionToggle.fontPath, pack[2].path)
+            equal(panel.sessionToggle.fontPath, pack[3].path)
             AntraktFonts = nil
             locale.RefreshFonts()
             equal(panel.sessionToggle.fontPath, base)
-            equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             assert(locale.SetFontChoice("auto"))
             CreateFont = nil
         end
