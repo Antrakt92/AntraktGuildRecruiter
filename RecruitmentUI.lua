@@ -2778,19 +2778,11 @@ local function build()
         if key == "ESCAPE" then dismissMenu() end
     end)
 
+    local pickerAccent = {0.86, 0.66, 0.37, 1}
     local function styleField(control, isRow, hovered)
         local active = control.selected == true
-        if active then
-            control:SetBackdropColor(0.13, 0.21, 0.30, 1)
-        elseif hovered then
-            control:SetBackdropColor(0.105, 0.16, 0.23, 1)
-        elseif isRow then
-            control:SetBackdropColor(0.040, 0.050, 0.070, 1)
-        else
-            control:SetBackdropColor(0.090, 0.120, 0.165, 1)
-        end
-        control:SetBackdropBorderColor(0.30, 0.50, 0.68, active and 0.84 or (isRow and 0 or 0.42))
-        control:GetFontString():SetTextColor(active and 0.72 or 0.93, active and 0.82 or 0.94, 0.965)
+        local style = active and "active" or (isRow and "menuRow" or "plain")
+        Window.PaintControl(control, control:GetFontString(), style, hovered)
         if isRow then control.rail:SetShown(active) end
     end
 
@@ -2806,7 +2798,7 @@ local function build()
             control.rail:SetPoint("TOPLEFT", 3, -4)
             control.rail:SetPoint("BOTTOMLEFT", 3, 4)
             control.rail:SetWidth(2)
-            control.rail:SetColorTexture(0.42, 0.65, 0.82, 1)
+            control.rail:SetColorTexture(unpack(pickerAccent))
         end
         control:SetScript("OnEnter", function(self) styleField(self, isRow, true) end)
         control:SetScript("OnLeave", function(self) styleField(self, isRow, false) end)
@@ -2819,9 +2811,7 @@ local function build()
         menu:SetFrameStrata("DIALOG")
         menu:SetClampedToScreen(true)
         menu:EnableMouse(true)
-        menu:SetBackdrop(surface)
-        menu:SetBackdropColor(0.040, 0.050, 0.070, 1)
-        menu:SetBackdropBorderColor(0.30, 0.50, 0.68, 0.84)
+        Window.Style(menu)
         menu:Hide()
         menu:SetScript("OnHide", function(self)
             if activeMenu ~= self then return end
@@ -2861,7 +2851,7 @@ local function build()
         local arrow = selector:CreateTexture(nil, "ARTWORK")
         arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
         arrow:SetDesaturated(true)
-        arrow:SetVertexColor(0.72, 0.82, 0.93)
+        arrow:SetVertexColor(0.78, 0.72, 0.61)
         arrow:SetSize(17, 17)
         arrow:SetPoint("RIGHT", -6, 0)
         selector.settingLabel = label(advanced, caption, 14, "TOPLEFT", 18, y - 6)
@@ -2941,9 +2931,9 @@ local function build()
         track:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -6, -6)
         track:SetPoint("BOTTOMRIGHT", menu, "BOTTOMRIGHT", -6, 6)
         track:SetWidth(3)
-        track:SetColorTexture(0.155, 0.24, 0.34, 0.85)
+        track:SetColorTexture(0.25, 0.23, 0.20, 1)
         local thumb = menu:CreateTexture(nil, "ARTWORK")
-        thumb:SetColorTexture(0.42, 0.65, 0.82, 1)
+        thumb:SetColorTexture(unpack(pickerAccent))
         thumb:SetWidth(3)
         paintRows = function()
             local current, locale = Locale.EffectiveFontChoice(), Locale.Resolve()
@@ -2967,8 +2957,8 @@ local function build()
                     local favorite = Locale.IsFontFavorite(choice.id)
                     row.star.icon:SetTexture("Interface\\AddOns\\GuildWelcomeForever\\Media\\font-star-"
                         .. (favorite and "filled" or "outline") .. ".tga")
-                    if favorite then row.star.icon:SetVertexColor(1, 0.8, 0.25)
-                    else row.star.icon:SetVertexColor(0.55, 0.65, 0.7) end
+                    if favorite then row.star.icon:SetVertexColor(unpack(pickerAccent))
+                    else row.star.icon:SetVertexColor(0.65, 0.59, 0.49) end
                     row.star:SetShown(choice.id ~= "auto")
                     styleField(row, true, false)
                 end
