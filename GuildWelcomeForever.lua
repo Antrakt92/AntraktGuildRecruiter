@@ -521,18 +521,22 @@ local function prepare()
         if not verifyWrite(true) then return false end
         if draft == record and edit.UpdateHeader then
             pcall(edit.UpdateHeader, edit)
-            return verifyWrite(false)
         end
         return true
     end)
-    if draft ~= record or not ownsGreeting(record) then
+    local owns = draft == record and ownsGreeting(record)
+    -- The final guild read can move focus or change the edit box.
+    if owns and draft == record and written and verified then
+        written, verified = pcall(verifyWrite, false)
+    end
+    if not owns or draft ~= record then
         if draft == record then cancelDraft()
         elseif not draft then clearOwnedDraft(record, true) end
         refresh()
         return
     end
     if not written or not verified then
-        if (not record.attemptedWrite or knownMismatch) and draft == record then
+        if not record.attemptedWrite or knownMismatch then
             draft = nil
             if lostOwnership then
                 local now = GetTime()
