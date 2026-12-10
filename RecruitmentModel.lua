@@ -1074,9 +1074,9 @@ local function contactAge(entry, now, elapsed, localNow)
     if timestamp(elapsed) and receipt then return elapsed - receipt end
     local serverAge = now - entry.contactedAt
     local localAt = entry.contactedLocalAt
-    if timestamp(localNow) and timestamp(localAt) and localNow >= localAt then
+    if timestamp(localNow) and timestamp(localAt) then
         -- Recovery of either wall clock must not shorten a saved cooldown.
-        local localAge = localNow - localAt
+        local localAge = math.max(0, localNow - localAt)
         return serverAge >= 0 and math.min(serverAge, localAge) or localAge
     end
     return serverAge
