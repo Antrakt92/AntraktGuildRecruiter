@@ -48,7 +48,7 @@ local filterHints = {
     promote = "Настрой стаж и последний вход для каждого ранга в «Правилах».",
 }
 local rankFilter, journalGuild, journalRequestedAt
-local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalForceWait
+local journalLastAttemptAt, journalFenceUntil, journalRetry, journalForceGuild, journalWait
 local journalActivity, activityWindow, journalReadRetried, journalDispatchRetried, journalNeedsRoster, renderActivity
 local badgeWantsJournal
 local historyOffset, historyLimit = 0, 100
@@ -347,7 +347,7 @@ local function snapshot()
         membershipEvents, classFilter, classLevelFilter, activityFilter = {}, nil, nil, nil
         pendingAction, actionStatus, rankFilter, journalGuild = nil, nil, nil, nil
         journalRequestedAt, journalLastAttemptAt, historyOffset = nil, nil, 0
-        journalForceGuild, journalForceWait = nil, nil
+        journalForceGuild, journalWait = nil, nil
         journalActivity, journalReadRetried, journalDispatchRetried, journalNeedsRoster = nil, nil, nil, nil
         if key then
             local db = GuildWelcomeForeverDB
@@ -515,13 +515,24 @@ local function scheduleJournal(delay)
 end
 
 local function awaitJournalRefresh(now)
-    if journalForceWait then return end
-    local wait = {}
-    journalForceWait = wait
-    C_Timer.After(journalRequestedAt + journalReplyLifetime + 1 - now, function()
-        if journalForceWait ~= wait then return end
-        journalForceWait = nil
-        if badgeWantsJournal or journalWindowVisible() then requestJournal() end
+    if journalWait then return end
+    local wait, owner, requestedAt = {}, guild, journalRequestedAt
+    journalWait = wait
+    C_Timer.After(requestedAt + journalReplyLifetime + 1 - now, function()
+        if journalWait ~= wait then return end
+        journalWait = nil
+        if guild ~= owner or journalRequestedAt ~= requestedAt then return end
+        local retry = journalForceGuild == owner
+            or (not journalDispatchRetried and activityWindow and activityWindow:IsVisible())
+        if retry and (badgeWantsJournal or journalWindowVisible()) then
+            journalDispatchRetried, journalForceGuild = true, owner
+            requestJournal()
+            return
+        end
+        -- Preserve the last readable snapshot, but close admission to the expired response.
+        journalRequestedAt = nil
+        wait.timedOut, journalWait = true, wait
+        renderActivity()
     end)
 end
 
@@ -537,7 +548,7 @@ requestJournal = function(force)
     if not now or not owner or type(QueryGuildEventLog) ~= "function" or guildContext() ~= owner
         or guild ~= owner or profile ~= ownedProfile then return end
     if journalRequestedAt and now - journalRequestedAt > journalReplyLifetime then
-        journalRequestedAt = nil
+        journalRequestedAt, journalWait = nil, nil
         if not journalDispatchRetried or journalForceGuild == owner then journalGuild = nil end
     end
     if force then
@@ -562,14 +573,15 @@ requestJournal = function(force)
         scheduleJournal(journalFenceUntil - now + 1)
         return
     end
-    if force then journalReadRetried, journalForceGuild, journalForceWait = nil, nil, nil end
+    if force then journalReadRetried, journalForceGuild = nil, nil end
     if retryTenure then journalNeedsRoster = nil end
+    journalWait = nil
     journalGuild, journalRequestedAt, journalLastAttemptAt = owner, now, now
-    if not pcall(QueryGuildEventLog) and guild == owner and profile == ownedProfile
-        and journalRequestedAt == now and not journalDispatchRetried then
+    local dispatched = pcall(QueryGuildEventLog)
+    if guild == owner and profile == ownedProfile and journalRequestedAt == now then
         -- A hook can throw after dispatch, so keep accepting a reply before retrying once.
-        journalDispatchRetried, journalForceGuild = true, owner
-        awaitJournalRefresh(now)
+        if not dispatched and not journalDispatchRetried then journalForceGuild = owner end
+        if journalForceGuild == owner or (activityWindow and activityWindow:IsVisible()) then awaitJournalRefresh(now) end
     end
 end
 
@@ -619,7 +631,7 @@ local function importJournal()
         or guildContext() ~= owner or guild ~= owner or profile ~= ownedProfile or roster ~= ownedRoster
         or generation ~= snapshotGeneration
         or journalRequestedAt ~= requestedAt then return end
-    journalRequestedAt = nil
+    journalRequestedAt, journalWait = nil, nil
     local count = integer(call(GetNumGuildEvents), 0, 500)
     if not count then
         if guildContext() == owner and guild == owner and profile == ownedProfile then
@@ -689,7 +701,7 @@ local function importJournal()
         return
     end
     journalActivity, journalReadRetried, journalDispatchRetried = activity, nil, nil
-    journalForceGuild, journalForceWait = nil, nil
+    journalForceGuild, journalWait = nil, nil
     local own = activity.selfKey and activity.actors[activity.selfKey]
     if own and own.invite > (integer(ownedProfile.inviteFloor, 1, 500) or 0) then
         ownedProfile.inviteFloor = own.invite
@@ -1696,12 +1708,14 @@ renderActivity = function()
     for index = #frame.entries + 1, math.min(frame.capacity, #list) do frame.addRow(index) end
     arrangeJournal(frame, panel:GetWidth(), rankBy ~= nil)
     local statistics = #list > 0 and currentRoster and visibleData and rosterStatistics(currentRoster)
-    local summary = L("Ждём данные журнала WoW. При необходимости нажми «Обновить».")
+    local timedOut = owner == current and journalWait and journalWait.timedOut
+    local summary = timedOut and L("Журнал гильдии") .. L(" · часть данных недоступна")
+        or L("Ждём данные журнала WoW. При необходимости нажми «Обновить».")
     if visibleData then
         summary = #list == 0 and L("В доступном журнале нет таких записей") or
             (L("%d %s · доступный журнал WoW")):format(#list, rankBy and L("участников") or L("событий"))
         if rankBy or visibleData.total ~= #list then summary = summary .. L(" · записей получено: %d"):format(visibleData.total) end
-        if visibleData.unread > 0 then summary = summary .. L(" · часть данных недоступна") end
+        if timedOut or visibleData.unread > 0 then summary = summary .. L(" · часть данных недоступна") end
     end
     frame.summary:SetText(summary)
     local selfActor = visibleData and visibleData.selfKey and visibleData.actors[visibleData.selfKey]
