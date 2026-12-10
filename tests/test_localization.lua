@@ -92,6 +92,8 @@ assert(Locale.Set("zhTW"))
 equal(Locale.Text("Маг"), "法師")
 assert(Locale.Set("enUS"))
 equal(Locale.Text("Маг"), "Mage")
+equal(Locale.Text("Список «Не писать»"), "Contact exclusions")
+equal(Locale.Text("Исключения"), "Removals")
 local shortHint = "Проверь адресата и нажми Enter."
 local fallbackHint = shortHint .. " Чтобы отклик попал в очередь, отправь подготовленный текст."
 for _, key in ipairs(Locale.Options) do
@@ -103,12 +105,20 @@ for _, key in ipairs(Locale.Options) do
             assert(short ~= "Check the recipient and press Enter." and short ~= shortHint, key .. " must localize the short hint")
             local stats = Locale.Text("Статистика гильдии")
             assert(stats ~= "Guild statistics" and stats ~= "Статистика гильдии", key .. " must localize guild statistics")
+            local replies = Locale.Text("Принимать «+» из Общего")
+            assert(replies ~= "Accept “+” from General" and replies ~= "Принимать «+» из Общего",
+                key .. " must localize the General reply setting")
+            local exclusion = Locale.Text("Игрок в списке «Не писать».")
+            assert(exclusion ~= "Player is on the do-not-contact list." and exclusion ~= "Игрок в списке «Не писать».",
+                key .. " must localize contact exclusions")
         end
         assert(Locale.Text("На 60-м уровне"):find("60", 1, true))
         if key ~= "ruRU" then assert(Locale.Text("Общий чат") ~= "Общий чат") end
         assert(Locale.Text("Загружено участников: %d"):format(73):find("73", 1, true))
         assert(Locale.Text("В диапазоне: %d"):format(42):find("42", 1, true))
         assert(Locale.Text("%s состава"):format("25.0%"):find("25.0%", 1, true))
+        assert(Locale.Text("За %d дн. ×"):format(2):find("2", 1, true))
+        assert(Locale.Text("%s добавлен в исключения."):format("Alex"):find("Alex", 1, true))
     end
 end
 
