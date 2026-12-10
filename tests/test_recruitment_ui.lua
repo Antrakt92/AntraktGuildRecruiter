@@ -4597,4 +4597,34 @@ for index, failed in ipairs({ false, true }) do
         assert(not profile.statistics.invitedTargets["outcome-alias"])
     end
 end
+for index, failed in ipairs({ true, false }) do
+    local model = addon.RecruitmentModel
+    local name = "Fork-Alias"
+    local old, replacement = namedProfile("Fork Alias", 30), namedProfile("Fork Alias", 30)
+    local oldClub = 18926 + index * 2
+    guild, clubID, guildMembership = "Guild before invite outcome " .. index, oldClub, true
+    byClub[tostring(oldClub)], byClub[tostring(oldClub + 1)] = old, replacement
+    emit("PLAYER_GUILD_UPDATE")
+    advance(20)
+    local key = model.NameKey("Fork Alias")
+    local read = RegionalUniqueNamesEnabled
+    local switched
+    RegionalUniqueNamesEnabled = function()
+        if not switched then
+            switched = true
+            guild, clubID = "Guild after invite outcome " .. index, oldClub + 1
+            emit("PLAYER_GUILD_UPDATE")
+            advance(20) -- Exercise the captured owner independently of the ordinary guild-settle delay.
+        end
+        return true
+    end
+    if failed then addon.OnGuildInviteFailed(name)
+    else addon.OnGuildInviteConfirmed(name, 15310 + index) end
+    RegionalUniqueNamesEnabled = read
+    assert(switched, "resolving the named outcome must exercise the native guild change")
+    equal(old.history[key].status, "pending")
+    equal(replacement.history[key].status, "pending")
+    equal(old.statistics.guildInvites, 0)
+    equal(replacement.statistics.guildInvites, 0)
+end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
