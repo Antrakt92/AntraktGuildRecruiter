@@ -336,20 +336,20 @@ local function candidateScopeMatches()
     return low == scope.low and high == scope.high and localZone == (scope.zone ~= nil)
 end
 
-local function freshInScope(scope, name, timestamp)
+local function freshInScope(scope, key, timestamp)
     local observedAt = scope.observedAt
     if observedAt then
         local age = timestamp - observedAt
         return age >= 0 and age < candidateLifetime
     end
-    if name and state.scan then return state.scan:IsFresh(name, timestamp) end
+    if key and state.scan then return state.scan:IsFreshKey(key, timestamp) end
     return state.candidatesAt and timestamp >= state.candidatesAt and timestamp - state.candidatesAt < candidateLifetime
 end
 
-local function hasFreshCandidates(name)
+local function hasFreshCandidates(key)
     local scope = state.candidateScope
     if not candidateScopeMatches() or state.candidateScope ~= scope then return false end
-    return freshInScope(scope, name, runtimeClock())
+    return freshInScope(scope, key, runtimeClock())
 end
 
 local function display(text, alert)
@@ -437,23 +437,26 @@ if EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
     end, state)
 end
 
-local function availableInScope(candidate, key, timestamp, scope)
+local function availableInScope(candidate, timestamp, scope)
+    local key = candidate.key
     local pending = pendingFor(key, nil, timestamp)
     local retired = key and retiredChatTexts("w" .. key, timestamp)
     if retired and retired[state.model:Render(candidate.name, state.guild)] then return false end
-    return not pending and state.candidateScope == scope and freshInScope(scope, candidate.name, timestamp)
+    return not pending and state.candidateScope == scope and freshInScope(scope, key, timestamp)
         and not state.session:IsSkipped(key, timestamp)
 end
 
 local function isAvailable(candidate)
     local scope = state.candidateScope
     if not candidateScopeMatches() or state.candidateScope ~= scope then return false end
-    return availableInScope(candidate, Model.NameKey(candidate.name), runtimeClock(), scope)
+    return availableInScope(candidate, runtimeClock(), scope)
 end
 
-local function candidateRowStatus(name, elapsed)
-    if not hasFreshCandidates(name) then return L("Нужен свежий поиск") end
-    if state.session:IsSkipped(Model.NameKey(name), elapsed) then return L("Пропущен") end
+local function candidateRowStatus(candidate, elapsed, scope)
+    if not scope or state.candidateScope ~= scope or not freshInScope(scope, candidate.key, elapsed) then
+        return L("Нужен свежий поиск")
+    end
+    if state.session:IsSkipped(candidate.key, elapsed) then return L("Пропущен") end
     return ""
 end
 
@@ -565,11 +568,12 @@ local function refresh()
     local cellWidth = (listWidth - candidateColumnGap) / candidateColumns
     local rowHeight = detailRowHeight + (panel.workspace and 2 or 0)
     local rowStep = detailRowStep + (panel.workspace and 2 or 0)
+    local scope = isCandidate and candidateScopeMatches() and state.candidateScope
     for index, row in ipairs(panel.rows) do
         local entry = index <= pageSize and list[first + index - 1] or nil
         local character = entry and (isCandidate and entry or entry.character)
         local layout = isCandidate and "candidate" or (character and "replyCharacter" or "reply")
-        local status = entry and isCandidate and candidateRowStatus(entry.name, elapsed) or ""
+        local status = entry and isCandidate and candidateRowStatus(entry, elapsed, scope) or ""
         local previous = row.entry
         local previousCharacter = previous and (row.layout == "candidate" and previous or previous.character)
         if previous and (not entry or previous.name ~= entry.name or row.layout ~= layout
@@ -710,7 +714,7 @@ local function acceptResults(rows, total, additional, returned, scope)
     if draft and draft.target then
         local eligible
         for _, candidate in ipairs(candidates) do
-            if Model.NameKey(candidate.name) == draft.target then eligible = true break end
+            if candidate.key == draft.target then eligible = true break end
         end
         -- A fresh result can revoke an already staged recruiting target.
         if not eligible and state.manualEdit == draft and state.candidateScope == scope then
@@ -942,17 +946,22 @@ local function search(automated)
                 refresh()
                 return
             end
-            local candidates, note = scan:Accept(range, rows, total, observedAt or elapsed, function(name)
-                return not ticket.owner:IsSkipped(Model.NameKey(name), elapsed) and model:CanContact(name, timestamp, elapsed)
-            end)
-            if state.search ~= ticket then return end
             local function ownsResult()
                 return (not zone or currentZone() == zone) and ownsGuild(guildKey) and state.search == ticket
                     and not ticket.cancelled and state.model == model and state.session == ticket.owner and state.scan == scan
+                    and scan:Next() == range
             end
             local current
-            if candidates then current = model:RecordScan(rows, timestamp, elapsed, ownsResult)
-            else current = ownsResult() end
+            local candidates, note = scan:Accept(range, rows, total, observedAt or elapsed, function(_, key)
+                return not ticket.owner:IsSkipped(key, elapsed) and model:CanContactKey(key, timestamp, elapsed)
+            end, function(keys)
+                -- Count the already validated rows before the scanner commits the next partition.
+                if keys then current = model:RecordScanKeys(keys, timestamp, elapsed, ownsResult) == true
+                else current = ownsResult() end
+                return current
+            end)
+            if state.search ~= ticket then return end
+            if current == nil then current = ownsResult() end
             if state.search ~= ticket then return end
             state.search = nil
             if not current then refresh() return end
@@ -1035,7 +1044,7 @@ local function prepare()
         return
     end
     if session.running then return end
-    if not scope or not hasFreshCandidates(name) then
+    if not key or not scope or not hasFreshCandidates(key) then
         display(L("Список кандидатов устарел. Обнови поиск /who."))
         refresh()
         return
@@ -1048,7 +1057,7 @@ local function prepare()
         display(L("Сначала сохрани изменённый шаблон."))
         return
     end
-    local allowed, reason = model:CanContact(name, now(), runtimeClock())
+    local allowed, reason = model:CanContactKey(key, now(), runtimeClock())
     if not stillSelected() then return end
     if not allowed then display(reason) return end
     local expectedKey = key
@@ -1252,20 +1261,23 @@ end
 local function sendWhisper(name)
     local session, guildKey = state.session, state.guildKey
     local model, guild, scope = state.model, state.guild, state.candidateScope
-    local timestamp, elapsed = now(), runtimeClock()
-    if Draft.IsChatLocked() or not hasFreshCandidates(name) or not ownsRunningSession(session, guildKey)
+    local timestamp, elapsed, key = now(), runtimeClock(), Model.NameKey(name)
+    if not key or Draft.IsChatLocked() or not hasFreshCandidates(key) or not ownsRunningSession(session, guildKey)
         or state.candidateScope ~= scope then return end
     local send = whisperAPI()
     if type(send) ~= "function" then pauseWhispers(session, L("Отправка личек временно недоступна.")) return end
     local message, err = model:Render(name, guild)
     if not message then
-        session:Skip(Model.NameKey(name), elapsed)
+        session:Skip(key, elapsed)
         display(err)
         return
     end
-    local attempt, reason = model:BeginWhisper(name, timestamp, elapsed)
+    local function ownsWhisper()
+        return ownsChatSession(session, guildKey, model, elapsed) and state.candidateScope == scope
+    end
+    local attempt, reason = model:BeginWhisper(name, timestamp, elapsed, nil, ownsWhisper)
     if (scope.zone and currentZone() ~= scope.zone) or not canSendRecruitmentChat(session, guildKey, model, elapsed)
-        or state.candidateScope ~= scope or (attempt and model:IsContactKeyBlocked(attempt.key)) then
+        or state.candidateScope ~= scope or (attempt and (attempt.key ~= key or model:IsContactKeyBlocked(key))) then
         if attempt then model:ResolveWhisper(attempt, false) end
         return
     end
@@ -1405,8 +1417,7 @@ local function sessionView(firstSearch)
     local picked, availableCount
     availableCount = 0
     for _, candidate in ipairs(candidates) do
-        local key = Model.NameKey(candidate.name)
-        if key ~= playerKey and key ~= playerRealmKey and availableInScope(candidate, key, elapsed, scope) then
+        if candidate.key ~= playerKey and candidate.key ~= playerRealmKey and availableInScope(candidate, elapsed, scope) then
             availableCount = availableCount + 1
             if not picked then picked = candidate.name end
         end
@@ -1924,8 +1935,9 @@ local function updateVisibleStatus(self, elapsed)
             if replyCount ~= state.displayedReplyCount then return refresh() end
         elseif state.tab == "candidates" then
             local timestamp = runtimeClock()
+            local scope = candidateScopeMatches() and state.candidateScope
             for _, row in ipairs(panel.rows) do
-                if row.entry and row.candidateStatus ~= candidateRowStatus(row.entry.name, timestamp) then
+                if row.entry and row.candidateStatus ~= candidateRowStatus(row.entry, timestamp, scope) then
                     return refresh()
                 end
             end
@@ -2361,7 +2373,7 @@ local function build()
         panel.layoutFonts[caption] = 14
         return item, caption
     end
-    panel.workspace, panel.layoutWidth = false, panelWidth
+    panel.workspace, panel.layoutWorkspace, panel.layoutWidth = false, false, panelWidth
     panel:Hide()
     panel.elapsed = 0
     panel:SetSize(panelWidth, panelHeight + navigationHeight)
@@ -2980,15 +2992,16 @@ ensurePanel = function(request)
     return not request or state.navigation == request
 end
 
-local function arrangeRecruitment(workspace)
+local function arrangeRecruitment(workspace, request)
+    if state.navigation ~= request then return end
     workspace = workspace or false
     local width = workspace and workspace.contentWidth or panelWidth
-    local changedMode = panel.workspace ~= workspace
+    local changedMode = panel.layoutWorkspace ~= workspace
     if not changedMode and panel.layoutWidth == width then return end
-    panel.layoutWidth = width
     local advanced = panel.advancedView
     if changedMode and not panel.workspace then panel.standaloneAdvanced = advanced:IsShown() end
     Window.Dock(panel, workspace)
+    if state.navigation ~= request or panel.workspace ~= workspace then return end
     if workspace then workspace.recruitment = panel end
     if changedMode then
         local increase = workspace and 2 or 0
@@ -2996,6 +3009,7 @@ local function arrangeRecruitment(workspace)
             local locale = cleanString(control.messageLocale) or cleanString(control.previewLocale)
                 or cleanString(control.recruitmentLocale)
             Locale.Font(control, size + increase, locale)
+            if state.navigation ~= request or panel.workspace ~= workspace then return end
         end
     end
     local inset = workspace and 0 or navigationHeight
@@ -3215,13 +3229,16 @@ local function arrangeRecruitment(workspace)
         position(control, parent, x, standaloneY, dockX, dockY)
     end
     advanced:SetShown(not not workspace or panel.standaloneAdvanced == true)
+    if state.navigation ~= request or panel.workspace ~= workspace then return end
+    panel.layoutWorkspace, panel.layoutWidth = workspace, width
     return true
 end
 
 function addon.ReflowDockedRecruitment(workspace)
     if panel and panel.workspace == workspace and panel:IsVisible() then
-        arrangeRecruitment(workspace)
-        refresh()
+        local request = state.navigation
+        arrangeRecruitment(workspace, request)
+        if state.navigation == request and panel.workspace == workspace then refresh() end
     end
 end
 
@@ -3237,7 +3254,7 @@ local function showRecruitment(view, request, fromFrame, workspace)
     elseif state.tab == "candidates" and state.candidatesAt and not hasFreshCandidates() then
         display(L("Список кандидатов устарел. Обнови поиск /who."))
     end
-    if arrangeRecruitment(workspace) and not view then view = panel.currentView end
+    if arrangeRecruitment(workspace, request) and not view then view = panel.currentView end
     if state.navigation ~= request or (view and not showView(view, request)) then return false end
     if not panel:IsShown() and not workspace then
         fitRecruiter(panel)
@@ -3529,17 +3546,28 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
         local elapsed = runtimeClock()
         local timestamp = now()
         local key = Model.NameKey(name)
-        if not ownsGuild(guildKey) or state.model ~= model or state.pendingDrafts ~= drafts then return end
-        local pending, index = pendingFor(key, message, elapsed)
-        if pending then
-            if state.outbound == pending then state.outbound = nil end
+        local function ownsDrafts()
+            return ownsGuild(guildKey) and state.model == model and state.pendingDrafts == drafts
+        end
+        if not ownsDrafts() then return end
+        local pending = pendingFor(key, message, elapsed)
+        if pending and not pending.confirming then
+            local function ownsReceipt()
+                return ownsDrafts() and pendingFor(key, message, elapsed) == pending
+            end
+            pending.confirming = true
             if state.manualEdit and state.manualEdit.pending == pending then state.manualEdit = nil end
             local recorded, reason
             if pending.attempt then
                 recorded = model:ResolveWhisper(pending.attempt, true, elapsed)
             else
-                recorded, reason = model:RecordWhisper(pending.name, timestamp, elapsed, pending.character)
+                recorded, reason = model:RecordWhisperKey(pending.key, pending.name, timestamp, elapsed, pending.character, ownsReceipt)
             end
+            pending.confirming = nil
+            if not ownsDrafts() then return end
+            local receipt, index = pendingFor(key, message, elapsed)
+            if receipt ~= pending then return end
+            if state.outbound == pending then state.outbound = nil end
             table.remove(drafts, index)
             if recorded then
                 state.lastWhisperAt = elapsed

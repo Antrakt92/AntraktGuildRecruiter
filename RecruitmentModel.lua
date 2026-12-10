@@ -174,6 +174,17 @@ function Model.NameKey(value)
     return name and foldName(name)
 end
 
+local function nameMayRepresentKey(name, key)
+    if not name or not cleanString(key) then return false end
+    local folded = foldName(name)
+    if folded == key then return true end
+    local character, suffix = folded:match("^([^%-]+)%-(.+)$")
+    if not character then return false end
+    -- Either a local realm was removed, or Forever interpreted a single hyphen as a surname separator.
+    return trim(character) == key or (character:match("^%S+$") and suffix:match("^[^%s%-]+$")
+        and character .. " " .. suffix == key)
+end
+
 local function messageProblem(text)
     if text:sub(1, 1) == "/" then return L("Сообщение не может начинаться с команды /.") end
     if text:find("[%c|]") or text:find("\194[\128-\159]") then
@@ -392,14 +403,14 @@ function Model:GetAnnouncementInterval()
     return 30
 end
 
-local function localAnnouncementTime()
+local function localWallTime()
     local clock = type(time) == "function" and time()
     return timestamp(clock) and clock or nil
 end
 
 local function localAnnouncementAge(at)
     if not timestamp(at) then return nil end
-    local current = localAnnouncementTime()
+    local current = localWallTime()
     if current and current >= at then return current - at end
 end
 
@@ -424,7 +435,7 @@ end
 function Model:ReserveAnnouncement(now, elapsed)
     if self:AnnouncementRemaining(now, elapsed) ~= 0 then return false end
     self.settings.lastAnnouncementAt = now
-    self.settings.lastAnnouncementLocalAt = localAnnouncementTime()
+    self.settings.lastAnnouncementLocalAt = localWallTime()
     announcementAttempts[self.settings] = timestamp(elapsed) and { wall = now, elapsed = elapsed } or nil
     return true
 end
@@ -459,7 +470,7 @@ function Model:ConfirmAnnouncement(now, requestedPlus, elapsed)
         return
     end
     self.settings.lastConfirmedAnnouncementAt = now
-    self.settings.lastConfirmedAnnouncementLocalAt = localAnnouncementTime()
+    self.settings.lastConfirmedAnnouncementLocalAt = localWallTime()
     self.settings.lastConfirmedAnnouncementServerAt = serverAt
     self.settings.lastAnnouncementAcceptsShortReplies = requestedPlus == true
     announcementConfirmations[self.settings] = timestamp(elapsed) and { wall = now, elapsed = elapsed } or nil
@@ -894,7 +905,16 @@ end
 local function migrateHistory(history, now)
     local migrated = {}
     for oldKey, entry in pairs(history) do
-        local key = type(entry) == "table" and Model.NameKey(entry.name)
+        local key
+        if type(entry) == "table" then
+            local savedKey = cleanString(entry.identityKey)
+            if savedKey and savedKey == oldKey and nameMayRepresentKey(normalizedName(entry.name), savedKey) then
+                -- A confirmed recipient key survives a temporarily unavailable realm or regional-name API.
+                key = savedKey
+            else
+                key = Model.NameKey(entry.name)
+            end
+        end
         -- A server-time correction cannot erase a valid contact date or clear a repeat hold.
         if not key or not timestamp(entry.contactedAt) then
             history[oldKey] = nil
@@ -994,8 +1014,14 @@ function Model:RecordScan(rows, now, elapsed, ownsResult)
         local key = not isSecret(row) and type(row) == "table" and Model.NameKey(row.name)
         if key then keys[#keys + 1] = key end
     end
-    local stats = self:GetStatistics(now, elapsed)
-    if not stats or (ownsResult and not ownsResult()) then return false end
+    return self:RecordScanKeys(keys, now, elapsed, ownsResult)
+end
+
+function Model:RecordScanKeys(keys, now, elapsed, ownsResult)
+    if not timestamp(now) then return false end
+    self:Prune(now, elapsed)
+    if ownsResult and not ownsResult() then return false end
+    local stats = statisticsFromHistory(self, now)
     stats.searches = stats.searches + 1
     stats.scanned = stats.scanned + #keys
     for _, key in ipairs(keys) do
@@ -1043,41 +1069,66 @@ function Model:GetGuildInviteTotal(stats, journalFloor, journalTargets)
     return math.max(confirmed, inviteCount(journalFloor), cached.total)
 end
 
+local function contactAge(entry, now, elapsed, localNow)
+    local receipt = contactClocks[entry]
+    if timestamp(elapsed) and receipt then return elapsed - receipt end
+    local serverAge = now - entry.contactedAt
+    local localAt = entry.contactedLocalAt
+    if timestamp(localNow) and timestamp(localAt) and localNow >= localAt then
+        -- Recovery of either wall clock must not shorten a saved cooldown.
+        local localAge = localNow - localAt
+        return serverAge >= 0 and math.min(serverAge, localAge) or localAge
+    end
+    return serverAge
+end
+
 function Model:GetJournalCounts(now, elapsed)
     local entries, delayed, unconfirmed, confirmed = 0, 0, 0, 0
     if not timestamp(now) then return entries, delayed, unconfirmed, confirmed end
     self:Prune(now, elapsed)
     local interval = contactIntervals[self:GetContactInterval()]
+    local localNow = localWallTime()
     for _, entry in pairs(self.settings.history) do
         entries = entries + 1
-        if receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < interval then delayed = delayed + 1 end
+        if contactAge(entry, now, elapsed, localNow) < interval then delayed = delayed + 1 end
         if entry.awaitingEcho then unconfirmed = unconfirmed + 1 end
         if hasConfirmedWhisper(entry) then confirmed = confirmed + 1 end
     end
     return entries, delayed, unconfirmed, confirmed
 end
 
-function Model:CanContact(value, now, elapsed)
-    local key = Model.NameKey(value)
-    if not key or not timestamp(now) then return nil, L("Не удалось проверить кандидата.") end
-    self:Prune(now, elapsed)
+local function canContactKey(self, key, now, elapsed, localNow)
     if self.settings.blockedContacts[key] then return nil, L("Игрок в списке «Не писать».") end
     local entry = self.settings.history[key]
     if entry and entry.status == "pending" then return nil, L("Есть ответ в очереди.") end
     local interval = contactIntervals[self:GetContactInterval()]
-    if entry and receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < interval then
+    if entry and contactAge(entry, now, elapsed, localNow) < interval then
         if entry.awaitingEcho then return nil, L("Отправка не подтверждена · ждём выбранный срок.") end
         return nil, interval == math.huge and L("Уже писали · без повторов") or L("Недавно уже писали.")
     end
     return true
 end
 
+function Model:CanContact(value, now, elapsed)
+    return self:CanContactKey(Model.NameKey(value), now, elapsed)
+end
+
+function Model:CanContactKey(key, now, elapsed)
+    if not cleanString(key) or key == "" or not timestamp(now) then return nil, L("Не удалось проверить кандидата.") end
+    self:Prune(now, elapsed)
+    return canContactKey(self, key, now, elapsed, localWallTime())
+end
+
 function Model:GetCandidates(now, elapsed)
     local candidates = {}
+    if not timestamp(now) then return candidates end
+    self:Prune(now, elapsed)
+    local localNow = localWallTime()
     for _, candidate in ipairs(self.candidates) do
-        if self:CanContact(candidate.name, now, elapsed) then
+        if canContactKey(self, candidate.key, now, elapsed, localNow) then
             candidates[#candidates + 1] = {
                 name = candidate.name,
+                key = candidate.key,
                 level = candidate.level,
                 class = candidate.class,
                 classFile = candidate.classFile,
@@ -1094,10 +1145,11 @@ local function setHistoryReceipt(self, clocks, entry, elapsed)
     return true
 end
 
-local function storeContact(self, key, name, now, awaitingEcho, elapsed, character)
+local function storeContact(self, key, name, now, awaitingEcho, elapsed, character, localAt)
     local history = self.settings.history
     local previous = history[key]
-    local entry = { name = normalizedName(name), contactedAt = now, awaitingEcho = awaitingEcho,
+    local entry = { name = normalizedName(name), identityKey = key, contactedAt = now, contactedLocalAt = localAt,
+        awaitingEcho = awaitingEcho,
         character = characterSnapshot(character or self.candidatesByKey[key]) }
     if not setHistoryReceipt(self, contactClocks, entry, elapsed) then
         self.nextExpiry = math.min(self.nextExpiry or math.huge, now + HISTORY_LIFETIME)
@@ -1107,14 +1159,23 @@ local function storeContact(self, key, name, now, awaitingEcho, elapsed, charact
     return entry, previous
 end
 
-function Model:BeginWhisper(name, now, elapsed, character)
-    local available, reason = self:CanContact(name, now, elapsed)
+local function beginWhisper(self, key, name, now, elapsed, character, ownsResult)
+    if not nameMayRepresentKey(normalizedName(name), key) or not timestamp(now) then
+        return nil, L("Не удалось проверить кандидата.")
+    end
+    self:Prune(now, elapsed)
+    local localNow = localWallTime()
+    if ownsResult and not ownsResult() then return end
+    local available, reason = canContactKey(self, key, now, elapsed, localNow)
     if not available then return nil, reason end
-    local key = Model.NameKey(name)
-    self:GetStatistics(now, elapsed)
+    statisticsFromHistory(self, now)
     -- Preserve the repeat interval across reload even if the client never echoes the send.
-    local entry, previous = storeContact(self, key, name, now, true, elapsed, character)
+    local entry, previous = storeContact(self, key, name, now, true, elapsed, character, localNow)
     return { key = key, entry = entry, previous = previous }
+end
+
+function Model:BeginWhisper(name, now, elapsed, character, ownsResult)
+    return beginWhisper(self, Model.NameKey(name), name, now, elapsed, character, ownsResult)
 end
 
 function Model:ResolveWhisper(attempt, sent, elapsed)
@@ -1133,8 +1194,12 @@ function Model:ResolveWhisper(attempt, sent, elapsed)
     return true
 end
 
-function Model:RecordWhisper(name, now, elapsed, character)
-    local attempt, reason = self:BeginWhisper(name, now, elapsed, character)
+function Model:RecordWhisper(name, now, elapsed, character, ownsResult)
+    return self:RecordWhisperKey(Model.NameKey(name), name, now, elapsed, character, ownsResult)
+end
+
+function Model:RecordWhisperKey(key, name, now, elapsed, character, ownsResult)
+    local attempt, reason = beginWhisper(self, key, name, now, elapsed, character, ownsResult)
     if not attempt then return nil, reason end
     return self:ResolveWhisper(attempt, true, elapsed)
 end
@@ -1150,10 +1215,6 @@ local function finishReply(self, key, entry, now, status, elapsed)
     entry.shortAnnouncementConsent = nil
     self.replies[key] = nil
     setHistoryReceipt(self, replyReceiptClocks, entry, elapsed)
-end
-
-function Model:IsContactBlocked(name)
-    return self:IsContactKeyBlocked(Model.NameKey(name))
 end
 
 function Model:IsContactKeyBlocked(key)
@@ -1225,8 +1286,10 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         return nil
     end
     if entry and entry.status then return nil end
+    local localNow
+    if entry and entry.awaitingEcho then localNow = localWallTime() end
     if entry and entry.awaitingEcho
-        and receiptAge(now, entry.contactedAt, elapsed, contactClocks[entry]) < contactIntervals[self:GetContactInterval()] then
+        and contactAge(entry, now, elapsed, localNow) < contactIntervals[self:GetContactInterval()] then
         return nil
     end
     -- Only a confirmed receipt for this exact live entry can supersede server-time ordering.
@@ -1242,8 +1305,9 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         local prompted = acceptsShort == true and shortAnnouncementReplies[replyKey]
         local announcementAge = announcementReplyAge(settings, now, elapsed)
         if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
-            or not (explicitInviteReplies[replyKey] or prompted) or not canCommit(true)
-            or settings.lastConfirmedAnnouncementAt ~= confirmedAt or announcementConfirmations[settings] ~= confirmation
+            or not (explicitInviteReplies[replyKey] or prompted) then return nil end
+        localNow = localNow or localWallTime()
+        if not canCommit(true) or settings.lastConfirmedAnnouncementAt ~= confirmedAt or announcementConfirmations[settings] ~= confirmation
             or settings.lastConfirmedAnnouncementLocalAt ~= localAt or settings.lastConfirmedAnnouncementServerAt ~= serverAt
             or settings.lastAnnouncementAcceptsShortReplies ~= acceptsShort then return nil end
         local confirmedWhisper = entry and hasConfirmedWhisper(entry)
@@ -1252,7 +1316,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
             statisticsFromHistory(self, now)
         end
         local character = self.candidatesByKey[key] or (entry and entry.character)
-        entry = storeContact(self, key, name, now, nil, elapsed, character)
+        entry = storeContact(self, key, name, now, nil, elapsed, character, localNow)
         entry.source = "announcement"
         entry.confirmedWhisper = confirmedWhisper or nil
         entry.shortAnnouncementConsent = prompted or nil

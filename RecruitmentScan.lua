@@ -70,8 +70,12 @@ end
 
 function Scan:IsFresh(name, now)
     if not timestamp(now) then return false end
-    local key = Model.NameKey(name)
-    local entry = key and self.candidates[key]
+    return self:IsFreshKey(Model.NameKey(name), now)
+end
+
+function Scan:IsFreshKey(key, now)
+    if not timestamp(now) then return false end
+    local entry = readable(key, "string") and self.candidates[key] or nil
     return entry ~= nil and now >= entry.at and now - entry.at < self.lifetime
 end
 
@@ -80,7 +84,7 @@ local function readRows(range, rows, total, pageLimit)
         return nil, L("Не удалось подтвердить ответ /who. Повтори этот диапазон.")
     end
 
-    local observations, levels, readableCount, conflictingLevels = {}, {}, 0, false
+    local observations, levels, keys, readableCount, conflictingLevels = {}, {}, {}, 0, false
     for index = 1, #rows do
         local row = rows[index]
         if readable(row, "table") then
@@ -93,6 +97,7 @@ local function readRows(range, rows, total, pageLimit)
             local readableGuild = readable(guild, "string")
             local hasGuild = readableGuild and guild:find("%S")
             if key then
+                keys[#keys + 1] = key
                 if hasLevel then
                     local previousLevel = levels[key]
                     if previousLevel and previousLevel ~= level then
@@ -119,22 +124,22 @@ local function readRows(range, rows, total, pageLimit)
     end
     local capped = total >= pageLimit
     local incomplete = readableCount < total or conflictingLevels
-    return observations, nil, capped, incomplete
+    return observations, nil, capped, incomplete, keys
 end
 
 local function byLevel(a, b)
     return Model.CandidateBefore(a.row, b.row)
 end
 
-local function candidateList(scan, canContact)
+local function candidateList(candidates, limit, canContact)
     local records = {}
-    for _, entry in pairs(scan.candidates) do records[#records + 1] = entry end
-    local capped = #records > scan.candidateLimit
+    for _, entry in pairs(candidates) do records[#records + 1] = entry end
+    local capped = #records > limit
     if capped then
         local eligible = {}
         if canContact then
             for _, entry in ipairs(records) do
-                eligible[entry] = canContact(entry.row.name) == true
+                eligible[entry] = canContact(entry.row.name, entry.key) == true
             end
         end
         table.sort(records, function(a, b)
@@ -142,8 +147,8 @@ local function candidateList(scan, canContact)
             if a.row.level == b.row.level and a.at ~= b.at then return a.at > b.at end
             return byLevel(a, b)
         end)
-        for index = #records, scan.candidateLimit + 1, -1 do
-            scan.candidates[records[index].key] = nil
+        for index = #records, limit + 1, -1 do
+            candidates[records[index].key] = nil
             records[index] = nil
         end
     end
@@ -153,37 +158,47 @@ local function candidateList(scan, canContact)
     return result, capped
 end
 
-function Scan:Accept(range, rows, total, now, canContact)
+function Scan:Accept(range, rows, total, now, canContact, ownsResult)
     if not range or range ~= self:Next() or not timestamp(now)
         or (self.lastAt and now < self.lastAt) then
         return nil, L("Этот ответ /who устарел. Повтори текущий диапазон.")
     end
-    local observations, reason, capped, incomplete = readRows(range, rows, total, self.pageLimit)
+    local previousAt, unreadableAt = self.lastAt, range.unreadableAt
+    local function ownsRange()
+        return range == self:Next() and self.lastAt == previousAt and range.unreadableAt == unreadableAt
+    end
+    local function canCommit(keys)
+        return ownsRange() and (not ownsResult or ownsResult(keys)) and ownsRange()
+    end
+    local observations, reason, capped, incomplete, keys = readRows(range, rows, total, self.pageLimit)
     if not observations then return nil, reason end
     if total > 0 and next(observations) == nil and not capped then
         -- Retry an opaque result once. A repeatedly unreadable band must not
         -- block the rest of the search or invalidate earlier observations.
-        if not range.unreadableAt or now <= range.unreadableAt then
-            range.unreadableAt = range.unreadableAt or now
+        if not unreadableAt or now <= unreadableAt then
+            if canCommit() then range.unreadableAt = unreadableAt or now end
             return nil, L("Во Who есть результаты, но не удалось их прочитать. Повтори диапазон.")
         end
     end
 
     local complete = not capped and not incomplete
+    local candidates = {}
     for key, entry in pairs(self.candidates) do
         local level = entry.row.level
-        if now - entry.at >= self.lifetime or observations[key] == false
-            or (complete and level >= range.low and level <= range.high and observations[key] == nil) then
-            self.candidates[key] = nil
+        if now - entry.at < self.lifetime and observations[key] == nil
+            and not (complete and level >= range.low and level <= range.high) then
+            candidates[key] = entry
         end
     end
     for key, row in pairs(observations) do
         if row then
             Model.FinalizeCandidateClass(row)
-            self.candidates[key] = { key = key, row = row, at = now }
+            candidates[key] = { key = key, row = row, at = now }
         end
     end
-    self.lastAt = now
+    local result, listCapped = candidateList(candidates, self.candidateLimit, canContact)
+    if not canCommit(keys) then return nil, L("Этот ответ /who устарел. Повтори текущий диапазон.") end
+    self.candidates, self.lastAt = candidates, now
 
     table.remove(self.ranges, 1)
     if capped and range.low < range.high then
@@ -198,7 +213,6 @@ function Scan:Accept(range, rows, total, now, canContact)
         self.unreadRows = self.unreadRows or (incomplete and not capped)
     end
 
-    local result, listCapped = candidateList(self, canContact)
     local note, nextRange = "", self:Next()
     if nextRange then
         note = (L(" Следующий диапазон: %d–%d.")):format(nextRange.low, nextRange.high)

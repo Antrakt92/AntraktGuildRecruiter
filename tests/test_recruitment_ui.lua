@@ -1015,12 +1015,13 @@ if fullRuntime then
                 assert(not panel.command:IsShown() and not panel.command.focused,
                     "blocking a reply immediately removes the focused invite copy field")
                 local contact = addon.RecruitmentModel.New(persistedProfile)
-                assert(contact:IsContactBlocked(player))
+                local key = addon.RecruitmentModel.NameKey(player)
+                assert(contact:IsContactKeyBlocked(key))
                 click(panel.navigation.settings)
                 click(panel.openBlocked)
                 equal(panel.blockedRows[1].name:GetText(), player)
                 click(panel.blockedRows[1].remove)
-                assert(not contact:IsContactBlocked(player))
+                assert(not contact:IsContactKeyBlocked(key))
                 click(panel.collapse)
             elseif outcome == "dismissed" then
                 badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
@@ -4234,6 +4235,7 @@ end
 do
     local model = addon.RecruitmentModel
     local name, other = "Excluded Candidate", "Other Candidate"
+    local key = model.NameKey(name)
     local profile = { announcementEnabled = false }
     guild, clubID, guildMembership = "Guild for Outreach Exclusions", 18668, true
     byClub[tostring(clubID)] = profile
@@ -4248,7 +4250,7 @@ do
     playerDraft:SetText("Player-owned chat draft")
     click(panel.blockContact)
     local reopened = model.New(profile)
-    assert(reopened:IsContactBlocked(name), "the exclusion persists for the selected character")
+    assert(reopened:IsContactKeyBlocked(key), "the exclusion persists for the selected character")
     equal(panel.rows[1].entry.name, other, "excluded candidates disappear immediately")
     equal(playerDraft:GetText(), "Player-owned chat draft")
     click(panel.navigation.settings)
@@ -4258,21 +4260,21 @@ do
     local remove = panel.blockedRows[1].remove
     guild, clubID = "Guild Changed with Exclusions Open", 18669
     click(remove)
-    assert(reopened:IsContactBlocked(name), "a stale unblocking click cannot modify a former guild")
+    assert(reopened:IsContactKeyBlocked(key), "a stale unblocking click cannot modify a former guild")
     emit("PLAYER_GUILD_UPDATE")
     assert(panel.blockedEmpty:IsShown(), "new guild has an independent exclusions list")
     guild, clubID = "Guild for Outreach Exclusions", 18668
     emit("PLAYER_GUILD_UPDATE")
     equal(panel.blockedRows[1].name:GetText(), name)
     click(remove)
-    assert(not model.New(profile):IsContactBlocked(name), "the exception list can restore a player")
+    assert(not model.New(profile):IsContactKeyBlocked(key), "the exception list can restore a player")
     assert(panel.blockedEmpty:IsShown())
     activeEdit = nil
     click(panel.navigation.candidates)
     advance(301) -- Let the preserved player-owned draft's stale echo lease lapse.
     click(panel.sessionToggle)
     searchCallback({ { name = name, guild = "", level = 28 }, { name = other, guild = "", level = 20 } }, nil, 2)
-    local key, sent = model.NameKey(name), #contacts
+    local sent = #contacts
     local readLock, excluded = C_ChatInfo.InChatMessagingLockdown
     C_ChatInfo.InChatMessagingLockdown = function()
         local pending = profile.history[key]
@@ -4285,7 +4287,7 @@ do
     advance(2)
     worldClick()
     C_ChatInfo.InChatMessagingLockdown = readLock
-    assert(excluded and model.New(profile):IsContactBlocked(name), "late exclusion must run after reservation")
+    assert(excluded and model.New(profile):IsContactKeyBlocked(key), "late exclusion must run after reservation")
     assert(#contacts == sent and not profile.history[key], "late exclusion cancels the unsent whisper and its cooldown")
 end
 do
@@ -4347,5 +4349,142 @@ for index, fromAnnouncement in ipairs({ false, true }) do
     else
         assert(profile.history[key].status == "pending", "a stopped session can save a direct reply to its confirmed whisper")
     end
+end
+for _, switchGuild in ipairs({ false, true }) do
+    local model = addon.RecruitmentModel
+    local name = "Whisper-Alias"
+    local old, replacement = { announcementEnabled = false }, { announcementEnabled = false }
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return true end
+    local key = model.NameKey(name)
+    local oldClubID = switchGuild and 18900 or 18904
+    guild, clubID, guildMembership = "Guild Before Manual Echo", oldClubID, true
+    byClub[tostring(oldClubID)], byClub["18901"] = old, replacement
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    advance(3)
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 22 } }, nil, 1)
+    activeEdit = nil
+    click(panel.primary)
+    local text = assert(activeEdit):GetText()
+    local switched
+    local function recordingWhisper()
+        for depth = 4, 8 do
+            local caller = debug.getinfo(depth, "n")
+            if caller and caller.name == "RecordWhisper" then return true end
+        end
+    end
+    local readClub = C_Club.GetGuildClubId
+    if switchGuild then
+        local reads = 0
+        C_Club.GetGuildClubId = function()
+            reads = reads + 1
+            if reads == 3 then
+                switched = true
+                C_Club.GetGuildClubId = readClub
+                guild, clubID = "Guild After Manual Echo", 18901
+                emit("PLAYER_GUILD_UPDATE")
+            end
+            return readClub()
+        end
+    else
+        RegionalUniqueNamesEnabled = function() return not recordingWhisper() end
+    end
+    emit("CHAT_MSG_WHISPER_INFORM", text, name)
+    C_Club.GetGuildClubId = readClub
+    RegionalUniqueNamesEnabled = read
+    if switchGuild then
+        assert(switched, "the final receipt ownership check must exercise guild switch")
+        assert(not old.history[key] and not replacement.history[key],
+            "an echo that loses guild ownership cannot store contact history")
+        equal(replacement.statistics.whispers, 0)
+    else
+        assert(old.history[key] and not old.history["whisper-alias"],
+            "the receipt uses the exact regional identity that matched when the echo arrived")
+        equal(old.statistics.whispers, 1)
+    end
+    activeEdit = nil
+end
+do
+    local readNames, readPlayer = RegionalUniqueNamesEnabled, UnitFullName
+    RegionalUniqueNamesEnabled = function() return true end
+    UnitFullName = function() return "Local Player", "" end
+    guild, clubID, guildMembership = "Guild for Candidate Status Paint", 18902, true
+    byClub[tostring(clubID)] = { announcementEnabled = false }
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    advance(3)
+    click(panel.search)
+    local rows = {}
+    for index = 1, 40 do
+        rows[index] = { name = ("Regional-Candidate%02d"):format(index), guild = "", level = 22 }
+    end
+    searchCallback(rows, nil, #rows)
+    assert(panel.rows[1].entry and panel.primary:IsEnabled())
+    local nameReads = 0
+    RegionalUniqueNamesEnabled = function()
+        nameReads = nameReads + 1
+        return true
+    end
+    panel.scripts.OnUpdate(panel, 0.5)
+    RegionalUniqueNamesEnabled, UnitFullName = readNames, readPlayer
+    equal(nameReads, 0, "painting a retained roster must reuse validated candidate keys")
+end
+do
+    local profile = { announcementEnabled = false, minimum = 1, maximum = 30 }
+    guild, clubID, guildMembership = "Guild for Stop During Scan", 18905, true
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    local createScan, scan = addon.RecruitmentScan.New
+    addon.RecruitmentScan.New = function(signature, low, high, suffix)
+        scan = createScan(signature, low, high, suffix, { pageLimit = 2 })
+        return scan
+    end
+    advance(3)
+    click(panel.sessionToggle)
+    addon.RecruitmentScan.New = createScan
+    local originalRange = assert(scan):Next()
+    local readNames = RegionalUniqueNamesEnabled
+    local stopped
+    RegionalUniqueNamesEnabled = function()
+        if not stopped then
+            stopped = true
+            click(panel.sessionToggle)
+        end
+        return true
+    end
+    searchCallback({
+        { name = "Scan-First", guild = "", level = 22 },
+        { name = "Scan-Second", guild = "", level = 20 },
+    }, nil, 2)
+    RegionalUniqueNamesEnabled = readNames
+    assert(stopped and not profile.recruitmentActive, "Stop must occur inside the native scan row read")
+    equal(scan:Next(), originalRange, "a stopped scan keeps the same unconsumed search range")
+    equal(profile.statistics.searches, 0)
+    equal(profile.statistics.scanned, 0)
+end
+for _, sameWorkspace in ipairs({ false, true }) do
+    local oldWorkspace, newWorkspace = CreateFrame("Frame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
+    oldWorkspace.contentWidth, oldWorkspace.contentHeight = 956, 450
+    newWorkspace.contentWidth, newWorkspace.contentHeight = 1100, 480
+    local winner = sameWorkspace and oldWorkspace or newWorkspace
+    local setParent, resize = panel.SetParent, addon.ResizeGuildWorkspace
+    addon.ResizeGuildWorkspace = function() end
+    panel.SetParent = function(self, parent)
+        setParent(self, parent)
+        if parent == oldWorkspace then
+            self.SetParent = setParent
+            assert(addon.OpenRecruitment("replies", nil, winner))
+        end
+    end
+    assert(not addon.OpenRecruitment("candidates", nil, oldWorkspace))
+    panel.SetParent, addon.ResizeGuildWorkspace = setParent, resize
+    equal(panel.workspace, winner)
+    equal(panel.navigation.replies.width, (winner.contentWidth - 66) / 6)
+    equal(rawget(winner, "recruitment"), panel)
+    assert(panel.navigation.replies.selected and (sameWorkspace or not rawget(oldWorkspace, "recruitment")),
+        "the superseded layout cannot republish its host or overwrite the selected tab")
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")
