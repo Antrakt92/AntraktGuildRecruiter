@@ -1558,4 +1558,24 @@ do
     ChatFrameUtil.OpenChat, IsInGuild = open, isInGuild
 end
 
+for _, stage in ipairs({ "parent", "size" }) do
+    local outer = { contentWidth = 720, contentHeight = 330 }
+    local newer = { contentWidth = 930, contentHeight = 400 }
+    panel.recruitment = false -- This fixture omits the optional navigation button.
+    function panel:SetSize(width, height)
+        self.fixtureWidth, self.fixtureHeight = width, height
+        if stage == "size" and width == outer.contentWidth then assert(addon.OpenWelcome(newer)) end
+    end
+    function panel:SetParent(parent)
+        self.fixtureParent = parent
+        if stage == "parent" and parent == outer then assert(addon.OpenWelcome(newer)) end
+    end
+    assert(not addon.OpenWelcome(outer), "the superseded host cannot claim the welcome panel")
+    equal(outer.welcome, nil)
+    equal(newer.welcome, panel)
+    equal(panel.fixtureParent, newer)
+    equal(panel.fixtureWidth, newer.contentWidth)
+    equal(panel.fixtureHeight, newer.contentHeight)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

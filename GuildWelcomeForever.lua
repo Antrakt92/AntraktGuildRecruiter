@@ -827,12 +827,15 @@ local function arrangeWelcome(workspace)
     if panel.workspace == workspace then
         if workspace then
             panel:SetSize(width, height)
+            if panel.workspace ~= workspace then return false end
             panel.hint:SetWidth(width - 32)
         end
-        return
+        return panel.workspace == workspace
     end
     addon.RecruitmentWindow.Dock(panel, workspace)
+    if panel.workspace ~= workspace then return false end
     panel:SetSize(width, height)
+    if panel.workspace ~= workspace then return false end
     panel.hint:SetWidth(workspace and width - 32 or panelWidth - 166)
     local increase = workspace and 2 or 0
     Locale.Font(panel.title, 18 + increase)
@@ -866,6 +869,7 @@ local function arrangeWelcome(workspace)
     panel.close:SetShown(not workspace)
     if panel.recruitment then panel.recruitment:SetShown(not workspace) end
     if panel.dragHeader then panel.dragHeader:EnableMouse(not workspace) end
+    return panel.workspace == workspace
 end
 
 function addon.ReflowDockedWelcome(workspace)
@@ -882,7 +886,7 @@ local function openWelcome(workspace)
     if panel and panel:IsShown() and panel.workspace == workspace then return true end
     currentGuild()
     if not panel then buildPanel() end
-    arrangeWelcome(workspace)
+    if not arrangeWelcome(workspace) then return false end
     if workspace then workspace.welcome = panel
     elseif addon.RecruitmentWindow then addon.RecruitmentWindow.Reflow(panel, fitPanel) end
     refresh()
