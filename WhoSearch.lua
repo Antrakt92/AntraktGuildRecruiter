@@ -107,7 +107,7 @@ local function isVisible(frame)
 end
 
 function who:IsWindowOpen()
-    return isVisible(LFGParentFrame) or isVisible(LFGWhoListFrame)
+    return isVisible(LFGParentFrame) or isVisible(LFGWhoListFrame) or isVisible(WhoFrame)
 end
 
 local function watchBackgroundPanel(request)
