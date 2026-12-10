@@ -647,6 +647,24 @@ if fullRuntime then
             equal(panel.sessionToggle.fontPath, pack[3].path)
             equal(panel.template.fontPath, base)
             equal(panel.command.fontPath, base)
+            local management = assert(GuildRecruiterForeverManagement)
+            local welcome = assert(GuildWelcomeForeverPanel)
+            local mixed = "Ёжик Жёлтый / 青龍 / 한글"
+            local readableFields = {
+                {"compact status", badge.detail}, {"compact invite", badge.command},
+                {"recruitment status", panel.sessionStatus}, {"candidate preview", panel.preview},
+                {"recruitment feedback", panel.status}, {"whisper feedback", panel.whisperNotice},
+                {"guild name", management.subtitle}, {"guild feedback", management.actionStatus},
+                {"rank filter", management.rankFilter:GetFontString()}, {"next welcome", welcome.status},
+            }
+            for _, item in ipairs(readableFields) do
+                local label, control = item[1], item[2]
+                local previousText = control:GetText()
+                control:SetText(mixed)
+                assert(control.fontPath == base, label .. " must keep the multilingual font")
+                equal(control:GetText(), mixed)
+                control:SetText(previousText)
+            end
             equal(panel.fontMenu:IsShown(), false)
             click(panel.fontChoice)
             for _, row in ipairs(frames) do
