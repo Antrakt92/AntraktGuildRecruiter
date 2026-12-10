@@ -1,5 +1,41 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.15.0 — 2026-12-10
+
+### Recruitment
+
+- **Do not contact** is available beside candidates and replies. It removes the player from outreach and the reply queue for that guild. Manage the list under **Contact exclusions**. Allowing contact again keeps the existing repeat-contact interval.
+- **General** now lets you choose whether a custom announcement accepts short replies such as `+`. The choice is saved per template language. **Auto** recognises the built-in prompt. Short replies still require a confirmed post within five minutes.
+- The reply matcher handles full-width input such as `＋` and `ＧＩＮＶ。`, and common punctuation. It also recognises explicit guild invitation requests and withdrawals in German, Spanish, French, Italian, Brazilian Portuguese, Korean, and Simplified and Traditional Chinese.
+- Press **Escape** on an unsent whisper to release the candidate immediately. A whisper sent with **Enter** stays in progress until WoW confirms it.
+- The selected player stays selected when another reply leaves the list and the remaining replies move between pages. Reply class and level stay tied to the same player.
+- Confirmed replies survive reloads and server clock corrections and display in receipt order. An older reply can still be handled manually after it ages out of automatic processing.
+- Repeat-contact delays and General posting intervals survive reloads and clock corrections. A changing General channel cancels the outdated send without using up its interval.
+- **Stop** prevents an in-progress General reply from joining the queue. Replies to confirmed private whispers can still arrive after stopping.
+- Whisper confirmations, invite results, withdrawals, and guild joins use the originally matched player in the correct guild, including when regional name handling changes. Cancelled or stale invitations leave the other guild’s replies and totals alone.
+
+### Search
+
+- An abandoned `/who` response leaves the search range, candidates, and counts where they were. An overlapping unreadable response cannot undo a valid result already accepted.
+- Background search waits while the native Who window is open. Refreshing the candidate list reuses player identities already resolved for that search.
+
+### Guild management
+
+- Click an activity count in **Guild statistics** to open those players in the roster for the selected period. With a partial roster, the view shows how many members WoW has yet to load. The **Inactive** roster tab continues to use the guild’s rank rules.
+- Pick a rank directly from the roster dropdown. It supports scrolling and keyboard navigation outside combat and closes when its list is out of date. When WoW provides the rank order without the member’s rank label, the roster can use the name from the guild’s own rank list.
+- **History** now keeps up to 100 confirmed actions. Search by name, filter by action, and see previous and new ranks when available. Saved actions stay visible when the server clock is unavailable or moves backwards.
+- If a member moves out of the selected class, level, or activity group before you release a row action, the action is cancelled.
+
+### Windows and welcomes
+
+- The guild workspace keeps the latest size, scale, and selected tab if you switch between embedded and standalone views during a resize. It skips a resize when the client cannot provide the necessary geometry or enters combat during the change.
+- A queued welcome that loses its chat field during preparation stays in the queue. A leave notice from a previous guild cannot remove someone from the current guild’s welcome queue.
+- The new controls use the existing interface languages, including the contact list, General reply setting, activity filters, and history.
+
+### Development
+
+- Run the Lua 5.1 suite with `python tests/check.py`. Pull requests run the same checks automatically.
+
 ## 1.14.2 — 2026-12-09
 
 - Resizing the guild workspace keeps the selected reply on screen and the invite command addressed to that player. An invite result received while changing guilds cannot update the wrong guild's reply or count.

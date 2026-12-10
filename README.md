@@ -8,15 +8,17 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 **Template set** selects the saved texts for recruitment whispers, General announcements, and welcomes. Each editor shows the active set and falls back to its built-in template when there is no saved text. **Auto** follows **Interface language**. The addon sends your own wording with placeholders filled in.
 
-Open **Guild statistics** in Guild Management to see the roster size, online count, average level, and the distribution by class and level. Drag either handle under **Levels** or click a level band on the chart to update the class counts. Click a class to open the roster with the same level range.
+Open **Guild statistics** in Guild Management to see the roster size, online count, average level, and the distribution by class and level. Drag either handle under **Levels** or click a level band on the chart to update the class counts. Click a class to open the roster with the same level range. Click an activity count to see those members for the selected period. If WoW loads only part of the roster, **Not loaded** counts the members unavailable to inspect.
 
-**My stats** in the recruiter and `/grecruit stats` show session counts alongside known totals for whispers and confirmed invitations. Open **Guild Log** in Guild Management to see joins, departures, and removals, plus separate invitation and removal leaderboards. Rows show a class icon and level when the current roster has matching details. In recruitment settings, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, with or without commas.
+**My stats** in the recruiter and `/grecruit stats` show session counts alongside known totals for whispers and confirmed invitations. Open **Guild Log** in Guild Management to see joins, departures, and removals, plus separate invitation and removal leaderboards. Rows show a class icon and level when the current roster has matching details. In recruitment settings, **Notify on reply** plays a sound when a new reply is queued. The addon recognizes English and Russian replies such as **Hi, invite me** and **Привет, приглашай**, plus explicit invite requests in the other supported interface languages.
 
 On the compact badge, click **Greet** next to **Replies** to draft a short guild greeting in your message language. Press **Enter** to send it.
 
 Click **−** to minimize the badge to a movable icon. Hover for status, left-click for the badge, or right-click for settings. Use the **Guild Management** tab on the right of **Guild & Communities** to switch between recruitment, greetings, roster, statistics, log, history, and rules. Recruitment has separate tabs for the whisper template and General chat announcements.
 
-In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name.
+In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minute interval, and edit the message while recruitment is running. Save the text to use it for the next scheduled announcement. Use `{guild}` to insert the guild name. Enable **Accept “+” from General** if your custom text asks players to reply with `+`. **Auto** recognises the built-in prompt. The setting is saved per template language. Short replies require a confirmed post within five minutes.
+
+Use **Do not contact** beside a candidate or reply to exclude that player from recruitment in the current guild. Open **Contact exclusions** in Settings to allow contact again. The usual repeat-contact interval still applies.
 
 ## Руководство на русском
 
@@ -42,13 +44,15 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 Если клиент не подтвердил личку, рекрутер делает паузу перед следующей отправкой. Для этого адресата действует выбранный срок повтора. Счётчик «Отправлено» увеличивается после подтверждения клиентом. Повторные сбои `/who` увеличивают паузу между запросами.
 
+Кнопка **Не писать** исключает кандидата из рассылки и очереди откликов текущей гильдии. Снять исключение можно в настройках через **Список «Не писать»**. После этого обычный срок повтора продолжает действовать.
+
 Активные записи хранят отклики за последние 30 дней. Даты прежних контактов сохраняются для режима «Никогда».
 
 В **Общем чате** можно выключить публикации или выбрать интервал **15, 30, 60 или 120 минут**. Текст можно изменить и сохранить прямо во время рекрутинга. Сохранённый текст уйдёт при следующей публикации. Редактор показывает активный **Набор шаблонов**. `{guild}` подставляет название гильдии, а кнопка **По умолчанию** восстанавливает стандартный текст текущего языка.
 
 Первое объявление отправляется по «Старту», если канал «Общий» доступен. Следующее становится доступно через выбранный интервал после попытки отправки и уходит при игровом нажатии или клике. Перезапуск сохраняет интервал и время последней попытки.
 
-После подтверждённого объявления рекрутер ещё пять минут принимает явные отклики в личку, например **ginv** или **пригласи в гильдию**. Стандартное объявление также принимает короткие ответы **+**, **го**, **кидай** и **погнали**. Чтобы короткие ответы учитывались для своего объявления, сохрани завершающую фразу про «+» из стандартного текста текущего языка.
+Для своего объявления включи **Принимать «+» из Общего**. В режиме **Авто** распознаётся стандартная подсказка. Настройка сохраняется отдельно для каждого языка шаблонов. После подтверждённого объявления рекрутер ещё пять минут принимает явные отклики в личку, например **ginv** или **пригласи в гильдию**. Стандартное объявление также принимает короткие ответы **+**, **го**, **кидай** и **погнали**. Чтобы короткие ответы учитывались для своего объявления, сохрани завершающую фразу про «+» из стандартного текста текущего языка.
 
 Короткий ответ на личку считается согласием в течение 30 минут. Рекрутер распознаёт **привет, приглашай**, **да кидай инвайт**, **hi, invite me** и **hey please send me an invite** с запятыми и без них. Фразы **да go завтра** и **invite me later** не попадают в очередь. Явный отказ, например **не приглашай** или **don't invite me**, убирает ожидающий отклик. Звук нового отклика можно отключить в настройках рекрутинга, в блоке **Оповещения**.
 
@@ -72,11 +76,11 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 ## Управление гильдией
 
-Вкладка **Управление гильдией** под штатными иконками справа объединяет рекрутинг, приветствия, состав, статистику, журнал, историю и правила. В рекрутинге **Текст лички** и **Общий чат** открываются в отдельных вкладках. Команда `/gmanage` открывает состав напрямую. В составе видны размер гильдии и число игроков онлайн. Вкладки **К повышению** и **Неактивные** показывают, кто подходит под правила. Кнопка **Все ранги** переключает фильтр по рангу.
+Вкладка **Управление гильдией** под штатными иконками справа объединяет рекрутинг, приветствия, состав, статистику, журнал, историю и правила. В рекрутинге **Текст лички** и **Общий чат** открываются в отдельных вкладках. Команда `/gmanage` открывает состав напрямую. В составе видны размер гильдии и число игроков онлайн. Вкладки **К повышению** и **Неактивные** показывают, кто подходит под правила. Кнопка **Все ранги** открывает список, в котором можно сразу выбрать ранг.
 
 В бою вкладка гильдии и `/gmanage` открывают состав, статистику, журнал и историю в режиме просмотра. После боя возвращаются обычные вкладки и доступные тебе действия с участниками.
 
-Кнопка **Статистика гильдии** открывает диаграммы классов и уровней, средний уровень, число игроков онлайн и число персонажей 60-го уровня. Средний уровень считается по персонажам, чей уровень известен. Перетащи ручки ползунка **Уровни** или нажми на диапазон на графике, чтобы пересчитать состав по классам. Нажми на класс, чтобы открыть его участников с тем же диапазоном уровней. Если клиент загрузил часть состава, рядом со статистикой указано, сколько участников удалось прочитать.
+Кнопка **Статистика гильдии** открывает диаграммы классов и уровней, средний уровень, число игроков онлайн и число персонажей 60-го уровня. Средний уровень считается по персонажам, чей уровень известен. Перетащи ручки ползунка **Уровни** или нажми на диапазон на графике, чтобы пересчитать состав по классам. Нажми на класс, чтобы открыть его участников с тем же диапазоном уровней. Нажми на счётчик активности, чтобы увидеть участников за выбранный период. Если клиент загрузил часть состава, поле **Не загружено** показывает, сколько игроков пока нельзя посмотреть.
 
 Нажми на заголовок колонки, чтобы отсортировать состав. Колёсико прокручивает состав, журнал и историю по три строки. Стрелки внизу листают на высоту видимого списка.
 
@@ -86,17 +90,10 @@ In **General**, turn announcements on or off, pick a 15-, 30-, 60-, or 120-minut
 
 Во вкладке **Неактивные** задаётся срок офлайна по умолчанию, изначально 7 дней. Открой вкладку **Правила** и измени значение в строке нужного ранга. **Мин. стаж** включает подбор для повышения на одну ступень после заданного числа дней. **Вход за последние** задаёт, за сколько последних дней участник должен был зайти. **Офлайн от** переопределяет срок для этого ранга. Оставь поле пустым, чтобы использовать срок по умолчанию. Ноль в поле стажа или офлайна отключает соответствующий подбор, а ноль в поле входа убирает требование к последнему входу. При неизвестной активности участник не попадает в список неактивных. Нажми на строку и **Защитить**, чтобы исключить персонажа из подбора и отключить действия для него.
 
-Кнопки **↑**, **↓** и **×** в строке меняют ранг на одну ступень или исключают участника. Каждое действие требует отдельного клика. После подтверждения от WoW запись появляется в **Истории**. Сохраняется до 30 последних подтверждённых действий на этом персонаже.
+Кнопки **↑**, **↓** и **×** в строке меняют ранг на одну ступень или исключают участника. Каждое действие требует отдельного клика. После подтверждения от WoW запись появляется в **Истории**. Сохраняется до 100 последних подтверждённых действий на этом персонаже. В истории можно искать по имени и выбирать тип действия. Если WoW подтвердил смену ранга, видны прежний и новый ранг.
 
 **Журнал гильдии** показывает вступления, исключения и выходы из доступной истории WoW, в том числе до установки аддона. Если участник есть в текущем составе, рядом с именем видны класс и уровень. Во вкладках **Топ приглашений** и **Топ исключений** видны оба счётчика по каждому участнику. Внизу показаны твои записи за тот же период. Приглашения учитываются отдельно в топе и итогах. Верхняя кнопка **×** закрывает окно и в бою. Плашка показывает подтверждённые приглашения за сессию и известный итог. Для каждого известного получателя берётся большее число из журнала и личных подтверждений. Старые итоги без имён получателей сохраняются.
 
 ## Development checks
 
 Run `python tests/check.py` with Python 3 and the Lua 5.1 interpreter and compiler on `PATH` (`lua5.1` and `luac5.1`). Use `--lua` and `--luac` to point to differently named executables. Pull requests run the same command.
-
-## In the development version
-
-- In **General**, enable **Accept “+” from General** for a custom announcement that asks players to reply with `+`. **Auto** recognises the built-in prompt. Short replies still require a confirmed announcement and the existing five-minute reply window.
-- **Do not contact** beside a candidate or reply excludes that player from recruitment in the current guild. Open **Contact exclusions** in recruitment settings to allow contact again. The usual repeat-contact interval still applies.
-- In **Guild statistics**, click an activity count to see the loaded members in that group for the selected period. **Not loaded** counts members the client did not include in the roster. Select a rank directly from the roster filter.
-- The personal **History** tab supports name and action filters, shows previous and new ranks when available, and keeps up to 100 confirmed actions.
