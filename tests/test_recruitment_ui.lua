@@ -398,6 +398,18 @@ if fullRuntime then
 
         click(badge.expand)
         equal(panel.advancedView:IsShown(), false)
+        do
+            local getActive = ChatFrameUtil.GetActiveWindow
+            local before = whoQueries
+            ChatFrameUtil.GetActiveWindow = function() error("chat is temporarily unavailable") end
+            click(panel.sessionToggle)
+            panel.scripts.OnUpdate(panel, 0.6)
+            equal(whoQueries, before)
+            equal(#contacts, 0)
+            equal(panel.sessionStatus.text, "Ждём завершения ввода текста")
+            ChatFrameUtil.GetActiveWindow = getActive
+            click(panel.sessionToggle)
+        end
         assert(not rawget(panel, "mainNotice"), "settings must have no trailing status footer")
         UIParent:SetSize(550, 360)
         emit("DISPLAY_SIZE_CHANGED")
