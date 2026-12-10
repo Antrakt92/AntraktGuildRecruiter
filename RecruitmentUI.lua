@@ -2755,7 +2755,7 @@ local function build()
         resizePanel()
     end)
     panel.advancedToggle.indicator = label(panel.advancedToggle, "+", 14, "RIGHT", -8, 0)
-    panel.openBlocked = button(settingsView, "Список «Не писать»", 180, 222, -menuEnd - 8, function()
+    panel.openBlocked = button(settingsView, "Список «Не писать»", 200, 202, -menuEnd - 8, function()
         state.blockedPage = 1
         showView("blocked")
     end)
@@ -3456,7 +3456,7 @@ local function arrangeRecruitment(workspace, request)
     position(panel.zone, settings, 225, -127, 225, -137)
     position(panel.zoneCaption, settings, 255, -134, 255, -144)
     position(panel.repeatHeading, settings, 18, -155, 18, -175)
-    local blockedButtonWidth = workspace and 200 or 180
+    local blockedButtonWidth = workspace and 226 or 200
     panel.openBlocked:SetWidth(blockedButtonWidth)
     position(panel.openBlocked, settings, 402 - blockedButtonWidth, panel.openBlocked.standaloneY,
         18 + columnWidth - blockedButtonWidth, -229)

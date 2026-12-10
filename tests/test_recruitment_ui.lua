@@ -536,8 +536,8 @@ if fullRuntime then
         equal(GuildWelcomeForeverDB.forceLocale, "auto")
         local expected = {
             { "Deutsch", "deDE", "Start", "Gildenprotokoll" },
-            { "Español (España)", "esES", "Iniciar", "Registro de hermandad" },
-            { "Español (Latinoamérica)", "esMX", "Iniciar", "Registro de hermandad" },
+            { "Español (España)", "esES", "Iniciar", "Registro" },
+            { "Español (Latinoamérica)", "esMX", "Iniciar", "Registro" },
             { "Français", "frFR", "Démarrer", "Journal de guilde" },
             { "Italiano", "itIT", "Avvia", "Registro gilda" },
             { "Português (Brasil)", "ptBR", "Iniciar", "Registro da guilda" },
