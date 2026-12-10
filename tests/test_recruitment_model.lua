@@ -478,6 +478,17 @@ do
         lastAnnouncementLocalAt = settings.lastAnnouncementLocalAt })
     equal(reloaded:AnnouncementRemaining(now + 2, 5), 1798,
         "a local clock jump cannot shorten a healthy server cooldown")
+    localNow = settings.lastAnnouncementLocalAt - 5
+    equal(reloaded:AnnouncementRemaining(now + 3600, 5), 1800,
+        "a local rollback plus server jump cannot reopen the announcement interval")
+    equal(reloaded:ReserveAnnouncement(now + 3600, 5), false,
+        "the announcement remains unavailable during conflicting clock corrections")
+    localNow = settings.lastAnnouncementLocalAt + 1800
+    equal(reloaded:AnnouncementRemaining(now + 1800, 5), 0,
+        "both clocks can reach the original boundary after recovering")
+    localNow = nil
+    equal(reloaded:AnnouncementRemaining(now + 200, 5), 1600,
+        "an unavailable local clock retains the server-only fallback")
     localNow = now + 28800
     settings = {}
     local sender = Model.New(settings)

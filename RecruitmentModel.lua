@@ -414,6 +414,13 @@ local function localAnnouncementAge(at)
     if current and current >= at then return current - at end
 end
 
+local function cooldownWallAge(serverAge, localNow, localAt)
+    if not timestamp(localNow) or not timestamp(localAt) then return serverAge end
+    -- Neither wall clock can shorten a saved cooldown while the other recovers.
+    local localAge = math.max(0, localNow - localAt)
+    return serverAge >= 0 and math.min(serverAge, localAge) or localAge
+end
+
 function Model:AnnouncementRemaining(now, elapsed)
     if not self:IsAnnouncementEnabled() or not timestamp(now) then return nil end
     local lastAt = self.settings.lastAnnouncementAt
@@ -422,14 +429,11 @@ function Model:AnnouncementRemaining(now, elapsed)
     if attempt and attempt.wall == lastAt and timestamp(elapsed) and elapsed >= attempt.elapsed then
         return math.max(0, math.ceil(attempt.elapsed + interval - elapsed))
     end
-    local localAge = localAnnouncementAge(self.settings.lastAnnouncementLocalAt)
-    if timestamp(lastAt) and localAge then
-        local serverAge = now - lastAt
-        -- A forward jump in either wall clock must not shorten the duplicate-post guard.
-        local age = serverAge >= 0 and math.min(serverAge, localAge) or localAge
-        return math.max(0, math.ceil(interval - age))
-    end
-    return timestamp(lastAt) and math.max(0, math.ceil(lastAt + interval - now)) or 0
+    if not timestamp(lastAt) then return 0 end
+    local localAt = self.settings.lastAnnouncementLocalAt
+    local localNow = timestamp(localAt) and localWallTime()
+    local age = cooldownWallAge(now - lastAt, localNow, localAt)
+    return math.max(0, math.ceil(interval - age))
 end
 
 function Model:ReserveAnnouncement(now, elapsed)
@@ -1072,14 +1076,7 @@ end
 local function contactAge(entry, now, elapsed, localNow)
     local receipt = contactClocks[entry]
     if timestamp(elapsed) and receipt then return elapsed - receipt end
-    local serverAge = now - entry.contactedAt
-    local localAt = entry.contactedLocalAt
-    if timestamp(localNow) and timestamp(localAt) then
-        -- Recovery of either wall clock must not shorten a saved cooldown.
-        local localAge = math.max(0, localNow - localAt)
-        return serverAge >= 0 and math.min(serverAge, localAge) or localAge
-    end
-    return serverAge
+    return cooldownWallAge(now - entry.contactedAt, localNow, entry.contactedLocalAt)
 end
 
 function Model:GetJournalCounts(now, elapsed)
