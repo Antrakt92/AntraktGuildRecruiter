@@ -1973,7 +1973,7 @@ local function tooltip(control, heading, detail)
         if text and text ~= "" then recruiterTooltip:AddLine(text, 0.83, 0.87, 0.90, true) end
         for index = 1, recruiterTooltip:NumLines() do
             local line = _G["GuildRecruiterForeverTooltipTextLeft" .. index]
-            if line then Locale.Font(line, index == 1 and 14 or 13) end
+            if line then Locale.Font(line, index == 1 and 14 or 13, nil, "auto") end
         end
         recruiterTooltip:Show()
     end)
@@ -2149,6 +2149,7 @@ local function activateCompact(request)
         bar.summaryButton:SetSize(compactWidth - 24, 19)
         bar.summaryButton:SetPoint("TOPLEFT", 12, -61)
         bar.summary = label(bar.summaryButton, "", 13, "LEFT", 0, 0)
+        Locale.KeepReadable(bar.summary)
         bar.summary:SetWidth(compactWidth - 24)
         bar.summary:SetMaxLines(1)
         bar.summary:SetJustifyH("LEFT")
@@ -2187,7 +2188,7 @@ local function activateCompact(request)
         tooltip(bar.greet, "Вставить в чат")
         bar.quickReplies = button(bar, "", 85, compactWidth - 97, -81)
         bar.quickReplies:SetHeight(20)
-        Locale.Font(bar.quickReplies:GetFontString(), 13)
+        Locale.Font(bar.quickReplies:GetFontString(), 13, nil, "auto")
         bar.replyGlow = bar.quickReplies:CreateTexture(nil, "ARTWORK")
         bar.replyGlow:SetPoint("LEFT", 2, 0)
         bar.replyGlow:SetSize(2, 10)
@@ -2530,6 +2531,7 @@ local function build()
         background:SetAllPoints()
         Window.RowTint(background, index)
         local caption = label(row, title, 14, "TOPLEFT", 8, -5)
+        if title:find("·", 1, true) then Locale.KeepReadable(caption) end
         caption:SetWidth(286)
         caption:SetMaxLines(1)
         row.caption = caption
@@ -2628,6 +2630,7 @@ local function build()
     end
 
     panel.whisperLabel = label(whisper, "Шаблон лички · {first}, {name}, {guild}", 14, "TOPLEFT", 18, -110)
+    Locale.KeepReadable(panel.whisperLabel)
     panel.length = label(whisper, "", 13, "TOPRIGHT", -18, -110)
     panel.template = input(whisper, 379, 22, -134, 255)
     Locale.KeepReadable(panel.template)
@@ -2716,6 +2719,7 @@ local function build()
     panel.messageHeading = settingsHeading("Сообщения", -223)
     panel.openWhisper = button(settingsView, "Текст лички", 134, 116, -217, function() showView("whisper") end)
     panel.openGeneral = button(settingsView, "", 143, 259, -217, function() showView("general") end)
+    Locale.KeepReadable(panel.openGeneral:GetFontString())
 
     local menuEnd = 251
     if addon.OpenGuildManagement or addon.OpenWelcome then
@@ -2751,11 +2755,12 @@ local function build()
         resizePanel()
     end)
     panel.advancedToggle.indicator = label(panel.advancedToggle, "+", 14, "RIGHT", -8, 0)
-    panel.openBlocked = button(settingsView, "Список «Не писать»", 144, 258, -menuEnd - 8, function()
+    panel.openBlocked = button(settingsView, "Список «Не писать»", 180, 222, -menuEnd - 8, function()
         state.blockedPage = 1
         showView("blocked")
     end)
     panel.openBlocked.standaloneY = -menuEnd - 8
+    Locale.KeepReadable(panel.openBlocked:GetFontString())
     local activeMenu
     local catcher = CreateFrame("Frame", nil, UIParent)
     catcher:SetAllPoints(UIParent)
@@ -2895,8 +2900,8 @@ local function build()
         local function paintLanguage(control, value)
             local messageAuto = messagePicker and value == "auto"
             local caption = control:GetFontString()
-            caption.recruitmentLocale = messageAuto and Locale.Resolve() or Locale.CaptionLocale(value)
-            local font = Locale.Font(caption, panel.workspace and 16 or 14, caption.recruitmentLocale)
+            caption.recruitmentLocale = messageAuto and Locale.Resolve() or Locale.Resolve(value)
+            local font = Locale.Font(caption, panel.workspace and 16 or 14, caption.recruitmentLocale, "auto")
             control:SetText(messageAuto and L("Авто (%s)"):format(Locale.Name(Locale.Resolve(), font)) or Locale.Name(value, font))
         end
         local function refreshLanguage()
@@ -3090,6 +3095,7 @@ local function build()
     panel.announcementCountdown:SetTextColor(0.98, 0.84, 0.56)
     panel.announcementRule = divider(general, -203)
     panel.announcementLabel = label(general, "Текст объявления · {guild}", 14, "TOPLEFT", 18, -215)
+    Locale.KeepReadable(panel.announcementLabel)
     panel.announcementSet = label(general, "", 13, "TOPLEFT", 18, -232)
     panel.announcementSet:SetTextColor(0.73, 0.69, 0.61)
     panel.announcementTemplate = input(general, 379, 22, -249, 255)
@@ -3450,7 +3456,10 @@ local function arrangeRecruitment(workspace, request)
     position(panel.zone, settings, 225, -127, 225, -137)
     position(panel.zoneCaption, settings, 255, -134, 255, -144)
     position(panel.repeatHeading, settings, 18, -155, 18, -175)
-    position(panel.openBlocked, settings, 258, panel.openBlocked.standaloneY, 18 + columnWidth - 144, -229)
+    local blockedButtonWidth = workspace and 200 or 180
+    panel.openBlocked:SetWidth(blockedButtonWidth)
+    position(panel.openBlocked, settings, 402 - blockedButtonWidth, panel.openBlocked.standaloneY,
+        18 + columnWidth - blockedButtonWidth, -229)
     local repeatWidth = (columnWidth - 4 * (#repeatChoices - 1)) / #repeatChoices
     for index, choice in ipairs(repeatChoices) do
         local control = panel.repeatButtons[choice[1]]

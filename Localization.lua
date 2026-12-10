@@ -257,7 +257,6 @@ local english = {
     ["Клиент не подтвердил право на это действие."] = "The client did not confirm permission for this action.",
     ["Такой переход между рангами недоступен."] = "This rank change is unavailable.",
     ["Клиент не разрешил назначить этот ранг."] = "The client did not allow assigning this rank.",
-    ["Выбери ранг"] = "Select a rank",
     ["%s  ·  %d в гильдии  ·  %d онлайн"] = "%s  ·  %d members  ·  %d online",
     ["Ждём состав гильдии…"] = "Waiting for the guild roster…",
     ["Нет данных о текущей гильдии"] = "Current guild data unavailable",
@@ -369,7 +368,6 @@ local english = {
     ["За период"] = "Active in period",
     ["Без данных"] = "No activity data",
     ["Новый ранг"] = "New rank",
-    ["Следующая ›"] = "Next ›",
     ["Правила по рангу"] = "Rank rules",
     ["Мин. стаж, дн."] = "Minimum tenure, days",
     ["Вход за последние, дн."] = "Last seen within, days",
@@ -379,11 +377,7 @@ local english = {
     ["0 отключает условие. Пустой «Офлайн» использует общий срок."] = "0 disables the setting. Leave Offline blank to use the guild default.",
     ["Изменения сохраняются при выходе из поля."] = "Changes are saved when you leave a field.",
     ["Неактивность"] = "Inactivity",
-    ["Стаж ≥"] = "Tenure ≥",
-    ["Вход <"] = "Last seen <",
-    ["Офлайн ≥"] = "Offline ≥",
     ["дн."] = "days",
-    ["Пустой «Офлайн» — срок по умолчанию. 0 отключает порог."] = "Leave Offline blank to use the default. 0 disables a threshold.",
     ["В очереди: %d. Следующий: %s"] = "In queue: %d. Next: %s",
     ["Очередь пока пуста"] = "The queue is empty",
     ["%d / %d байт"] = "%d / %d bytes",
@@ -551,10 +545,6 @@ function Localization.MessageLocale()
     return saved == "auto" and Localization.Resolve() or saved
 end
 
-function Localization.CaptionLocale(value)
-    return Localization.Resolve(value)
-end
-
 local function translated(source, locale)
     if scriptFonts[locale] and not baselineAvailable() and findScriptFont(locale) == false then locale = "enUS" end
     if locale == "ruRU" then return source end
@@ -573,7 +563,7 @@ end
 
 function Localization.Name(value, fontAvailable)
     local locale = Localization.Resolve(value)
-    local canShowNative = fontAvailable ~= false and Localization.CaptionLocale(value) == locale
+    local canShowNative = fontAvailable ~= false
     local name = (not canShowNative and fallbackNames[locale]) or names[locale]
     if value == "auto" then
         return Localization.Text("Авто (%s)"):format(name)
@@ -670,8 +660,10 @@ function Localization.KeepReadable(control)
     if font then Localization.Font(control, font.size, font.value, "auto") end
 end
 
-local function repaint(textChanged)
-    for control, font in pairs(fonts) do applyFont(control, font.size, font.value) end
+local function repaint(textChanged, choiceOnly)
+    for control, font in pairs(fonts) do
+        if not choiceOnly or not font.sample then applyFont(control, font.size, font.value) end
+    end
     if textChanged then
         for control, source in pairs(bindings) do control:SetText(translated(source, displayLocale())) end
     end
@@ -751,7 +743,7 @@ function Localization.SetFontChoice(id)
     if not db or not fontChoiceAvailable(id, Localization.Resolve()) then return false end
     db.recruiterFont = id ~= "auto" and id or nil
     previewFont = nil
-    repaint(false)
+    repaint(false, true)
     return true
 end
 
@@ -759,7 +751,7 @@ function Localization.PreviewFont(id)
     if not fontChoiceAvailable(id, Localization.Resolve()) then id = nil end
     if previewFont == id then return end
     previewFont = id
-    repaint(false)
+    repaint(false, true)
 end
 
 function Localization.PreviewLanguage(id)
@@ -782,10 +774,10 @@ function Localization.PaintTemplateSet(control)
     if control.templateLocale == locale and control.templateInterface == interface then return end
     local paint = {}
     control.templatePaint = paint
-    local hasFont = Localization.Font(control, 13)
+    local hasFont = Localization.Font(control, 13, nil, "auto")
     if control.templatePaint ~= paint or Localization.MessageLocale() ~= locale or Localization.Resolve() ~= interface then return end
     control.templateLocale, control.templateInterface = locale, interface
-    local nativeName = hasFont and (locale == interface or not scriptFonts[locale])
+    local nativeName = hasFont and (baselineAvailable() or locale == interface or not scriptFonts[locale])
     control:SetText(Localization.Text("Набор · %s"):format(Localization.Name(locale, nativeName)))
 end
 
