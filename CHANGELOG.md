@@ -9,7 +9,7 @@
 - The reply matcher handles full-width input such as `＋` and `ＧＩＮＶ。`, and common punctuation. It also recognises explicit guild invitation requests and withdrawals in German, Spanish, French, Italian, Brazilian Portuguese, Korean, and Simplified and Traditional Chinese.
 - Press **Escape** on an unsent whisper to release the candidate immediately. A whisper sent with **Enter** stays in progress until WoW confirms it.
 - The selected player stays selected when another reply leaves the list and the remaining replies move between pages. Reply class and level stay tied to the same player.
-- Confirmed replies survive reloads and server clock corrections and display in receipt order. An older reply can still be handled manually after it ages out of automatic processing.
+- Confirmed replies survive reloads and server clock corrections and display in receipt order. Older replies stay available for manual invitations, and reloading preserves their original age.
 - Repeat-contact delays and General posting intervals survive reloads and clock corrections. A changing General channel cancels the outdated send without using up its interval.
 - **Stop** prevents an in-progress General reply from joining the queue. Replies to confirmed private whispers can still arrive after stopping.
 - Whisper confirmations, invite results, withdrawals, and guild joins use the originally matched player in the correct guild, including when regional name handling changes. Cancelled or stale invitations leave the other guild’s replies and totals alone.
