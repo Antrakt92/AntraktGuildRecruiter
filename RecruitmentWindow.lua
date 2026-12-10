@@ -94,6 +94,7 @@ function layout.StyleInput(edit)
 end
 
 local attached = {}
+local dockRequests = setmetatable({}, { __mode = "k" })
 local isSecret = issecretvalue or function() return false end
 local viewportMargin = 24
 
@@ -142,10 +143,13 @@ local function locked(frame)
 end
 
 function layout.Fit(frame, width, height)
-    if not UIParent or not finite(width) or not finite(height) or width <= 0 or height <= 0 then return false end
+    local dock = dockRequests[frame]
+    if (dock and frame.workspace) or not UIParent or not finite(width) or not finite(height)
+        or width <= 0 or height <= 0 then return false end
     local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
     if not finite(screenWidth) or not finite(screenHeight)
-        or screenWidth <= viewportMargin or screenHeight <= viewportMargin or locked(frame) then return false end
+        or screenWidth <= viewportMargin or screenHeight <= viewportMargin or locked(frame)
+        or dockRequests[frame] ~= dock then return false end
     frame:SetScale(math.min(1, (screenWidth - viewportMargin) / width, (screenHeight - viewportMargin) / height))
     return true
 end
@@ -293,11 +297,11 @@ function layout.Dock(frame, workspace)
     workspace = workspace or false
     if frame.workspace == workspace then return end
     local request = {}
-    frame.recruitmentDockRequest = request
+    dockRequests[frame] = request
     local state = attached[frame]
     if workspace and state then
         stopAndSave(frame, state)
-        if frame.recruitmentDockRequest ~= request then return end
+        if dockRequests[frame] ~= request then return end
         -- A failed geometry read must not be retried against the docked coordinates.
         state.pendingSave = nil
     end
@@ -305,15 +309,15 @@ function layout.Dock(frame, workspace)
     if state then state.reflow = request end
     frame.workspace = workspace
     frame:SetParent(workspace or UIParent)
-    if frame.recruitmentDockRequest ~= request then return end
+    if dockRequests[frame] ~= request then return end
     frame:SetFrameStrata(workspace and "FULLSCREEN" or "DIALOG")
-    if frame.recruitmentDockRequest ~= request then return end
+    if dockRequests[frame] ~= request then return end
     frame:SetScale(1)
-    if frame.recruitmentDockRequest ~= request then return end
+    if dockRequests[frame] ~= request then return end
     frame:SetClampedToScreen(not workspace)
-    if frame.recruitmentDockRequest ~= request then return end
+    if dockRequests[frame] ~= request then return end
     frame:ClearAllPoints()
-    if frame.recruitmentDockRequest == request and workspace then frame:SetPoint("TOPLEFT", workspace, "TOPLEFT") end
+    if dockRequests[frame] == request and workspace then frame:SetPoint("TOPLEFT", workspace, "TOPLEFT") end
 end
 
 function layout.MatchPosition(frame, source)
