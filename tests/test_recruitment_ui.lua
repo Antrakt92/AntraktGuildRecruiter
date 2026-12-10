@@ -940,6 +940,9 @@ if fullRuntime then
         badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
         equal(panel.primary.text, "Выделить команду")
         equal(panel.command.text, "/ginvite Альма Длинная")
+        assert(panel.command:IsShown() and panel.blockContact:IsShown())
+        assert(panel.command.point[3] - panel.blockContact.point[3] >= panel.command.height,
+            "command copy and exclusion controls occupy distinct rows")
         click(panel.primary)
         equal(panel.command.focused, true)
         equal(panel.command.highlighted, true)
@@ -1004,6 +1007,21 @@ if fullRuntime then
                 blockInvite = false
                 equal(badge.quickReplies.text, "Ответы · 1", "a nested invite cannot consume the original block")
                 C_GuildInfo.Invite(player)
+            elseif outcome == "excluded" then
+                badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
+                click(panel.primary)
+                assert(panel.command.focused)
+                click(panel.blockContact)
+                assert(not panel.command:IsShown() and not panel.command.focused,
+                    "blocking a reply immediately removes the focused invite copy field")
+                local contact = addon.RecruitmentModel.New(persistedProfile)
+                assert(contact:IsContactBlocked(player))
+                click(panel.navigation.settings)
+                click(panel.openBlocked)
+                equal(panel.blockedRows[1].name:GetText(), player)
+                click(panel.blockedRows[1].remove)
+                assert(not contact:IsContactBlocked(player))
+                click(panel.collapse)
             elseif outcome == "dismissed" then
                 badge.quickReplies.scripts.OnClick(badge.quickReplies, "RightButton")
                 click(panel.finish)
@@ -2674,19 +2692,23 @@ equal(#announcements, postCountBeforeGuildSwitch)
 equal(byClub["609"].lastAnnouncementAt, nil)
 
 advance(3)
-lockReads = 0
-C_ChatInfo.InChatMessagingLockdown = function()
-    lockReads = lockReads + 1
-    if lockReads == 2 then
-        C_ChatInfo.InChatMessagingLockdown = readChatLock
-        publicChannel = 8
+for _, moveAt in ipairs({ 2, 4 }) do
+    lockReads, publicChannel = 0, 7
+    C_ChatInfo.InChatMessagingLockdown = function()
+        lockReads = lockReads + 1
+        if lockReads == moveAt then
+            C_ChatInfo.InChatMessagingLockdown = readChatLock
+            publicChannel = 8
+        end
+        return false
     end
-    return false
+    worldClick()
+    equal(lockReads, moveAt)
+    equal(#announcements, postCountBeforeGuildSwitch,
+        "a new General channel during the chat lock checks retires the old target")
+    equal(byClub["609"].lastAnnouncementAt, nil, "the aborted post cannot reserve its interval")
+    advance(1)
 end
-worldClick()
-equal(lockReads, 2)
-equal(#announcements, postCountBeforeGuildSwitch)
-advance(1)
 readCount = 0
 C_ChatInfo.GetGeneralChannelLocalID = function()
     readCount = readCount + 1
@@ -3919,10 +3941,10 @@ do
     addon.WhoSearch.OpenNative, addon.ResizeGuildWorkspace = openNative, resize
     assert(panel:IsShown() and panel.navigation.replies.selected, "late Who opening cannot hide a newer page")
 end
-do
+for switchAt = 3, 4 do
     local profile = { announcementEnabled = true, recruitmentActive = true }
-    byClub["13616"] = profile
-    guild, clubID = "Guild Before General Query", 13616
+    guild, clubID = "Guild Before General Query " .. switchAt, 13620 + switchAt * 2
+    byClub[tostring(clubID)] = profile
     publicChannel, chatLocked, combat, activeEdit = 7, false, false, nil
     emit("PLAYER_GUILD_UPDATE")
     advance(20)
@@ -3930,15 +3952,15 @@ do
     local read = C_ChatInfo.GetGeneralChannelLocalID
     C_ChatInfo.GetGeneralChannelLocalID = function()
         lookups = lookups + 1
-        if lookups == 3 then
+        if lookups == switchAt then
             C_ChatInfo.GetGeneralChannelLocalID = read
-            guild, clubID = "Guild After General Query", 13617
+            guild, clubID = "Guild After General Query " .. switchAt, clubID + 1
         end
         return read()
     end
     worldClick()
     C_ChatInfo.GetGeneralChannelLocalID = read
-    equal(lookups, 3)
+    equal(lookups, switchAt)
     assert(#announcements == posted and not profile.lastAnnouncementAt,
         "a new guild identity during the final General read cannot send old recruitment prose")
 end
@@ -4123,5 +4145,173 @@ do
     click(panel.primary)
     C_GuildInfo.Invite, C_GuildInfo.CanGuildInvite, addon.ResizeGuildWorkspace = invite, canInvite, resize
     equal(recipient, target, "the resized panel still prepares the originally selected invite")
+end
+do
+    local model = addon.RecruitmentModel
+    local locale = addon.Localization
+    local originalLanguage = locale.GetMessageLanguage()
+    locale.SetMessageLanguage("enUS")
+    local profile = { announcementTemplates = { enUS = "Join {guild}! Reply + if interested." } }
+    guild, clubID, guildMembership = "Guild for Custom General", 18667, true
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("general"))
+    assert(panel.announcementTemplate.point[5] > panel.announcementReplies.point[5])
+    assert(panel.announcementReplies.point[5] - panel.saveAnnouncement.point[5] >= panel.announcementReplies.height)
+    assert(not panel.announcementReplies:GetChecked(), "unrecognized custom prompt defaults to Auto off")
+    assert(not panel.announcementRepliesAuto:IsEnabled())
+    panel.announcementReplies:SetChecked(true)
+    click(panel.announcementReplies)
+    assert(model.New(profile):GetAnnouncementReplyChoice())
+    assert(panel.announcementRepliesAuto:IsEnabled())
+    locale.SetMessageLanguage("ruRU")
+    equal(model.New(profile):GetAnnouncementReplyChoice(), nil, "the override follows the selected template set")
+    locale.SetMessageLanguage("enUS")
+    assert(panel.announcementReplies:GetChecked(), "the explicit choice survives switching template sets")
+    chatLocked, combat, activeEdit, publicChannel = false, false, nil, 7
+    advance(2)
+    local posted = #announcements
+    click(panel.sessionToggle)
+    if #announcements == posted then
+        searchCallback({}, nil, 0)
+        advance(1)
+        worldClick()
+    end
+    equal(#announcements, posted + 1)
+    local sent = announcements[#announcements].message
+    equal(sent, "Join Guild for Custom General! Reply + if interested.")
+    emit("CHAT_MSG_WHISPER", "+", "Before Confirming Custom")
+    assert(not profile.history[model.NameKey("Before Confirming Custom")])
+    panel.announcementReplies:SetChecked(false)
+    click(panel.announcementReplies)
+    equal(model.New(profile):GetAnnouncementReplyChoice(), false)
+    locale.SetMessageLanguage("ruRU")
+    chatLocked = true
+    local function confirm(text)
+        emit("CHAT_MSG_CHANNEL", text, "Тестовое Имя", "", "", "", "", 1, 7, "", 0, 1, UnitGUID("player"))
+    end
+    confirm(sent .. " Different")
+    emit("CHAT_MSG_WHISPER", "+", "Wrong Echo Custom")
+    assert(not profile.history[model.NameKey("Wrong Echo Custom")])
+    confirm(sent)
+    chatLocked = false
+    emit("CHAT_MSG_WHISPER", "+", "Confirmed Custom")
+    local reply = profile.history[model.NameKey("Confirmed Custom")]
+    assert(reply and reply.status == "pending", "the exact send retains its captured opt-in until confirmed")
+    locale.SetMessageLanguage("enUS")
+    advance(301)
+    emit("CHAT_MSG_WHISPER", "+", "Expired Custom")
+    assert(not profile.history[model.NameKey("Expired Custom")])
+    panel.announcementTemplate:SetText("Join {guild}! Whisper + to join.")
+    click(panel.saveAnnouncement)
+    assert(not panel.announcementReplies:GetChecked(), "explicit opt-out wins over a recognized prompt")
+    advance(1801)
+    if searchCallback then searchCallback({}, nil, 0) end
+    worldClick()
+    equal(#announcements, posted + 2)
+    confirm(announcements[#announcements].message)
+    equal(profile.lastConfirmedAnnouncementAt, profile.lastAnnouncementAt)
+    equal(profile.lastAnnouncementAcceptsShortReplies, false)
+    emit("CHAT_MSG_WHISPER", "+", "Disabled Prompt Custom")
+    assert(not profile.history[model.NameKey("Disabled Prompt Custom")])
+    click(panel.sessionToggle)
+    click(panel.announcementRepliesAuto)
+    equal(model.New(profile):GetAnnouncementReplyChoice(), nil)
+    assert(panel.announcementReplies:GetChecked(), "clearing the override restores recognized prompt detection")
+    local workspace = CreateFrame("Frame", nil, UIParent)
+    workspace.contentWidth, workspace.contentHeight = 956, 394
+    local resize = addon.ResizeGuildWorkspace
+    addon.ResizeGuildWorkspace = function() end
+    assert(addon.OpenRecruitment("general", nil, workspace))
+    assert(panel.saveAnnouncement.point[5] - panel.announcementReplies.point[5] >= panel.saveAnnouncement.height,
+        "the docked reply checkbox starts below the editor controls")
+    assert(panel.announcementReplies.point[5] == panel.announcementRepliesAuto.point[5])
+    assert(panel.announcementRepliesCaption.point[4] + panel.announcementRepliesCaption.width
+        < panel.announcementRepliesAuto.point[4], "the docked checkbox caption clears the Auto control")
+    addon.ResizeGuildWorkspace = resize
+    locale.SetMessageLanguage(originalLanguage)
+end
+do
+    local model = addon.RecruitmentModel
+    local name, other = "Excluded Candidate", "Other Candidate"
+    local profile = { announcementEnabled = false }
+    guild, clubID, guildMembership = "Guild for Outreach Exclusions", 18668, true
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    assert(addon.OpenRecruitment("candidates"))
+    advance(2)
+    click(panel.search)
+    searchCallback({ { name = name, guild = "", level = 28 }, { name = other, guild = "", level = 20 } }, nil, 2)
+    equal(panel.rows[1].entry.name, name)
+    click(panel.primary)
+    local playerDraft = assert(activeEdit)
+    playerDraft:SetText("Player-owned chat draft")
+    click(panel.blockContact)
+    local reopened = model.New(profile)
+    assert(reopened:IsContactBlocked(name), "the exclusion persists for the selected character")
+    equal(panel.rows[1].entry.name, other, "excluded candidates disappear immediately")
+    equal(playerDraft:GetText(), "Player-owned chat draft")
+    click(panel.navigation.settings)
+    click(panel.openBlocked)
+    assert(panel.blockedView:IsShown())
+    equal(panel.blockedRows[1].name:GetText(), name)
+    local remove = panel.blockedRows[1].remove
+    guild, clubID = "Guild Changed with Exclusions Open", 18669
+    click(remove)
+    assert(reopened:IsContactBlocked(name), "a stale unblocking click cannot modify a former guild")
+    emit("PLAYER_GUILD_UPDATE")
+    assert(panel.blockedEmpty:IsShown(), "new guild has an independent exclusions list")
+    guild, clubID = "Guild for Outreach Exclusions", 18668
+    emit("PLAYER_GUILD_UPDATE")
+    equal(panel.blockedRows[1].name:GetText(), name)
+    click(remove)
+    assert(not model.New(profile):IsContactBlocked(name), "the exception list can restore a player")
+    assert(panel.blockedEmpty:IsShown())
+    activeEdit = nil
+    click(panel.navigation.candidates)
+    advance(301) -- Let the preserved player-owned draft's stale echo lease lapse.
+    click(panel.sessionToggle)
+    searchCallback({ { name = name, guild = "", level = 28 }, { name = other, guild = "", level = 20 } }, nil, 2)
+    local key, sent = model.NameKey(name), #contacts
+    local readLock, excluded = C_ChatInfo.InChatMessagingLockdown
+    C_ChatInfo.InChatMessagingLockdown = function()
+        local pending = profile.history[key]
+        if not excluded and pending and pending.awaitingEcho then
+            excluded = true
+            click(panel.blockContact)
+        end
+        return readLock()
+    end
+    advance(2)
+    worldClick()
+    C_ChatInfo.InChatMessagingLockdown = readLock
+    assert(excluded and model.New(profile):IsContactBlocked(name), "late exclusion must run after reservation")
+    assert(#contacts == sent and not profile.history[key], "late exclusion cancels the unsent whisper and its cooldown")
+end
+do
+    local model = addon.RecruitmentModel
+    local name, profile = "Late-Reply", { announcementEnabled = false }
+    local read = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return true end
+    local key = model.NameKey(name)
+    assert(model.New(profile):RecordWhisper(name, GetServerTime(), GetTime()))
+    guild, clubID = "Guild for Incoming Reply Ownership", 18670
+    byClub[tostring(clubID)] = profile
+    emit("PLAYER_GUILD_UPDATE")
+    local switched
+    RegionalUniqueNamesEnabled = function()
+        local caller = debug.getinfo(4, "n")
+        if not switched and caller and caller.name == "RecordReply" then
+            switched = true
+            guild, clubID = "Guild after Incoming Reply Ownership", 18671
+            emit("PLAYER_GUILD_UPDATE")
+        end
+        return true
+    end
+    emit("CHAT_MSG_WHISPER", "ginv", name)
+    RegionalUniqueNamesEnabled = read
+    assert(switched, "the native name read must switch guild ownership inside RecordReply")
+    assert(not profile.history[key].status, "a late reply cannot mutate the previous guild profile")
+    assert(not byClub["18671"].history[key], "the reply cannot be transferred to the new guild")
 end
 io.write("GuildWelcomeForever: recruitment UI integration assertions passed\n")

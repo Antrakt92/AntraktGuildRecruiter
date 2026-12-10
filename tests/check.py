@@ -46,6 +46,7 @@ INVITE_OUTCOMES = (
     "typed-success",
     "submitted",
     "dismissed",
+    "excluded",
 )
 
 
