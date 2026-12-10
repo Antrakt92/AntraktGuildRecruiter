@@ -1124,4 +1124,19 @@ do
     assert(search:Search("20-30", callback, true) and #requests == before + 1,
         "the aborted request must leave background search available after combat")
 end
+do
+    data, reportedTotal = { player("Last result before classic Who", "", 25) }, 1
+    emit("WHO_LIST_UPDATE")
+    advance(0)
+    advance(13)
+    local before = #requests
+    local visible = true
+    WhoFrame = { IsVisible = function() return visible end }
+    assert(search:IsWindowOpen(), "a visible classic Who panel occupies the shared result buffer")
+    assert(not search:Search("20-30", callback, true))
+    assert(#requests == before, "background recruitment must not overwrite the visible native Who panel")
+    visible = false
+    assert(search:Search("20-30", callback, true) and #requests == before + 1)
+    WhoFrame = nil
+end
 print("WhoSearch: all integration assertions passed")
