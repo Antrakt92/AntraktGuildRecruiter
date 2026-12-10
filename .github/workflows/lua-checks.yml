@@ -1,0 +1,27 @@
+name: Lua checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lua-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lua:
+    name: Lua 5.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.1
+      - name: Check Lua syntax and behavior
+        run: python3 tests/check.py
