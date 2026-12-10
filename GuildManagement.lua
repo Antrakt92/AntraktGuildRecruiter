@@ -816,12 +816,18 @@ local function displayedRosterSort()
     if not classFilter then return "name", false end
 end
 
+function listView.rosterQuery(frame)
+    local text = readable(frame.search:GetText(), "string")
+    if not text then return false end
+    local query = text:match("^%s*(.-)%s*$")
+    return query == "" and "" or Model.NameKey(query) or false
+end
+
 local function filterRows(permissions, statistics)
     local rows, promotionCount, inactiveCount = {}, 0, 0
     local checkedRoster = roster
     if not checkedRoster then return rows, promotionCount, inactiveCount end
-    local query = panel.search:GetText():gsub("^%s+", ""):gsub("%s+$", "")
-    local queryKey = Model.NameKey(query)
+    local query = listView.rosterQuery(panel)
     local ownedProfile, now = profile, timestamp()
     if roster ~= checkedRoster or profile ~= ownedProfile then return end
     local days = ownedProfile.newcomerDays
@@ -839,7 +845,7 @@ local function filterRows(permissions, statistics)
         if inactive then inactiveCount = inactiveCount + 1 end
         if (not rankFilter or member.rank == rankFilter)
             and listView.matchesRosterCohort(member, statistics)
-            and (query == "" or (queryKey and key and key:find(queryKey, 1, true)))
+            and (query == "" or (query and key and key:find(query, 1, true)))
             and (filter == "all" or filter == "age"
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
                 or (filter == "promote" and promotion) or (filter == "offline" and inactive)) then
@@ -1176,8 +1182,13 @@ local function requestRoster()
 end
 
 function listView.samePressedView(pressed)
-    return filter == pressed.filter and activityFilter == pressed.activity
+    local owner = pressed.owner
+    if panel ~= owner then return false end
+    local query = listView.rosterQuery(owner)
+    local sort, descending = displayedRosterSort()
+    return panel == owner and query == pressed.query and filter == pressed.filter and activityFilter == pressed.activity
         and classFilter == pressed.class and classLevelFilter == pressed.levels
+        and rankFilter == pressed.rankFilter and sort == pressed.sort and descending == pressed.descending
 end
 
 local function prepareRowAction(button, row, mouseButton, down)
@@ -3138,11 +3149,18 @@ local function build(readOnly)
             control:EnableMouseWheel(true)
             control:SetScript("OnMouseWheel", scrollWithWheel)
             control:HookScript("OnMouseDown", function(self, mouseButton)
+                self.pressed = nil
                 local member = row.member
-                self.pressed = mouseButton == "LeftButton" and member and {
-                    guild = guild, filter = filter, activity = activityFilter, class = classFilter, levels = classLevelFilter, guid = member.guid,
-                    name = member.name, order = member.order, rank = member.rank,
-                } or nil
+                if mouseButton ~= "LeftButton" or not member or frame ~= panel then return end
+                local query = listView.rosterQuery(frame)
+                if frame ~= panel or row.member ~= member then return end
+                local sort, descending = displayedRosterSort()
+                self.pressed = {
+                    guild = guild, owner = frame, filter = filter, activity = activityFilter,
+                    class = classFilter, levels = classLevelFilter, query = query,
+                    rankFilter = rankFilter, sort = sort, descending = descending,
+                    guid = member.guid, name = member.name, order = member.order, rank = member.rank,
+                }
             end)
             configureActionButton(control, function(self, mouseButton, down)
                 prepareRowAction(self, row, mouseButton, down)
