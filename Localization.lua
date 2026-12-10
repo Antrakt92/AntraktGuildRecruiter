@@ -589,13 +589,8 @@ local function getFontProbe()
 end
 
 baselineAvailable = function()
-    if not fontService then return false end
-    local probe = getFontProbe()
-    if not probe then return false end
-    if fontService.baselineAvailable == nil then
-        fontService.baselineAvailable = setScriptFont(probe, fontService.baseline, 14)
-    end
-    return fontService.baselineAvailable
+    local face = fontService and fontService.SharedBaseline()
+    return face and fontChoiceAvailable(face.id, "enUS") and face.path
 end
 
 findScriptFont = function(locale)
@@ -609,6 +604,14 @@ findScriptFont = function(locale)
         scriptFontPaths[locale] = STANDARD_TEXT_FONT
     else
         scriptFontPaths[locale] = false
+        if fontService then
+            for _, face in ipairs(fontService.List(locale)) do
+                if fontChoiceAvailable(face.id, locale) then
+                    scriptFontPaths[locale] = face.path
+                    break
+                end
+            end
+        end
     end
     return scriptFontPaths[locale]
 end
@@ -627,7 +630,11 @@ local function applyFont(control, size, value)
         if face and fontChoiceAvailable(id, locale) and isCurrent()
             and setScriptFont(control, face.path, size) then return isCurrent() end
         if not isCurrent() then return false end
-        if baselineAvailable() and setScriptFont(control, fontService.baseline, size) then return isCurrent() end
+        if font.sample == "auto" then
+            local path = baselineAvailable()
+            if not isCurrent() then return false end
+            if path and setScriptFont(control, path, size) then return isCurrent() end
+        end
         if not isCurrent() then return false end
     end
     local scriptFont = scriptFonts[locale]
@@ -641,6 +648,9 @@ local function applyFont(control, size, value)
             if not isCurrent() then return false end
         end
         if path == nil and value == nil then scriptFontPaths[locale] = false end
+        local shared = baselineAvailable()
+        if not isCurrent() then return false end
+        if shared and setScriptFont(control, shared, size) then return isCurrent() end
     end
     if not setScriptFont(control, "Fonts\\ARIALN.TTF", size) and isCurrent() and type(STANDARD_TEXT_FONT) == "string" then
         setScriptFont(control, STANDARD_TEXT_FONT, size)
@@ -734,7 +744,6 @@ function Localization.FontChoiceName(id)
     local locale = Localization.Resolve()
     local face = fontService and fontService.Get(id, locale)
     if face and fontChoiceAvailable(id, locale) then return face.name end
-    if baselineAvailable() then return Localization.Text("Авто (%s)"):format("Antrakt UI Sans") end
     return Localization.Text("Авто (%s)"):format(Localization.Text("Шрифт игры"))
 end
 
@@ -764,6 +773,7 @@ end
 function Localization.RefreshFonts()
     if fontService and fontService.Refresh() then
         fontAvailability = {}
+        scriptFontPaths = {}
         previewFont = nil
         repaint(false)
     end

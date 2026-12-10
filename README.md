@@ -9,14 +9,14 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 ### Language and fonts
 
 The interface follows the game language by default. Choose another language under **Settings** and
-hover over an option to preview it before selecting it. The built-in **Antrakt UI Sans** covers the
-interface translations, including Chinese and Korean.
+hover over an option to preview it before selecting it. **Auto** uses the game font for the interface.
 
-Install and enable [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
-to choose more fonts. **Settings → Font** lists fonts compatible with your interface language and
-previews them on hover. Star a font to keep it near the top. Click outside either picker or press
-Escape to close it. If a selected font is unavailable, the built-in font takes over while the saved
-choice stays intact. Font credits and license terms are in the [font notice](Media/fonts/NOTICE.txt).
+[Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts) must be installed and
+enabled. CurseForge installs it with Guild Recruiter. For manual installation, install both addons.
+**Settings → Font** lists compatible fonts from Antrakt Fonts and previews them on hover. Star a
+font to keep it near the top. Click outside either picker or press Escape to close it. An unavailable
+selection falls back to the automatic font without clearing the saved choice. When Antrakt UI Sans
+is available in the shared catalog, it also keeps mixed-language names and text readable.
 
 **Template set** selects the saved texts for recruitment whispers, General announcements, and welcomes. Each editor shows the active set and falls back to its built-in template when there is no saved text. **Auto** follows **Interface language**. The addon sends your own wording with placeholders filled in.
 
