@@ -1,5 +1,12 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.0 — 2026-12-10
+
+- **Auto** now uses the WoW interface font. Choose Antrakt UI Sans or another compatible font in **Recruitment → Settings → Font**. Your saved selection and favorites carry over.
+- Guild Recruiter uses the shared Antrakt UI Sans from Antrakt Fonts for mixed-language names and text. If your chosen font is unavailable, the interface falls back to the automatic font and remembers your choice.
+- CurseForge installs Antrakt Fonts alongside Guild Recruiter. If you install manually or disable Antrakt Fonts in WoW, Guild Recruiter still runs with the game's fonts.
+- The Guild Recruiter download no longer includes a separate copy of the shared font.
+
 ## 1.16.0 — 2026-12-10
 
 ### Language and fonts
