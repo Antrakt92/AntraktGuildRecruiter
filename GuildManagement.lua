@@ -762,9 +762,17 @@ local function whyUnavailable(action, member, permissions)
     end
 end
 
-local function actionMatchesView(action, member)
-    if activityFilter and Statistics.ActivityCohort(rosterStatistics(roster), member.nativeGuid:lower(), activityFilter.days)
-        ~= activityFilter.cohort then return false end
+function listView.matchesRosterCohort(member, statistics)
+    if not classFilter and not activityFilter then return true end
+    local guid = member.nativeGuid:lower()
+    if classFilter and (statistics.classByGuid[guid] or member.classID) ~= classFilter then return false end
+    local level = classLevelFilter and statistics.levelByGuid[guid]
+    if classLevelFilter and (not level or level < classLevelFilter.min or level > classLevelFilter.max) then return false end
+    return not activityFilter or Statistics.ActivityCohort(statistics, guid, activityFilter.days) == activityFilter.cohort
+end
+
+local function actionMatchesView(action, member, statistics)
+    if not listView.matchesRosterCohort(member, statistics) then return false end
     if action == remove and filter == "offline" then return matchesInactive(member) end
     if action == promote and filter == "promote" then return matchesPromotion(member) end
     return true
@@ -817,12 +825,8 @@ local function filterRows(permissions, statistics)
         if roster ~= checkedRoster then return end
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
-        local guid = (classFilter or activityFilter) and member.nativeGuid:lower()
-        local level = guid and statistics.levelByGuid[guid]
         if (not rankFilter or member.rank == rankFilter)
-            and (not classFilter or (statistics.classByGuid[guid] or member.classID) == classFilter)
-            and (not classLevelFilter or (level and level >= classLevelFilter.min and level <= classLevelFilter.max))
-            and (not activityFilter or Statistics.ActivityCohort(statistics, guid, activityFilter.days) == activityFilter.cohort)
+            and listView.matchesRosterCohort(member, statistics)
             and (query == "" or (queryKey and key and key:find(queryKey, 1, true)))
             and (filter == "all" or filter == "age"
                 or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
@@ -1023,7 +1027,7 @@ local function render()
         if not combat then
             row.actionGroup:SetShown(member ~= nil)
             for _, control in ipairs(row.controls) do
-                local enabled = member ~= nil and not pendingAction and actionMatchesView(control.action, member)
+                local enabled = member ~= nil and not pendingAction and actionMatchesView(control.action, member, statistics)
                     and not whyUnavailable(control.action, member, permissions)
                 combat = inCombat()
                 if roster ~= checkedRoster then return end
@@ -1159,22 +1163,28 @@ local function requestRoster()
     if guildContext() then call(C_GuildInfo and C_GuildInfo.GuildRoster or GuildRoster) end
 end
 
+function listView.samePressedView(pressed)
+    return filter == pressed.filter and activityFilter == pressed.activity
+        and classFilter == pressed.class and classLevelFilter == pressed.levels
+end
+
 local function prepareRowAction(button, row, mouseButton, down)
     local pressed = button.pressed
     button.pressed, button.removalTarget, button.actionGuild = nil, nil, nil
     if inCombat() then return end
     button:SetAttribute("macrotext", nil)
     if panel.page ~= "roster" or not row:IsVisible() or down or mouseButton ~= "LeftButton" or not pressed or pendingAction or guild ~= pressed.guild
-        or filter ~= pressed.filter or activityFilter ~= pressed.activity then return end
+        or not listView.samePressedView(pressed) then return end
     if not row.member or row.member.guid ~= pressed.guid then return end
     snapshot()
     local checkedRoster = roster
     local current = checkedRoster and checkedRoster.byGuid[pressed.guid]
     local action = button.action
     if guild ~= pressed.guild or not current or current.name ~= pressed.name or current.order ~= pressed.order
-        or current.rank ~= pressed.rank or not actionMatchesView(action, current) or whyUnavailable(action, current)
+        or current.rank ~= pressed.rank or not actionMatchesView(action, current, rosterStatistics(checkedRoster))
+        or whyUnavailable(action, current)
         or guildContext() ~= pressed.guild or inCombat() or roster ~= checkedRoster or pendingAction
-        or panel.page ~= "roster" or not row:IsVisible() or filter ~= pressed.filter or activityFilter ~= pressed.activity
+        or panel.page ~= "roster" or not row:IsVisible() or not listView.samePressedView(pressed)
         or not row.member or row.member.guid ~= pressed.guid then return end
     button:SetAttribute("macrotext", "/stopmacro [combat]\n" .. action.command .. " " .. current.name)
     button.removalTarget, button.actionGuild = current, pressed.guild
@@ -1449,17 +1459,24 @@ local function arrangeManagementTabs(frame, embedded)
 end
 
 placeNativePanel = function()
-    local host = nativeGuild.host
-    if not nativeGuild.active or not host:IsVisible() or (inCombat() and not panel.readOnly) then return false end
-    local frame = nativeGuild.frame
+    local host, frame, ownerPanel = nativeGuild.host, nativeGuild.frame, panel
+    if not nativeGuild.active or not host:IsVisible() or (not ownerPanel.readOnly and inCombat()) then return false end
+    if panel ~= ownerPanel or nativeGuild.frame ~= frame or not nativeGuild.active then return false end
+    local revision = (nativeGuild.placementRevision or 0) + 1
+    nativeGuild.placementRevision = revision
+    local function ownsPlacement()
+        local locked = not ownerPanel.readOnly and inCombat()
+        return not locked and nativeGuild.placementRevision == revision and nativeGuild.active
+            and nativeGuild.frame == frame and panel == ownerPanel
+    end
+    local function finiteGeometry(value)
+        return readable(value, "number") and value > -math.huge and value < math.huge
+    end
     local ok, left, bottom, width, height = pcall(frame.GetRect, frame)
     if not ok then return false end
-    local hostScale, rootScale = frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
-    for _, value in pairs({ left = left, bottom = bottom, width = width, height = height,
-        hostScale = hostScale, rootScale = rootScale }) do
-        if not readable(value, "number") or value ~= value or math.abs(value) == math.huge then return false end
-    end
-    if not left or not bottom or not width or not height or not hostScale or not rootScale
+    local hostScale, rootScale = call(frame.GetEffectiveScale, frame), call(UIParent.GetEffectiveScale, UIParent)
+    if not (finiteGeometry(left) and finiteGeometry(bottom) and finiteGeometry(width) and finiteGeometry(height)
+        and finiteGeometry(hostScale) and finiteGeometry(rootScale))
         or width <= 2 * nativeSideInset or height <= nativeTopInset + nativeBottomInset
         or hostScale <= 0 or rootScale <= 0 then return false end
     left, bottom = left + nativeSideInset, bottom + nativeBottomInset
@@ -1472,16 +1489,22 @@ placeNativePanel = function()
     local scale = fit * hostScale / rootScale
     local x, y = left / fit, (bottom + height) / fit
     local logicalWidth, logicalHeight = fit == widthFit and windowWidth or width / fit, height / fit
+    if not (finiteGeometry(scale) and finiteGeometry(x) and finiteGeometry(y)
+        and finiteGeometry(logicalWidth) and finiteGeometry(logicalHeight)) or scale <= 0 then return false end
     local capacity = math.max(pageSize, math.floor((logicalHeight - rosterListTop - rosterFooterHeight - rosterPadding) / rosterRowHeight))
-    local widthChanged = math.abs(panel:GetWidth() - logicalWidth) >= 0.01
-    local heightChanged = math.abs(panel:GetHeight() - logicalHeight) >= 0.01
+    local previousWidth, previousHeight = call(ownerPanel.GetWidth, ownerPanel), call(ownerPanel.GetHeight, ownerPanel)
+    if not (finiteGeometry(previousWidth) and finiteGeometry(previousHeight)) or not ownsPlacement() then return false end
+    local widthChanged = math.abs(previousWidth - logicalWidth) >= 0.01
+    local heightChanged = math.abs(previousHeight - logicalHeight) >= 0.01
     local rosterChanged = panel.rosterCapacity ~= capacity or widthChanged
     panel.rosterCapacity = capacity
-    if panel:GetWidth() ~= logicalWidth or panel:GetHeight() ~= logicalHeight then
-        panel:SetSize(logicalWidth, logicalHeight)
+    if previousWidth ~= logicalWidth or previousHeight ~= logicalHeight then
+        ownerPanel:SetSize(logicalWidth, logicalHeight)
+        if not ownsPlacement() then return false end
     end
     if widthChanged then
         arrangeManagementTabs(panel, true)
+        if not ownsPlacement() then return false end
         panel.subtitle:SetWidth(logicalWidth - 172)
     end
     if panel.pageHost.contentWidth ~= logicalWidth then
@@ -1493,8 +1516,11 @@ placeNativePanel = function()
     if not position or position.scale ~= scale or position.x ~= x or position.y ~= y then
         -- Mirror the host geometry against UIParent, keeping secure controls out of Blizzard's frame hierarchy.
         panel:SetScale(scale)
+        if not ownsPlacement() then return false end
         panel:ClearAllPoints()
+        if not ownsPlacement() then return false end
         panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+        if not ownsPlacement() then return false end
         nativeGuild.position = { scale = scale, x = x, y = y }
     end
     return true, rosterChanged
@@ -3087,7 +3113,7 @@ local function build(readOnly)
             control:HookScript("OnMouseDown", function(self, mouseButton)
                 local member = row.member
                 self.pressed = mouseButton == "LeftButton" and member and {
-                    guild = guild, filter = filter, activity = activityFilter, guid = member.guid,
+                    guild = guild, filter = filter, activity = activityFilter, class = classFilter, levels = classLevelFilter, guid = member.guid,
                     name = member.name, order = member.order, rank = member.rank,
                 } or nil
             end)

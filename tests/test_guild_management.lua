@@ -1728,6 +1728,18 @@ do
     assert(rowFor(panel, member.name))
     click(panel.tabs.statistics)
     assert(range.value.text == "60–60")
+    click(stats.levelEntries[5])
+    click(first)
+    local remove = assert(rowFor(panel, member.name).remove)
+    assert(remove:IsEnabled())
+    remove.scripts.OnMouseDown(remove, "LeftButton")
+    member.level = 30
+    remove.scripts.PreClick(remove, "LeftButton", false)
+    assert(not remove.attributes.macrotext, "a member outside the selected class level range cannot be affected from its old row")
+    member.level = 20
+    click(panel.classFilter)
+    click(panel.tabs.statistics)
+    click(stats.levelEntries[1])
     drag(60, 10, true)
     release()
     drag(60, 20, false)
@@ -2250,6 +2262,49 @@ do
     x = x + 24
     host.scripts.OnUpdate(host, 0.1)
     near((panel.point[4] - originalX) * panel.scale, 24)
+    do
+        local getRect = native.GetRect
+        local oldPoint, oldScale = panel.point, panel.scale
+        native.GetRect = function()
+            native.GetRect = getRect
+            combat = true
+            return x + 50, 130, 1050, 340
+        end
+        emit("DISPLAY_SIZE_CHANGED")
+        assert(panel.point == oldPoint and panel.scale == oldScale,
+            "combat starting during native geometry capture must leave the protected window alone")
+        combat = false
+        local oldX = x
+        native.GetRect = function()
+            native.GetRect = getRect
+            x = oldX + 30
+            host.scripts.OnUpdate(host, 0.1)
+            return oldX, 130, nativeWidth, nativeHeight
+        end
+        emit("DISPLAY_SIZE_CHANGED")
+        near(panel.scale * panel.point[4], x + 5)
+
+        local getWidth, getScale = panel.GetWidth, native.GetEffectiveScale
+        oldPoint, oldScale = panel.point, panel.scale
+        x = x + 18
+        for _, invalid in ipairs({
+            function() return nil end,
+            function() return secret end,
+            function() error("geometry is temporarily unreadable") end,
+        }) do
+            panel.GetWidth = invalid
+            host.scripts.OnUpdate(host, 0.1)
+            assert(panel.point == oldPoint and panel.scale == oldScale,
+                "reflow may not mutate the native host when the current panel width is unavailable")
+        end
+        panel.GetWidth = getWidth
+        native.GetEffectiveScale = function() error("scale temporarily unavailable") end
+        host.scripts.OnUpdate(host, 0.1)
+        assert(panel.point == oldPoint and panel.scale == oldScale)
+        native.GetEffectiveScale = getScale
+        host.scripts.OnUpdate(host, 0.1)
+        near(panel.scale * panel.point[4], x + 5)
+    end
     members = { self }
     self.classID, self.level = 1, 60
     for index, classID in ipairs({ 2, 3, 4, 5, 7, 8, 9, 11, 0 }) do
