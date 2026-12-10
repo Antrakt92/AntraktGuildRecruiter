@@ -1815,6 +1815,19 @@ do
     localNow = now + 10
     equal(restored:GetReplies(now + day + 2, 1)[1].name, "Earlier Shifted Reply",
         "a second server correction cannot reorder locally timed replies")
+    localNow = now + 1900
+    equal(restored:NextInviteName(now + day + 100, 1800, 1), nil,
+        "server correction cannot arm an automatic invite after the saved local deadline")
+    equal(restored:GetReplyCount(now + day + 100, 1), 2, "stale automatic invites remain available for manual review")
+    localNow = now + 1800
+    equal(restored:NextInviteName(now + day + 100, 1800, 1), "Earlier Shifted Reply",
+        "both clocks can grant automatic eligibility to the last fresh second")
+    localNow = localNow + 1
+    equal(restored:NextInviteName(now + day + 100, 1800, 1), nil,
+        "automatic eligibility ends exactly at the local deadline")
+    localNow = now
+    equal(restored:NextInviteName(now + day + 100, 1800, 1), nil,
+        "a backwards local clock cannot authenticate a persisted automatic invite")
     time = originalTime
 end
 

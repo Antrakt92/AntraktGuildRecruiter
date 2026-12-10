@@ -1385,11 +1385,17 @@ end
 
 function Model:NextInviteName(now, lifetime, elapsed)
     if not timestamp(now) then return end
-    self:Prune(now, elapsed)
+    local localNow = self:Prune(now, elapsed)
     local oldest, oldestAge
     for _, entry in pairs(self.replies) do
-        local age = receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry])
-        if not entry.inviteAttempted and age >= 0 and age < lifetime
+        local receipt = timestamp(elapsed) and replyReceiptClocks[entry]
+        local age = receiptAge(now, entry.time, elapsed, receipt)
+        local localFresh = true
+        if not receipt and timestamp(entry.replyLocalAt) then
+            local localAge = localNow and localNow - entry.replyLocalAt
+            localFresh = localAge and localAge >= 0 and localAge < lifetime
+        end
+        if not entry.inviteAttempted and age >= 0 and age < lifetime and localFresh
             and (not oldest or replyBefore(entry, age, oldest, oldestAge)) then
             oldest, oldestAge = entry, age
         end
