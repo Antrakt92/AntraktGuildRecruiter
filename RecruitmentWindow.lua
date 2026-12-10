@@ -292,19 +292,28 @@ end
 function layout.Dock(frame, workspace)
     workspace = workspace or false
     if frame.workspace == workspace then return end
+    local request = {}
+    frame.recruitmentDockRequest = request
     local state = attached[frame]
     if workspace and state then
         stopAndSave(frame, state)
+        if frame.recruitmentDockRequest ~= request then return end
         -- A failed geometry read must not be retried against the docked coordinates.
         state.pendingSave = nil
     end
+    -- Reparenting invalidates an in-progress restore against the previous parent.
+    if state then state.reflow = request end
     frame.workspace = workspace
     frame:SetParent(workspace or UIParent)
+    if frame.recruitmentDockRequest ~= request then return end
     frame:SetFrameStrata(workspace and "FULLSCREEN" or "DIALOG")
+    if frame.recruitmentDockRequest ~= request then return end
     frame:SetScale(1)
+    if frame.recruitmentDockRequest ~= request then return end
     frame:SetClampedToScreen(not workspace)
+    if frame.recruitmentDockRequest ~= request then return end
     frame:ClearAllPoints()
-    if workspace then frame:SetPoint("TOPLEFT", workspace, "TOPLEFT") end
+    if frame.recruitmentDockRequest == request and workspace then frame:SetPoint("TOPLEFT", workspace, "TOPLEFT") end
 end
 
 function layout.MatchPosition(frame, source)
