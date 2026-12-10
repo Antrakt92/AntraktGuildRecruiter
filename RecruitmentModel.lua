@@ -1210,15 +1210,15 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
     local entry = self.settings.history[key]
     local status, changedAt = entry and entry.status, entry and entry.time
     local attempted, awaitingEcho = entry and entry.inviteAttempted, entry and entry.awaitingEcho
-    local function canCommit()
-        return (not ownsResult or ownsResult()) and not self.settings.blockedContacts[key]
+    local function canCommit(fromAnnouncement)
+        return (not ownsResult or ownsResult(fromAnnouncement)) and not self.settings.blockedContacts[key]
             and self.settings.history[key] == entry
             and (not entry or (entry.status == status and entry.time == changedAt
                 and entry.inviteAttempted == attempted and entry.awaitingEcho == awaitingEcho))
     end
     if withdrawnReplies[replyKey] then
         if entry and entry.status == "pending" and not entry.inviteAttempted
-            and receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry]) >= 0 and canCommit() then
+            and receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry]) >= 0 and canCommit(false) then
             finishReply(self, key, entry, now, "dismissed", elapsed)
             return nil, "withdrawn"
         end
@@ -1242,7 +1242,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         local prompted = acceptsShort == true and shortAnnouncementReplies[replyKey]
         local announcementAge = announcementReplyAge(settings, now, elapsed)
         if allowAnnouncement ~= true or not timestamp(announcementAge) or announcementAge >= ANNOUNCEMENT_REPLY_WINDOW
-            or not (explicitInviteReplies[replyKey] or prompted) or not canCommit()
+            or not (explicitInviteReplies[replyKey] or prompted) or not canCommit(true)
             or settings.lastConfirmedAnnouncementAt ~= confirmedAt or announcementConfirmations[settings] ~= confirmation
             or settings.lastConfirmedAnnouncementLocalAt ~= localAt or settings.lastConfirmedAnnouncementServerAt ~= serverAt
             or settings.lastAnnouncementAcceptsShortReplies ~= acceptsShort then return nil end
@@ -1257,7 +1257,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         entry.confirmedWhisper = confirmedWhisper or nil
         entry.shortAnnouncementConsent = prompted or nil
     else
-        if not canCommit() then return nil end
+        if not canCommit(false) then return nil end
         if privateReceipt and timestamp(elapsed) and now - entry.contactedAt >= REPLY_WINDOW then
             -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
             now = entry.contactedAt + math.floor(privateAge)
