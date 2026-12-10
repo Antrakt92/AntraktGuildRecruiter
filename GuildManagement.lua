@@ -1230,6 +1230,7 @@ local function button(parent, x, y, width, text, click, secureTemplate, danger)
     item:SetBackdrop(surface)
     local caption = item:CreateFontString(nil, "OVERLAY")
     Locale.Font(caption, 14)
+    if text == "×" or text == "↑" or text == "↓" or text == "‹" or text == "›" then Locale.KeepReadable(caption) end
     caption:SetPoint("CENTER")
     item:SetFontString(caption)
     Locale.Bind(item, text)
@@ -1783,6 +1784,7 @@ local function buildActivity()
             for column, x in ipairs(left) do
                 row.columns[column] = label(row, x - 16, -3, widths[column])
                 Locale.Font(row.columns[column], 16)
+                if column == 1 or column == 3 then Locale.KeepReadable(row.columns[column]) end
             end
             for _, column in ipairs({ 1, 3 }) do
                 local x = left[column] - 16
@@ -1914,6 +1916,7 @@ do
             for column = 1, 5 do
                 row.columns[column] = label(row, 0, 0, 1)
                 Locale.Font(row.columns[column], 16)
+                if column == 1 or column == 3 or column == 4 then Locale.KeepReadable(row.columns[column]) end
             end
             frame.entries[index] = row
         end
@@ -2905,6 +2908,7 @@ local function buildRosterControls(frame, rosterView)
         heading.caption = label(heading, 0, -1, column[3] - 12, column[4], "GameFontNormal")
         heading.caption:SetPoint("RIGHT", heading, "RIGHT", -12, 0)
         heading.arrow = label(heading, 0, -1, 12, "", "GameFontNormal")
+        Locale.KeepReadable(heading.arrow)
         heading.arrow:ClearAllPoints()
         heading.arrow:SetPoint("RIGHT", heading, "RIGHT", 0, 0)
         heading.arrow:SetTextColor(0.96, 0.84, 0.63)
@@ -3094,6 +3098,9 @@ local function build(readOnly)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetPoint("LEFT", 207, 0)
         row.icon:SetSize(18, 18)
+        Locale.KeepReadable(row.name)
+        Locale.KeepReadable(row.rank)
+        Locale.KeepReadable(row.note)
         row.note:SetTextColor(0.82, 0.73, 0.60)
         row:SetScript("OnEnter", showMemberTooltip)
         row:SetScript("OnLeave", hideMemberTooltip)

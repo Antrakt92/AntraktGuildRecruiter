@@ -9,8 +9,10 @@
 ## X-License: Custom (see LICENSE)
 ## X-Website: https://github.com/Antrakt92/AntraktGuildRecruiter
 ## X-Curse-Project-ID: 1840735
+## OptionalDeps: AntraktFonts
 ## SavedVariablesPerCharacter: GuildWelcomeForeverDB
 
+RecruiterFonts.lua
 Localization.lua
 LocalizationTranslations.lua
 GuildIdentity.lua

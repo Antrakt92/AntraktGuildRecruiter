@@ -6,6 +6,17 @@ Download the [latest release](https://github.com/Antrakt92/AntraktGuildRecruiter
 
 [Report a problem](https://github.com/Antrakt92/AntraktGuildRecruiter/issues) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
+### Language and fonts
+
+The interface follows the game language by default. Choose another language under **Settings** and
+hover over an option to preview it before selecting it. The built-in **Antrakt UI Sans** covers the
+interface translations, including Chinese and Korean.
+
+Install and enable [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
+to choose more fonts. **Settings → Font** lists fonts compatible with your interface language and
+previews them on hover. If a selected font is unavailable, the built-in font takes over while the
+selection stays saved. Font credits and license terms are in the [font notice](Media/fonts/NOTICE.txt).
+
 **Template set** selects the saved texts for recruitment whispers, General announcements, and welcomes. Each editor shows the active set and falls back to its built-in template when there is no saved text. **Auto** follows **Interface language**. The addon sends your own wording with placeholders filled in.
 
 Open **Guild statistics** in Guild Management to see the roster size, online count, average level, and the distribution by class and level. Drag either handle under **Levels** or click a level band on the chart to update the class counts. Click a class to open the roster with the same level range. Click an activity count to see those members for the selected period. If WoW loads only part of the roster, **Not loaded** counts the members unavailable to inspect.

@@ -557,6 +557,74 @@ if fullRuntime then
         equal(panel.announcementPreview.fontPath, "Fonts\\ARIALN.TTF")
         assert(addon.Localization.SetMessageLanguage("auto"))
         assert(addon.Localization.Set("auto"))
+        do
+            local locale = addon.Localization
+            local base = addon.Fonts.baseline
+            CreateFont = function() return CreateFrame("Font") end
+            click(panel.language)
+            local simplified
+            for _, row in ipairs(frames) do
+                if row.parent == panel.languageMenu and row:GetText() == "简体中文" then simplified = row end
+            end
+            assert(simplified)
+            simplified.scripts.OnEnter(simplified)
+            equal(panel.sessionToggle.text, "开始")
+            equal(panel.sessionToggle.fontPath, base)
+            equal(locale.Get(), "auto")
+            equal(locale.MessageLocale(), "enUS")
+            equal(locale.Text("Старт"), "Start")
+            simplified.scripts.OnLeave(simplified)
+            equal(panel.sessionToggle.text, "Start")
+            panel.languageMenu:Hide()
+
+            local pack = {}
+            for index = 1, 10 do
+                local file = "Face" .. index .. ".ttf"
+                pack[index] = {
+                    id = "face-" .. index, name = "Face " .. index, file = file,
+                    path = "Interface\\AddOns\\AntraktFonts\\fonts\\" .. file, sha256 = string.rep("a", 64),
+                    latin = true, cyrillic = false, hans = false, hant = false, hangul = false, japanese = false,
+                }
+            end
+            AntraktFonts = { GetCatalog = function()
+                return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack }
+            end }
+            emit("ADDON_LOADED", "AntraktFonts")
+            click(panel.fontChoice)
+            local fontRow
+            for _, row in ipairs(frames) do
+                if row.parent == panel.fontMenu and row:GetText() == "Face 1" then fontRow = row end
+            end
+            assert(fontRow and fontRow:IsVisible())
+            fontRow.scripts.OnEnter(fontRow)
+            equal(panel.sessionToggle.fontPath, pack[1].path)
+            equal(GuildWelcomeForeverDB.recruiterFont, nil)
+            fontRow.scripts.OnLeave(fontRow)
+            equal(panel.sessionToggle.fontPath, base)
+
+            fontRow.scripts.OnMouseDown(fontRow, "LeftButton")
+            fontRow.scripts.OnMouseWheel(fontRow, -1)
+            equal(fontRow:GetText(), "Face 2")
+            click(fontRow)
+            equal(GuildWelcomeForeverDB.recruiterFont, nil)
+            click(fontRow)
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
+            equal(panel.sessionToggle.fontPath, pack[2].path)
+            equal(panel.fontMenu:IsShown(), false)
+
+            assert(locale.Set("zhCN"))
+            equal(panel.sessionToggle.text, "开始")
+            equal(panel.sessionToggle.fontPath, base)
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
+            assert(locale.Set("auto"))
+            equal(panel.sessionToggle.fontPath, pack[2].path)
+            AntraktFonts = nil
+            locale.RefreshFonts()
+            equal(panel.sessionToggle.fontPath, base)
+            equal(GuildWelcomeForeverDB.recruiterFont, "face-2")
+            assert(locale.SetFontChoice("auto"))
+            CreateFont = nil
+        end
         assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
         equal(addon.Localization.Get(), "auto")
         equal(addon.Localization.Text("Старт"), "Start")

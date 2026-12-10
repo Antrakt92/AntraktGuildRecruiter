@@ -2,6 +2,7 @@ local _, addon = ...
 local add = addon.Localization.AddTranslations
 
 add("deDE", {
+    ["Шрифт"] = "Schriftart",
     ["Принимать «+» из Общего"] = "„+“ aus dem Allgemein-Kanal annehmen",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "Akzeptiert „+“ und kurze Antworten wie „go“. Automatisch gilt die Standardaufforderung. Nur bestätigte Anzeigen zählen.",
     ["Не писать"] = "Nicht anschreiben",
@@ -483,6 +484,7 @@ add("deDE", {
 })
 
 add("esES", {
+    ["Шрифт"] = "Fuente",
     ["Принимать «+» из Общего"] = "Aceptar «+» del canal General",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "Acepta «+» y respuestas breves como «go». El modo automático requiere la indicación predeterminada. Solo cuentan los anuncios confirmados.",
     ["Не писать"] = "No contactar",
@@ -964,6 +966,7 @@ add("esES", {
 })
 
 add("frFR", {
+    ["Шрифт"] = "Police",
     ["Принимать «+» из Общего"] = "Accepter « + » du canal Général",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "Accepte « + » et les réponses courtes comme « go ». Le mode auto requiert l’invite standard. Seules les annonces confirmées comptent.",
     ["Не писать"] = "Ne pas contacter",
@@ -1445,6 +1448,7 @@ add("frFR", {
 })
 
 add("itIT", {
+    ["Шрифт"] = "Carattere",
     ["Принимать «+» из Общего"] = "Accetta «+» dal canale Generale",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "Accetta «+» e risposte brevi come «go». La modalità automatica richiede l’invito standard. Contano solo gli annunci confermati.",
     ["Не писать"] = "Non contattare",
@@ -1926,6 +1930,7 @@ add("itIT", {
 })
 
 add("ptBR", {
+    ["Шрифт"] = "Fonte",
     ["Принимать «+» из Общего"] = "Aceitar “+” do canal Geral",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "Aceita “+” e respostas curtas como “go”. O modo automático exige a instrução padrão. Só contam anúncios confirmados.",
     ["Не писать"] = "Não contatar",
@@ -2407,6 +2412,7 @@ add("ptBR", {
 })
 
 add("koKR", {
+    ["Шрифт"] = "글꼴",
     ["Принимать «+» из Общего"] = "공개 채널의 ‘+’ 응답 받기",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "‘+’와 ‘go’ 같은 짧은 응답을 받습니다. 자동은 기본 안내 문구가 필요합니다. 전송이 확인된 공지만 적용됩니다.",
     ["Не писать"] = "연락 제외",
@@ -2888,6 +2894,7 @@ add("koKR", {
 })
 
 add("zhCN", {
+    ["Шрифт"] = "字体",
     ["Принимать «+» из Общего"] = "接受综合频道的“+”回复",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "接受“+”和“go”等简短回复。自动模式要求使用默认提示。仅已确认发送的招募公告生效。",
     ["Не писать"] = "不再联系",
@@ -3369,6 +3376,7 @@ add("zhCN", {
 })
 
 add("zhTW", {
+    ["Шрифт"] = "字型",
     ["Принимать «+» из Общего"] = "接受綜合頻道的「+」回覆",
     ["Разрешает «+» и короткие ответы вроде «го». В авто нужна стандартная подсказка. Учитывается только подтверждённое объявление."] = "接受「+」和「go」等簡短回覆。自動模式需要使用預設提示。僅已確認送出的招募公告生效。",
     ["Не писать"] = "不再聯絡",
@@ -3850,6 +3858,7 @@ add("zhTW", {
 })
 
 add("esMX", {
+    ["Шрифт"] = "Fuente",
     ["За период"] = "Activos en el periodo",
     ["Без данных"] = "Sin datos de actividad",
     ["В диапазоне: %d"] = "En el rango: %d",

@@ -1464,7 +1464,7 @@ local function sessionView(firstSearch)
     return action, data, availableCount
 end
 
-local function actionLabel(action, data)
+local function actionLabel(action, data, L)
     if action == "search" then
         local range = state.scan and state.scan:Next()
         return range and (L("Поиск %d–%d")):format(range.low, range.high) or L("Поиск игроков")
@@ -1490,12 +1490,13 @@ end
 local function paintSessionToggle(control, running, available)
     local changed = control.stopping ~= running
     control.stopping = running
-    control:SetText(running and L("Стоп") or L("Старт"))
+    control:SetText(Locale.PreviewText(running and "Стоп" or "Старт"))
     control:SetEnabled(available)
     if changed then tintButton(control, false) end
 end
 
 paintSession = function(compactOnly, replyCount)
+    local L = Locale.PreviewText
     if not panel or not state.session then return end
     local action, data, available = sessionView()
     local session = state.session
@@ -1506,7 +1507,7 @@ paintSession = function(compactOnly, replyCount)
     local inviteTotal = stats and tostring(state.model:GetGuildInviteTotal(stats, inviteFloor, inviteTargets)) or "—"
     local whisperTotal = stats and stats.whispers + stats.recoveredWhispers or 0
     replyCount = replyCount or state.model:GetReplyCount(timestamp, elapsed)
-    local labelText = state.guild and actionLabel(action, data) or L("Ты пока не состоишь в гильдии")
+    local labelText = state.guild and actionLabel(action, data, L) or L("Ты пока не состоишь в гильдии")
     panel.sessionStatus:SetText(labelText)
     panel.sessionDot:SetColorTexture(0.40, session.running and 0.85 or 0.49,
         session.running and 0.68 or 0.55, 1)
@@ -1826,6 +1827,7 @@ local function button(parent, text, width, x, y, callback, accent)
     item:SetDisabledFontObject(GameFontDisable)
     item:SetPushedTextOffset(0, -1)
     Locale.Font(item:GetFontString(), 14)
+    if text == "«" or text == "»" or text == "‹" or text == "›" then Locale.KeepReadable(caption) end
     Locale.Bind(item, text)
     item:SetScript("OnClick", callback)
     item:SetScript("OnEnter", function(self) tintButton(self, true) end)
@@ -2061,6 +2063,7 @@ local function clearViewFocus(request, clearCommand)
     panel.languageMenu:Hide()
     if state.navigation ~= request then return false end
     panel.messageLanguageMenu:Hide()
+    panel.fontMenu:Hide()
     if state.navigation ~= request then return false end
     for _, editor in ipairs(panel.settingsEditors) do
         editor:ClearFocus()
@@ -2452,6 +2455,7 @@ local function build()
         row:SetPoint("TOPLEFT", 18, -140 - (index - 1) * 29)
         row:SetSize(384, 27)
         row.name = label(row, "", 14, "LEFT", 0, 0)
+        Locale.KeepReadable(row.name)
         row.name:SetWidth(221)
         row.name:SetMaxLines(1)
         row.remove = button(row, "Снова разрешить", 154, 230, 0, function(control)
@@ -2581,7 +2585,7 @@ local function build()
         return heading
     end
     local advanced = CreateFrame("Frame", nil, settingsView)
-    panel.advancedView, panel.advancedHeight = advanced, 166
+    panel.advancedView, panel.advancedHeight = advanced, 198
     advanced:SetSize(panelWidth, panel.advancedHeight)
     advanced:Hide()
     panel.searchHeading = settingsHeading("Поиск кандидатов", -108)
@@ -2601,19 +2605,19 @@ local function build()
         panel.settingsRules[index] = group
     end
     panel.levelsLabel = label(settingsView, "Уровни", 14, "TOPLEFT", 18, -135)
-    panel.minimum = input(settingsView, 35, 75, -127, 2)
-    panel.levelsDash = label(settingsView, "–", 14, "TOPLEFT", 118, -134)
-    panel.maximum = input(settingsView, 35, 133, -127, 2)
+    panel.minimum = input(settingsView, 45, 75, -127, 2)
+    panel.levelsDash = label(settingsView, "–", 14, "TOPLEFT", 126, -134)
+    panel.maximum = input(settingsView, 45, 141, -127, 2)
     panel.minimum:SetNumeric(true)
     panel.maximum:SetNumeric(true)
     panel.zone, panel.zoneCaption = checkOption(settingsView, "Только текущая зона", 225, -127, 177)
     panel.zone:SetScript("OnClick", saveManualPreferences)
     panel.advancedRule = divider(advanced, 0)
     panel.perRoundLabel = label(advanced, "Личек за раунд", 14, "TOPLEFT", 18, -14)
-    panel.perRound = input(advanced, 34, 180, -6, 1)
+    panel.perRound = input(advanced, 44, 170, -6, 1)
     panel.perRound:SetNumeric(true)
     panel.delayLabel = label(advanced, "Пауза, сек.", 14, "TOPLEFT", 225, -14)
-    panel.delay = input(advanced, 37, 307, -6, 2)
+    panel.delay = input(advanced, 47, 307, -6, 2)
     panel.delay:SetNumeric(true)
     for _, editor in ipairs({ panel.minimum, panel.maximum, panel.perRound, panel.delay }) do
         editor:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -2730,12 +2734,13 @@ local function build()
         if not expanded then
             panel.languageMenu:Hide()
             panel.messageLanguageMenu:Hide()
+            panel.fontMenu:Hide()
             panel.perRound:ClearFocus()
             panel.delay:ClearFocus()
         end
         advanced:SetShown(expanded)
         control.selected = expanded
-        control.indicator:SetText(expanded and "−" or "+")
+        control.indicator:SetText(expanded and "-" or "+")
         tintButton(control, false)
         resizePanel()
     end)
@@ -2750,14 +2755,26 @@ local function build()
         local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
         menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
         menu:SetSize(384, 164)
-        menu:SetFrameLevel((panel:GetFrameLevel() or 0) + 8)
+        menu:SetFrameLevel((advanced:GetFrameLevel() or 0) + 20)
         menu:EnableMouse(true)
         Window.Style(menu)
+        local background = menu:CreateTexture(nil, "BACKGROUND")
+        background:SetPoint("TOPLEFT", 1, -1)
+        background:SetPoint("BOTTOMRIGHT", -1, 1)
+        background:SetColorTexture(0.083, 0.077, 0.066, 1)
         menu:Hide()
+        local function previewLanguage(option)
+            Locale.PreviewLanguage(option)
+            paintSession()
+        end
+        if not messagePicker then
+            menu:SetScript("OnHide", function() previewLanguage(nil) end)
+        end
         local selector = button(advanced, "", 247, 155, y, function()
             local opening = not menu:IsShown()
             panel.languageMenu:Hide()
             panel.messageLanguageMenu:Hide()
+            panel.fontMenu:Hide()
             menu:SetShown(opening)
         end)
         local arrow = selector:CreateTexture(nil, "ARTWORK")
@@ -2773,6 +2790,10 @@ local function build()
                 menu:Hide()
                 setLanguage(option)
             end)
+            if not messagePicker then
+                choices[option]:HookScript("OnEnter", function() previewLanguage(option) end)
+                choices[option]:HookScript("OnLeave", function() previewLanguage(nil) end)
+            end
         end
         local function paintLanguage(control, value)
             local messageAuto = messagePicker and value == "auto"
@@ -2793,13 +2814,106 @@ local function build()
         refreshLanguage()
         Locale.Observe(refreshLanguage)
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
-        selector.settingLabel, selector.standaloneY = title, y
+        selector.settingLabel, selector.standaloneY, selector.menu = title, y, menu
         return selector, menu
     end
     panel.language, panel.languageMenu = languagePicker("Язык интерфейса", -62, Locale.Get, Locale.Set)
     panel.messageLanguage, panel.messageLanguageMenu = languagePicker(
         "Набор шаблонов", -94, Locale.GetMessageLanguage, Locale.SetMessageLanguage, true)
-    local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -124)
+    do
+        local y, visibleRows = -126, 8
+        local menu = CreateFrame("Frame", nil, advanced, "BackdropTemplate")
+        menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, y)
+        menu:SetSize(384, visibleRows * 26 + 8)
+        menu:SetFrameLevel((advanced:GetFrameLevel() or 0) + 20)
+        menu:EnableMouse(true)
+        menu:EnableMouseWheel(true)
+        Window.Style(menu)
+        local background = menu:CreateTexture(nil, "BACKGROUND")
+        background:SetPoint("TOPLEFT", 1, -1)
+        background:SetPoint("BOTTOMRIGHT", -1, 1)
+        background:SetColorTexture(0.083, 0.077, 0.066, 1)
+        menu:Hide()
+        panel.fontMenu = menu
+
+        local rows, choices, offset = {}, {}, 0
+        local paintRows
+        local selector = button(advanced, "", 247, 155, y, function()
+            if menu:IsShown() then menu:Hide() return end
+            panel.languageMenu:Hide()
+            panel.messageLanguageMenu:Hide()
+            Locale.RefreshFonts()
+            offset, choices = 0, Locale.ListFonts()
+            table.insert(choices, 1, { id = "auto" })
+            menu:SetHeight(math.min(#choices, visibleRows) * 26 + 8)
+            paintRows()
+            menu:Show()
+        end)
+        local arrow = selector:CreateTexture(nil, "ARTWORK")
+        arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+        arrow:SetSize(19, 19)
+        arrow:SetPoint("RIGHT", -7, 0)
+        selector.settingLabel = label(advanced, "Шрифт", 14, "TOPLEFT", 18, y - 6)
+        selector.standaloneY, selector.menu = y, menu
+        panel.fontChoice = selector
+        local function paintSelection()
+            local current = Locale.GetFontChoice()
+            selector:SetText(Locale.FontChoiceName(current))
+        end
+        local scrollThumb = menu:CreateTexture(nil, "ARTWORK")
+        scrollThumb:SetColorTexture(0.75, 0.63, 0.43, 0.8)
+        scrollThumb:SetWidth(2)
+        paintRows = function()
+            local current, locale = Locale.GetFontChoice(), Locale.Resolve()
+            paintSelection()
+            local scrollable = #choices > visibleRows
+            local thumbHeight = visibleRows * 26 * math.min(1, visibleRows / #choices)
+            scrollThumb:ClearAllPoints()
+            scrollThumb:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -4, -4 - offset * thumbHeight / visibleRows)
+            scrollThumb:SetHeight(thumbHeight)
+            scrollThumb:SetShown(scrollable)
+            for index, row in ipairs(rows) do
+                local choice = choices[index + offset]
+                row.fontID = choice and choice.id
+                if choice then
+                    row.selected = current == choice.id
+                    Locale.Font(row:GetFontString(), 14, locale, choice.id)
+                    row:SetText(choice.name or Locale.FontChoiceName("auto"))
+                    tintButton(row, false)
+                end
+                row:SetShown(choice ~= nil)
+            end
+        end
+        local function scroll(_, delta)
+            local nextOffset = math.max(0, math.min(math.max(0, #choices - visibleRows), offset - delta))
+            if nextOffset == offset then return end
+            Locale.PreviewFont(nil)
+            offset = nextOffset
+            paintRows()
+        end
+        menu:SetScript("OnMouseWheel", scroll)
+        menu:SetScript("OnHide", function() Locale.PreviewFont(nil) end)
+        for index = 1, visibleRows do
+            local row = button(menu, "", 370, 4, -4 - (index - 1) * 26, function(control)
+                local id, pressed = control.fontID, control.pressedFont
+                control.pressedFont = nil
+                if not id or not control:IsVisible() or (type(pressed) == "string" and pressed ~= id) then return end
+                menu:Hide()
+                if Locale.SetFontChoice(id) then paintSelection() end
+            end)
+            row:EnableMouseWheel(true)
+            row:SetScript("OnMouseWheel", scroll)
+            row:HookScript("OnMouseDown", function(control, key)
+                if key == "LeftButton" then control.pressedFont = control.fontID end
+            end)
+            row:HookScript("OnEnter", function(control) Locale.PreviewFont(control.fontID) end)
+            row:HookScript("OnLeave", function() Locale.PreviewFont(nil) end)
+            rows[index] = row
+        end
+        paintSelection()
+        Locale.Observe(function() menu:Hide() paintSelection() end)
+    end
+    local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -156)
     panel.templateHint = templateHint
     templateHint:SetWidth(384)
     templateHint:SetMaxLines(2)
@@ -2916,12 +3030,14 @@ local function build()
         row.background = row:CreateTexture(nil, "BACKGROUND")
         row.background:SetAllPoints()
         row.label = label(row, "", 15, "LEFT", 10, 0)
+        Locale.KeepReadable(row.label)
         row.label:SetWidth(177)
         row.label:SetMaxLines(1)
         local highlight = row:CreateTexture(nil, "HIGHLIGHT")
         highlight:SetAllPoints()
         highlight:SetColorTexture(0.74, 0.57, 0.34, 0.15)
         row.detail = label(row, "", 13, "LEFT", 199, 0)
+        Locale.KeepReadable(row.detail)
         row.detail:SetWidth(175)
         row.detail:SetMaxLines(1)
         row.detail:SetJustifyH("RIGHT")
@@ -3178,9 +3294,9 @@ local function arrangeRecruitment(workspace, request)
         end
     end
     position(panel.levelsLabel, settings, 18, -135, 18, -145)
-    position(panel.levelsDash, settings, 118, -134, 118, -144)
+    position(panel.levelsDash, settings, 126, -134, 126, -144)
     position(panel.minimum, settings, 75, -127, 75, -137)
-    position(panel.maximum, settings, 133, -127, 133, -137)
+    position(panel.maximum, settings, 141, -127, 141, -137)
     position(panel.zone, settings, 225, -127, 225, -137)
     position(panel.zoneCaption, settings, 255, -134, 255, -144)
     position(panel.repeatHeading, settings, 18, -155, 18, -175)
@@ -3204,18 +3320,18 @@ local function arrangeRecruitment(workspace, request)
         workspace and -101 or panel.advancedOffset)
     local selectorX = 184
     local selectorWidth = workspace and columnWidth - selectorX + 18 or 247
-    for index, selector in ipairs({ panel.language, panel.messageLanguage }) do
+    for index, selector in ipairs({ panel.language, panel.messageLanguage, panel.fontChoice }) do
         local y = -164 - (index - 1) * 35
         selector:SetWidth(selectorWidth)
         position(selector, advanced, 155, selector.standaloneY, selectorX, y)
         position(selector.settingLabel, advanced, 18, selector.standaloneY - 6, 18, y - 6)
         selector.settingLabel:SetWidth(workspace and selectorX - 29 or 135)
-        local menu = index == 1 and panel.languageMenu or panel.messageLanguageMenu
+        local menu = selector.menu
         menu:ClearAllPoints()
         if workspace then menu:SetPoint("BOTTOMRIGHT", selector, "TOPRIGHT", 0, 4)
         else menu:SetPoint("BOTTOMLEFT", advanced, "TOPLEFT", 18, selector.standaloneY) end
     end
-    position(panel.templateHint, advanced, 18, -124, 18, -236)
+    position(panel.templateHint, advanced, 18, -156, 18, -271)
     panel.templateHint:SetWidth(workspace and columnWidth or 384)
     for index, option in ipairs({
         { panel.autoInvite, panel.autoInviteCaption, 18, 195 },
@@ -3230,7 +3346,7 @@ local function arrangeRecruitment(workspace, request)
         control:SetHitRectInsets(0, 26 - hitWidth, 0, 0)
     end
     for _, row in ipairs({
-        { panel.perRoundLabel, 18, -14, 18, -275 }, { panel.perRound, 180, -6, 184, -267 },
+        { panel.perRoundLabel, 18, -14, 18, -275 }, { panel.perRound, 170, -6, 184, -267 },
         { panel.delayLabel, 225, -14, 18, -309 }, { panel.delay, 307, -6, 184, -301 },
     }) do
         local control, x, standaloneY, dockX, dockY = unpack(row)
@@ -3444,9 +3560,15 @@ events:RegisterEvent("ADDON_ACTION_BLOCKED")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
     if event == "ADDON_LOADED" then
+        if rawMessage == "AntraktFonts" then
+            Locale.RefreshFonts()
+            if panel and panel.fontChoice then
+                panel.fontMenu:Hide()
+                panel.fontChoice:SetText(Locale.FontChoiceName(Locale.GetFontChoice()))
+            end
+        end
         if rawMessage == addonName then
             BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")
-            events:UnregisterEvent("ADDON_LOADED")
         end
         return
     end
