@@ -423,6 +423,25 @@ local function openGuildEditor(openChat, getActive)
     end
 end
 
+local function clearTruncatedGreeting(record, actual, getActive)
+    local message = record.message
+    if actual and #actual > 0 and #actual < #message and message:sub(1, #actual) == actual then
+        Draft.Clear(record, actual, getActive)
+    end
+end
+
+local function stageGreetingWrite(record, getActive, isCurrent, verifyWrite)
+    if not Draft.CanStage(record, getActive) or not isCurrent() then return false end
+    record.attemptedWrite = true
+    Draft.Write(record, record.message)
+    if not verifyWrite(true) then return false end
+    local edit = record.edit
+    if isCurrent() and edit.UpdateHeader then
+        pcall(edit.UpdateHeader, edit)
+    end
+    return true
+end
+
 function addon.DraftQuickGuildGreeting()
     if not currentGuild() then return false end
     local revision = guildRevision
@@ -448,23 +467,16 @@ function addon.DraftQuickGuildGreeting()
     if not edit or not currentGuild() or guildRevision ~= revision then return false end
     local record = { edit = edit, kind = "GUILD", message = message, guildRevision = revision }
     quickDraft = record
+    local function isCurrent() return quickDraft == record end
     local function verifyWrite(allowTrim)
         local actual = cleanString(edit:GetText())
-        if quickDraft ~= record or not Draft.Owns(record, getActive) or Draft.WasEdited(record) then return false end
-        if allowTrim and actual and #actual > 0 and #actual < #message and message:sub(1, #actual) == actual then
-            Draft.Clear(record, actual, getActive)
-        end
+        if not isCurrent() or not Draft.Owns(record, getActive) or Draft.WasEdited(record) then return false end
+        if allowTrim then clearTruncatedGreeting(record, actual, getActive) end
         return actual == message
     end
     local ok, verified = pcall(function()
-        if not Draft.CanStage(record, getActive) or quickDraft ~= record then return false end
-        record.attemptedWrite = true
-        Draft.Write(record, message)
-        if not verifyWrite(true) then return false end
-        if quickDraft == record and edit.UpdateHeader then
-            pcall(edit.UpdateHeader, edit)
-        end
-        return currentGuild() and verifyWrite(false) and quickDraft == record
+        if not stageGreetingWrite(record, getActive, isCurrent, verifyWrite) then return false end
+        return currentGuild() and verifyWrite(false) and isCurrent()
     end)
     if ok and verified then return true end
     if quickDraft == record then
@@ -504,30 +516,19 @@ local function prepare()
     if not ownsGreeting(record) or draft then refresh() return end
     record.edit, draft = edit, record
     local knownMismatch, lostOwnership
+    local function isCurrent() return draft == record end
     local function verifyWrite(allowTrim)
         local actual = cleanString(edit:GetText())
         local owned = Draft.Owns(record, getActive)
         lostOwnership = owned == false
         knownMismatch = lostOwnership or Draft.WasEdited(record) or (actual ~= nil and actual ~= message)
-        if allowTrim and owned and actual and #actual > 0 and #actual < #message
-            and message:sub(1, #actual) == actual then
-            Draft.Clear(record, actual, getActive)
-        end
+        if allowTrim and owned then clearTruncatedGreeting(record, actual, getActive) end
         return owned and not knownMismatch and actual == message
     end
-    local written, verified = pcall(function()
-        if not Draft.CanStage(record, getActive) or draft ~= record then return false end
-        record.attemptedWrite = true
-        Draft.Write(record, message)
-        if not verifyWrite(true) then return false end
-        if draft == record and edit.UpdateHeader then
-            pcall(edit.UpdateHeader, edit)
-        end
-        return true
-    end)
-    local owns = draft == record and ownsGreeting(record)
+    local written, verified = pcall(stageGreetingWrite, record, getActive, isCurrent, verifyWrite)
+    local owns = isCurrent() and ownsGreeting(record)
     -- The final guild read can move focus or change the edit box.
-    if owns and draft == record and written and verified then
+    if owns and isCurrent() and written and verified then
         written, verified = pcall(verifyWrite, false)
     end
     if not owns or draft ~= record then
