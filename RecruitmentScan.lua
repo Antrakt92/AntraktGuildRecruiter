@@ -68,11 +68,6 @@ function Scan:Restart()
     return true
 end
 
-function Scan:IsFresh(name, now)
-    if not timestamp(now) then return false end
-    return self:IsFreshKey(Model.NameKey(name), now)
-end
-
 function Scan:IsFreshKey(key, now)
     if not timestamp(now) then return false end
     local entry = readable(key, "string") and self.candidates[key] or nil
