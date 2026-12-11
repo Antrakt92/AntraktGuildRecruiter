@@ -494,6 +494,17 @@ function who:ImportLatest()
     return result.rows, nil, result.total, result.zone, result.at, result.minimum, result.maximum
 end
 
+local function checkNativePreparation(search, preparation)
+    -- The combat read can reenter the search. Check ownership before clearing it.
+    local enteredCombat = inCombat()
+    if preparedNative ~= preparation then return nil, search:GetStatus() end
+    if enteredCombat then
+        preparedNative = nil
+        return reject("Открой штатный Who после боя.")
+    end
+    return true
+end
+
 function who:OpenNative(filter, expectedZone)
     if not validFilter(filter) or not validZone(expectedZone) then return reject("Некорректный запрос /who.") end
     if pending then return nil, L("Дождись окончания текущего /who.") end
@@ -524,12 +535,8 @@ function who:OpenNative(filter, expectedZone)
         LFGVanilla_ShowFrame(3)
         return isVisible(LFGWhoListFrame)
     end)
-    enteredCombat = inCombat()
-    if preparedNative ~= preparation then return nil, self:GetStatus() end
-    if enteredCombat then
-        preparedNative = nil
-        return reject("Открой штатный Who после боя.")
-    end
+    local current, reason = checkNativePreparation(self, preparation)
+    if not current then return nil, reason end
     if not ok or not visible then
         clearNativeResults()
         preparedNative = nil
@@ -540,23 +547,15 @@ function who:OpenNative(filter, expectedZone)
         edit:SetText(filter)
         return edit:GetText()
     end)
-    enteredCombat = inCombat()
-    if preparedNative ~= preparation then return nil, self:GetStatus() end
-    if enteredCombat then
-        preparedNative = nil
-        return reject("Открой штатный Who после боя.")
-    end
+    current, reason = checkNativePreparation(self, preparation)
+    if not current then return nil, reason end
     if not filled or not readable(text, "string") or text ~= filter then
         preparation.active = nil
         return reject("Штатный Who открыт. Введи запрос в его поле поиска вручную.")
     end
     pcall(edit.SetFocus, edit)
-    enteredCombat = inCombat()
-    if preparedNative ~= preparation then return nil, self:GetStatus() end
-    if enteredCombat then
-        preparedNative = nil
-        return reject("Открой штатный Who после боя.")
-    end
+    current, reason = checkNativePreparation(self, preparation)
+    if not current then return nil, reason end
     preparation.active = nil
     if generation == queryGeneration then
         status = "Штатный Who открыт. Нажми Search или Enter в его окне."
