@@ -16,7 +16,7 @@ local addon = {}
 assert(loadfile(addonPath .. "/Localization.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(addonPath .. "/RecruitmentModel.lua"))("GuildWelcomeForever", addon)
 assert(loadfile(addonPath .. "/RecruitmentScan.lua"))("GuildWelcomeForever", addon)
-local Scan = addon.RecruitmentScan
+local Model, Scan = addon.RecruitmentModel, addon.RecruitmentScan
 
 equal(Scan.New("bad", 30, 10, ""), nil, "reversed bounds")
 equal(Scan.New("bad", 1, 61, ""), nil, "native level range")
@@ -39,8 +39,8 @@ local candidates, note = scan:Accept(parent, {
 equal(#candidates, 4, "capped result still offers positively verified candidates")
 assert(note:find("1–15", 1, true))
 equal(scan:Accept(parent, {}, 0, 101), nil, "completed parent response cannot be applied twice")
-equal(scan:IsFresh("Мия-Быстрая", 105), true, "alias lookup has per-candidate timestamp")
-equal(scan:IsFresh("Мия-Быстрая", 99), false, "clock rollback must not extend freshness")
+equal(scan:IsFreshKey(Model.NameKey("Мия-Быстрая"), 105), true, "alias lookup has per-candidate timestamp")
+equal(scan:IsFreshKey(Model.NameKey("Мия-Быстрая"), 99), false, "clock rollback must not extend freshness")
 
 local lower = scan:Next()
 equal(lower.query, "1-15" .. suffix, "lower child query")
@@ -51,11 +51,11 @@ local afterLower = assert(scan:Accept(lower, {
     row("Джо Короткий-Forever", 10), row("Мия-Быстрая", 8, "Guild"), row("Новая Друидка", 12),
 }, 3, 101))
 equal(#afterLower, 3, "complete answer replaces only the covered subrange")
-equal(scan:IsFresh("Мия Быстрая", 102), false, "guild change removes stale alias")
-equal(scan:IsFresh("Пропавший Новичок", 102), false, "missing covered candidate removed")
-equal(scan:IsFresh("Том Длинный", 102), true, "candidate in untouched sibling range kept")
-equal(scan:IsFresh("Том Длинный", 110), false, "other rows do not inherit newer timestamp")
-equal(scan:IsFresh("Джо Короткий", 110), true, "seen row did refresh")
+equal(scan:IsFreshKey(Model.NameKey("Мия Быстрая"), 102), false, "guild change removes stale alias")
+equal(scan:IsFreshKey(Model.NameKey("Пропавший Новичок"), 102), false, "missing covered candidate removed")
+equal(scan:IsFreshKey(Model.NameKey("Том Длинный"), 102), true, "candidate in untouched sibling range kept")
+equal(scan:IsFreshKey(Model.NameKey("Том Длинный"), 110), false, "other rows do not inherit newer timestamp")
+equal(scan:IsFreshKey(Model.NameKey("Джо Короткий"), 110), true, "seen row did refresh")
 
 local upper = scan:Next()
 equal(upper.query, "16-30" .. suffix, "upper child query")
@@ -69,7 +69,7 @@ local refreshed = scan:Next()
 equal(refreshed.query, lower.query, "refresh starts at prior leaf, not parent")
 assert(refreshed ~= lower)
 equal(scan:Accept(lower, {}, 0, 103), nil, "old cycle cannot update restarted band")
-equal(scan:IsFresh("Джо Короткий", 103), true, "restart alone does not invalidate fresh candidates")
+equal(scan:IsFreshKey(Model.NameKey("Джо Короткий"), 103), true, "restart alone does not invalidate fresh candidates")
 local partial = assert(scan:Accept(refreshed, { row("Ещё Новичок", 9) }, 2, 103))
 equal(#partial, 3, "partially unread lower band does not falsely evict absent candidates")
 local afterExpiry, partialNotice = scan:Accept(scan:Next(), {}, 0, 111)
@@ -151,8 +151,8 @@ local latestPositive = assert(uncertainty:Accept(uncertainty:Next(), {
     row("Алекс-Лесной", 20, secret),
 }, 2, 101))
 equal(#latestPositive, 1, "unreadable guild on the same identity revokes its stale candidate")
-equal(uncertainty:IsFresh("Алекс Лесной", 101), false, "revoked alias cannot be contacted")
-equal(uncertainty:IsFresh("Первый Игрок", 101), true, "partial result keeps other unmatched observations")
+equal(uncertainty:IsFreshKey(Model.NameKey("Алекс Лесной"), 101), false, "revoked alias cannot be contacted")
+equal(uncertainty:IsFreshKey(Model.NameKey("Первый Игрок"), 101), true, "partial result keeps other unmatched observations")
 assert(uncertainty:Restart())
 local competing = assert(uncertainty:Accept(uncertainty:Next(), {
     row("Алекс-Лесной", secret, "Guild"), row("Алекс-Лесной", 20),
@@ -198,7 +198,7 @@ local latest, latestNote = capScan:Accept(capScan:Next(), { row("Третий П
 equal(#latest, 2, "candidate cap enforced")
 equal(latest[1].level, 2, "higher-level results remain discoverable when list is full")
 equal(latest[2].level, 2, "most recent observations retained")
-equal(capScan:IsFresh("Первый Ранний", 3.3), false, "evicted rows no longer actionable")
+equal(capScan:IsFreshKey(Model.NameKey("Первый Ранний"), 3.3), false, "evicted rows no longer actionable")
 assert(latestNote:find("до 2", 1, true))
 
 local priorityCap = assert(Scan.New("1-2", 1, 2, "", { pageLimit = 2, candidateLimit = 2 }))
@@ -220,7 +220,7 @@ local stillAvailable = assert(eligibleCap:Accept(eligibleCap:Next(), { row("Unco
 equal(stillAvailable[1].name, "Uncontacted High", "eligible candidates keep high-level priority")
 equal(stillAvailable[2].name, "Uncontacted Low", "an eligible low-level result survives a busy scan")
 equal(eligibilityReads["Recently Contacted"], 1, "read eligibility once instead of calling it from the comparator")
-equal(eligibleCap:IsFresh("Recently Contacted", 11), false, "evicted cooldown player cannot be contacted")
+equal(eligibleCap:IsFreshKey(Model.NameKey("Recently Contacted"), 11), false, "evicted cooldown player cannot be contacted")
 
 local worst = assert(Scan.New("1-60", 1, 60, "", { pageLimit = 4 }))
 local count, leafCount = 0, 0
@@ -256,7 +256,7 @@ end
 
 assert(worst:Restart())
 equal(worst:Next().query, "1-60", "complete sparse cycle restores one broad query")
-equal(worst:IsFresh("Sparse Candidate", count + 1), true, "coalescing preserves existing fresh candidates")
+equal(worst:IsFreshKey(Model.NameKey("Sparse Candidate"), count + 1), true, "coalescing preserves existing fresh candidates")
 assert(worst:Accept(worst:Next(), { row("Sparse Candidate", 60) }, 1, count + 1))
 equal(worst:Next(), nil, "the next sparse sweep takes one query")
 assert(worst:Restart())
@@ -268,7 +268,7 @@ do
     equal(owned:Accept(range, rows, 3, 10, nil, function() return false end), nil,
         "lost ownership must not commit an otherwise valid split")
     equal(owned:Next(), range, "lost split keeps the exact current range")
-    equal(owned:IsFresh("Taller One", 10), false, "lost search does not stage a fresh candidate")
+    equal(owned:IsFreshKey(Model.NameKey("Taller One"), 10), false, "lost search does not stage a fresh candidate")
     equal(owned:Accept(range, {}, 1, 11, nil, function() return false end), nil, "lost opaque result cannot add a retry")
     equal(range.unreadableAt, nil, "lost search leaves the opaque retry counter unchanged")
     local result = assert(owned:Accept(range, rows, 3, 12, function(_, key)
@@ -291,8 +291,8 @@ do
     end
     local older = { row("Older Search", 10), row("Another Old", 15) }
     equal(scan:Accept(range, older, #older, 19, newer), nil, "nested newer observation cannot be replaced by older results")
-    equal(scan:IsFresh("Newer Search", 20), true, "keep only the latest committed observation")
-    equal(scan:IsFresh("Another Old", 20), false, "nested result invalidates the stage")
+    equal(scan:IsFreshKey(Model.NameKey("Newer Search"), 20), true, "keep only the latest committed observation")
+    equal(scan:IsFreshKey(Model.NameKey("Another Old"), 20), false, "nested result invalidates the stage")
 end
 
 do

@@ -1092,11 +1092,6 @@ function Model:RecordScanKeys(keys, now, elapsed, ownsResult)
     return true
 end
 
-function Model:RecordGuildInvite(now, name, elapsed, ownsResult)
-    if not timestamp(now) then return end
-    return self:RecordGuildInviteKey(now, Model.NameKey(name), elapsed, ownsResult)
-end
-
 function Model:RecordGuildInviteKey(now, key, elapsed, ownsResult)
     if not timestamp(now) then return end
     if not self.statistics then self:Prune(now, elapsed) end
@@ -1167,10 +1162,6 @@ local function canContactKey(self, key, now, elapsed, localNow)
         return nil, interval == math.huge and L("Уже писали · без повторов") or L("Недавно уже писали.")
     end
     return true
-end
-
-function Model:CanContact(value, now, elapsed)
-    return self:CanContactKey(Model.NameKey(value), now, elapsed)
 end
 
 function Model:CanContactKey(key, now, elapsed)
@@ -1249,10 +1240,6 @@ function Model:ResolveWhisper(attempt, sent, elapsed)
         self.lastPrune = nil
     end
     return true
-end
-
-function Model:RecordWhisper(name, now, elapsed, character, ownsResult)
-    return self:RecordWhisperKey(Model.NameKey(name), name, now, elapsed, character, ownsResult)
 end
 
 function Model:RecordWhisperKey(key, name, now, elapsed, character, ownsResult)
@@ -1494,10 +1481,6 @@ end
 
 function Model:DismissKey(key, now, elapsed, ownsResult)
     return resolveReply(self, key, now, "dismissed", elapsed, ownsResult)
-end
-
-function Model:MarkInvited(name, now, elapsed, ownsResult)
-    return self:MarkInvitedKey(Model.NameKey(name), now, elapsed, ownsResult)
 end
 
 function Model:MarkInvitedKey(key, now, elapsed, ownsResult)

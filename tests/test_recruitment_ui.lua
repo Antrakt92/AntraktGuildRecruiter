@@ -4500,7 +4500,7 @@ do
     local read = RegionalUniqueNamesEnabled
     RegionalUniqueNamesEnabled = function() return true end
     local key = model.NameKey(name)
-    assert(model.New(profile):RecordWhisper(name, GetServerTime(), GetTime()))
+    assert(model.New(profile):RecordWhisperKey(key, name, GetServerTime(), GetTime()))
     guild, clubID = "Guild for Incoming Reply Ownership", 18670
     byClub[tostring(clubID)] = profile
     emit("PLAYER_GUILD_UPDATE")
@@ -4533,7 +4533,7 @@ for index, fromAnnouncement in ipairs({ false, true }) do
     if fromAnnouncement then
         recruitment:ConfirmAnnouncement(GetServerTime(), true, GetTime())
     else
-        assert(recruitment:RecordWhisper(name, GetServerTime(), GetTime()))
+        assert(recruitment:RecordWhisperKey(model.NameKey(name), name, GetServerTime(), GetTime()))
     end
     local key = model.NameKey(name)
     guild, clubID = "Guild for Stop During Reply " .. index, 18698 + index
@@ -4578,13 +4578,8 @@ for _, switchGuild in ipairs({ false, true }) do
     activeEdit = nil
     click(panel.primary)
     local text = assert(activeEdit):GetText()
-    local switched
-    local function recordingWhisper()
-        for depth = 4, 8 do
-            local caller = debug.getinfo(depth, "n")
-            if caller and caller.name == "RecordWhisper" then return true end
-        end
-    end
+    local switched, recordedKey
+    local recordWhisper = model.RecordWhisperKey
     local readClub = C_Club.GetGuildClubId
     if switchGuild then
         local reads = 0
@@ -4599,17 +4594,23 @@ for _, switchGuild in ipairs({ false, true }) do
             return readClub()
         end
     else
-        RegionalUniqueNamesEnabled = function() return not recordingWhisper() end
+        model.RecordWhisperKey = function(self, receiptKey, ...)
+            recordedKey = receiptKey
+            RegionalUniqueNamesEnabled = function() return false end
+            return recordWhisper(self, receiptKey, ...)
+        end
     end
     emit("CHAT_MSG_WHISPER_INFORM", text, name)
     C_Club.GetGuildClubId = readClub
     RegionalUniqueNamesEnabled = read
+    model.RecordWhisperKey = recordWhisper
     if switchGuild then
         assert(switched, "the final receipt ownership check must exercise guild switch")
         assert(not old.history[key] and not replacement.history[key],
             "an echo that loses guild ownership cannot store contact history")
         equal(replacement.statistics.whispers, 0)
     else
+        equal(recordedKey, key, "the whisper recorder receives the key captured before the name mode changes")
         assert(old.history[key] and not old.history["whisper-alias"],
             "the receipt uses the exact regional identity that matched when the echo arrived")
         equal(old.statistics.whispers, 1)
@@ -4780,20 +4781,29 @@ for index, failed in ipairs({ false, true }) do
     local read = RegionalUniqueNamesEnabled
     RegionalUniqueNamesEnabled = function() return true end
     local key = model.NameKey(name)
-    RegionalUniqueNamesEnabled = function()
-        for depth = 4, 8 do
-            local caller = debug.getinfo(depth, "f")
-            if caller and (caller.func == model.Dismiss or caller.func == model.MarkInvited
-                or caller.func == model.RecordGuildInvite) then return false end
-        end
-        return true
+    local method = failed and "DismissKey" or "MarkInvitedKey"
+    local resolve, recordInvite = model[method], model.RecordGuildInviteKey
+    local resolvedKey, countedKey
+    local function preferLegacyNames() return false end
+    model[method] = function(self, outcomeKey, ...)
+        resolvedKey = outcomeKey
+        RegionalUniqueNamesEnabled = preferLegacyNames
+        return resolve(self, outcomeKey, ...)
+    end
+    model.RecordGuildInviteKey = function(self, timestamp, outcomeKey, ...)
+        countedKey = outcomeKey
+        RegionalUniqueNamesEnabled = preferLegacyNames
+        return recordInvite(self, timestamp, outcomeKey, ...)
     end
     if failed then addon.OnGuildInviteFailed(name)
     else addon.OnGuildInviteConfirmed(name, 15300 + index) end
+    model[method], model.RecordGuildInviteKey = resolve, recordInvite
     RegionalUniqueNamesEnabled = read
+    equal(resolvedKey, key, "the outcome resolver receives the key captured before the name mode changes")
     equal(profile.history[key].status, failed and "dismissed" or "invited",
         "the invite outcome closes the same regional identity it received")
     if not failed then
+        equal(countedKey, key, "the invite counter receives the same key as the outcome resolver")
         equal(profile.statistics.invitedTargets[key], 1)
         assert(not profile.statistics.invitedTargets["outcome-alias"])
     end
