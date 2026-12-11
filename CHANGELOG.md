@@ -1,5 +1,11 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.1 — 2026-12-11
+
+- Quick and queued guild greetings now share the same checks when preparing chat text, including cleanup if WoW cuts the draft short.
+- The native Who window uses the same combat and request checks when opening, filling the search field, and setting focus.
+- Removed unused recruitment wrappers and strengthened tests for matching whispers and invite results to the right player when regional name handling changes.
+
 ## 1.17.0 — 2026-12-10
 
 - **Auto** now uses the WoW interface font. Choose Antrakt UI Sans or another compatible font in **Recruitment → Settings → Font**. Your saved selection and favorites carry over.
