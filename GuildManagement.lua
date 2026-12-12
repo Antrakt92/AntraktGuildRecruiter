@@ -849,8 +849,8 @@ local function filterRows(permissions, statistics)
         local key = member.nameKey
         local promotion = matchesPromotion(member) and not whyUnavailable(promote, member, permissions)
         if roster ~= checkedRoster then return end
-        local inactive = matchesInactive(member) and not whyUnavailable(remove, member, permissions)
-        if roster ~= checkedRoster then return end
+        -- Viewing known inactivity does not require a complete roster or removal privileges.
+        local inactive = matchesInactive(member)
         if promotion then promotionCount = promotionCount + 1 end
         if inactive then inactiveCount = inactiveCount + 1 end
         if (not rankFilter or member.rank == rankFilter)
@@ -1054,9 +1054,11 @@ local function render()
         if roster ~= checkedRoster then return end
         if not combat then
             row.actionGroup:SetShown(member ~= nil)
+            local actionable = member ~= nil and not pendingAction
+                and (filter ~= "offline" or not whyUnavailable(remove, member, permissions))
+            if roster ~= checkedRoster then return end
             for _, control in ipairs(row.controls) do
-                local enabled = member ~= nil and not pendingAction
-                    and not whyUnavailable(control.action, member, permissions)
+                local enabled = actionable and not whyUnavailable(control.action, member, permissions)
                 combat = inCombat()
                 if roster ~= checkedRoster then return end
                 if combat then break end
