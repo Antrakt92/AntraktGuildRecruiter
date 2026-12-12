@@ -277,7 +277,11 @@ removeWithPermission.scripts.OnMouseDown(removeWithPermission, "LeftButton")
 removeWithPermission.scripts.PreClick(removeWithPermission, "LeftButton", false)
 assert(not removeWithPermission.attributes.macrotext, "unknown remove permission cannot arm a secure guild command")
 emit("GUILD_ROSTER_UPDATE")
-assert(not rowFor(panel, member.name), "an unavailable permission cannot qualify a member for the removal review")
+do
+    local visible = assert(rowFor(panel, member.name), "missing permissions must not hide offline members")
+    assert(panel.inactiveTab:GetText() == "Неактивные (1)")
+    assert(not visible.remove.enabled and not visible.promote.enabled and not visible.demote.enabled)
+end
 CanGuildRemove = readRemovePermission
 emit("GUILD_ROSTER_UPDATE")
 assert(rowFor(panel, member.name).remove.enabled, "the supported legacy global can confirm permission again")
@@ -1427,6 +1431,27 @@ emit("PLAYER_GUILD_UPDATE")
 panel.search:SetText("")
 panel.search.scripts.OnTextChanged()
 click(panel.filters[1])
+do
+    local getInfo = C_Club.GetClubInfo
+    C_Club.GetClubInfo = function() return { memberCount = #members + 1 } end
+    members[2].lastOnlineDay, members[3].lastOnlineDay = 1, 0
+    members[3].lastOnlineHour = 23
+    emit("GUILD_ROSTER_UPDATE")
+    click(panel.filters[3])
+    editThreshold(panel.days, "1")
+    assert(panel.inactiveTab:GetText() == "Неактивные (448)", "show known activity even with a partial roster")
+    assert(panel.count.text:find("1–8 / 448", 1, true))
+    local button = panel.rows[1].remove
+    assert(not button.enabled)
+    button.scripts.OnMouseDown(button, "LeftButton")
+    button.scripts.PreClick(button, "LeftButton", false)
+    assert(not button.attributes.macrotext, "a partial roster must stay read-only")
+    members[2].lastOnlineDay, members[3].lastOnlineDay, members[3].lastOnlineHour = 8, 8, nil
+    C_Club.GetClubInfo = getInfo
+    emit("GUILD_ROSTER_UPDATE")
+    editThreshold(panel.days, "7")
+    click(panel.filters[1])
+end
 local permissionReads = 0
 C_GuildInfo.CanGuildRemove = function() permissionReads = permissionReads + 1 return true end
 click(panel.filters[3])
