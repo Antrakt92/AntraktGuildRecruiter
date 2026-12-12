@@ -157,6 +157,32 @@ do
 end
 
 do
+    local face = { id = "shared", path = "Shared.ttf" }
+    local enabled = false
+    available[face.path], available["Fonts\\2002.TTF"] = true, nil
+    local isolated = { Fonts = {
+        Refresh = function() enabled = not enabled return true end,
+        SharedBaseline = function() return enabled and face end,
+        Get = function(id) if enabled and id == face.id then return face end end,
+        List = function() return enabled and {face} or {} end,
+    } }
+    GuildWelcomeForeverDB = {forceLocale = "koKR"}
+    assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", isolated)
+    assert(loadfile(root .. "/LocalizationTranslations.lua"))("GuildWelcomeForever", isolated)
+    local locale, label = isolated.Localization, font()
+    locale.Font(label, 14)
+    locale.Bind(label, "Старт")
+    equal(label.text, "Start")
+    locale.RefreshFonts()
+    equal(label.path, face.path)
+    equal(label.text, "시작")
+    locale.RefreshFonts()
+    equal(label.text, "Start")
+    equal(locale.MessageLocale(), "koKR")
+    available[face.path], available["Fonts\\2002.TTF"] = nil, true
+end
+
+do
     GetLocale = function() return "enUS" end
     CreateFont = function()
         local probe = font()

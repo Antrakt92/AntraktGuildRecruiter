@@ -662,7 +662,7 @@ local function buildPanel()
         end
         model.SetWelcomeTemplate(db, template)
         panel.templateDrafts[locale] = nil
-        if reset == true then editor:SetText(template) end
+        if reset == true then editor:SetText(template) else refresh() end
         editor:ClearFocus()
         notice(L("Шаблон сохранён."))
     end

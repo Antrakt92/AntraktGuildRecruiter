@@ -83,7 +83,9 @@ function Draft.CanStage(record, getActive, matchesTarget)
     if not Draft.Owns(record, getActive, matchesTarget) or cleanString(edit:GetText()) ~= ""
         or cleanString(edit:GetText()) ~= "" or Draft.IsChatLocked()
         or not Draft.Owns(record, getActive, matchesTarget) then return false end
-    return not revision or revision.value == before
+    if revision then return revision.value == before end
+    -- Without edit hooks, the lock probe can fill the same box without moving focus.
+    return cleanString(edit:GetText()) == "" and Draft.Owns(record, getActive, matchesTarget)
 end
 
 function Draft.Write(record, text)

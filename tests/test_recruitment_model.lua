@@ -1895,4 +1895,35 @@ do
     time = originalTime
 end
 
+do
+    local originalTime, wall = time, now
+    time = function() return wall end
+    local settings = {}
+    local source = Model.New(settings)
+    local name = "Saved Whisper"
+    assert(recordWhisper(source, name, now, 100))
+    local function restored()
+        return Model.New({ history = copySavedHistory(settings.history) })
+    end
+    wall = now + 1799
+    assert(restored():RecordReply(name, "да", now + 5, false, 1))
+    wall = now + 1800
+    equal(restored():RecordReply(name, "да", now + 5, false, 1), nil,
+        "server rollback cannot extend the short reply window after reload")
+    assert(restored():RecordReply(name, "ginv", now + 5, false, 1))
+    wall = now + 7 * day
+    equal(restored():RecordReply(name, "ginv", now + 5, false, 1), nil,
+        "server rollback cannot extend explicit private replies after reload")
+    local public = restored()
+    assert(public:ReserveAnnouncement(now + 4, 1))
+    public:ConfirmAnnouncement(now + 4, true, 1)
+    assert(public:RecordReply(name, "+", now + 5, true, 2))
+    equal(public:GetReplies(now + 5, 2)[1].source, "announcement", "fresh public consent remains independent")
+    wall = now - 1
+    equal(restored():RecordReply(name, "+", now + 5, false, 1), nil,
+        "backwards local time cannot prove the age of a persisted whisper")
+    assert(source:RecordReply(name, "+", now + 5, false, 105), "live receipts still use elapsed time")
+    time = originalTime
+end
+
 print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")
