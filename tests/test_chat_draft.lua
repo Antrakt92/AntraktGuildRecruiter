@@ -96,6 +96,17 @@ do
     C_ChatInfo.InChatMessagingLockdown = nil
 end
 
+for _, observable in ipairs({ true, false }) do
+    local edit, record, active = newEdit(observable)
+    C_ChatInfo.InChatMessagingLockdown = function()
+        edit:SetText("Player input")
+        return false
+    end
+    assert(not Draft.CanStage(record, active), "lockdown probing may fill the current chat box")
+    assert(edit.text == "Player input")
+    C_ChatInfo.InChatMessagingLockdown = nil
+end
+
 do
     local edit, record, active = newEdit(true)
     local locked, reads = false, 0
