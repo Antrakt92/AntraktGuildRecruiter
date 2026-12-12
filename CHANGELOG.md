@@ -1,5 +1,10 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.3 — 2026-12-12
+
+- Fixed the Inactive tab showing zero members when WoW had loaded only part of the roster or could not confirm removal permissions. The list and count now include members whose known offline time meets the threshold for their rank.
+- You can review those rows while actions are disabled. The addon still checks the roster and your permissions before allowing a removal or rank change.
+
 ## 1.17.2 — 2026-12-12
 
 - Roster actions now stop if a public or officer note changes while you click. In New members, Inactive and For promotion, the player must still qualify for the tab and you must still have the relevant permissions.
