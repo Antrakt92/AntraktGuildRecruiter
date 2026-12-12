@@ -363,6 +363,18 @@ emit("CLUB_MEMBER_ADDED", 200, 2)
 assert(rowFor(panel, member.name).age.text:find("Менее часа · ", 1, true))
 assert(chatActions == 0)
 
+do
+    click(panel.filters[4])
+    local action = assert(rowFor(panel, member.name)).remove
+    assert(action.enabled)
+    action.scripts.OnMouseDown(action, "LeftButton")
+    now = now + 7 * 86400
+    action.scripts.PreClick(action, "LeftButton", false)
+    assert(not action.attributes.macrotext, "an expired newcomer must not be removed from a stale row")
+    now = now - 7 * 86400
+    click(panel.filters[1])
+end
+
 member.guildRankOrder = nil
 emit("GUILD_ROSTER_UPDATE")
 click(rowFor(panel, member.name))
@@ -434,6 +446,34 @@ panel.search:SetText("")
 panel.search.scripts.OnTextChanged()
 click(panel.filters[3])
 remove = assert(rowFor(panel, member.name)).remove
+do
+    local promotion = assert(rowFor(panel, member.name)).promote
+    assert(promotion.enabled)
+    promotion.scripts.OnMouseDown(promotion, "LeftButton")
+    C_GuildInfo.CanGuildRemove = function() return false end
+    promotion.scripts.PreClick(promotion, "LeftButton", false)
+    assert(not promotion.attributes.macrotext, "losing removal permission invalidates the inactive view")
+    C_GuildInfo.CanGuildRemove = nil
+    promotion.scripts.OnMouseDown(promotion, "LeftButton")
+    offline = false
+    promotion.scripts.PreClick(promotion, "LeftButton", false)
+    assert(not promotion.attributes.macrotext, "a returning player no longer belongs in the inactive view")
+    offline = true
+    emit("GUILD_ROSTER_UPDATE")
+    remove.scripts.OnMouseDown(remove, "LeftButton")
+    member.memberNote = "On leave until next month"
+    remove.scripts.PreClick(remove, "LeftButton", false)
+    assert(not remove.attributes.macrotext, "a newly added absence note must cancel a stale removal")
+    remove.scripts.PostClick(remove)
+    assert(rowFor(panel, member.name).note.text == member.memberNote)
+    remove.scripts.OnMouseDown(remove, "LeftButton")
+    member.officerNote = "Leave approved"
+    remove.scripts.PreClick(remove, "LeftButton", false)
+    assert(not remove.attributes.macrotext, "a changed officer note also invalidates the pressed row")
+    remove.scripts.PostClick(remove)
+    member.memberNote, member.officerNote = secret, nil
+    emit("GUILD_ROSTER_UPDATE")
+end
 remove.scripts.OnMouseDown(remove, "LeftButton")
 remove.scripts.PreClick(remove, "LeftButton", false)
 assert(remove.attributes.macrotext == "/stopmacro [combat]\n/gremove " .. member.name)
@@ -507,6 +547,18 @@ now = now + 7 * 86400
 emit("CLUB_MEMBER_PRESENCE_UPDATED", 200, 2)
 local eligible = assert(rowFor(panel, member.name))
 assert(eligible.suggested.text == "Офицер" and eligible.promote.enabled)
+assert(eligible.remove.enabled)
+eligible.remove.scripts.OnMouseDown(eligible.remove, "LeftButton")
+C_GuildInfo.CanGuildPromote = function() return false end
+eligible.remove.scripts.PreClick(eligible.remove, "LeftButton", false)
+assert(not eligible.remove.attributes.macrotext, "losing promotion permission invalidates the promotion view")
+C_GuildInfo.CanGuildPromote = nil
+eligible.remove.scripts.OnMouseDown(eligible.remove, "LeftButton")
+offline = true
+eligible.remove.scripts.PreClick(eligible.remove, "LeftButton", false)
+assert(not eligible.remove.attributes.macrotext, "removal must also recheck the promotion filter")
+offline = false
+emit("GUILD_ROSTER_UPDATE")
 eligible.promote.scripts.OnMouseDown(eligible.promote, "LeftButton")
 offline = true
 eligible.promote.scripts.PreClick(eligible.promote, "LeftButton", false)

@@ -783,10 +783,20 @@ function listView.matchesRosterCohort(member, statistics)
     return not activityFilter or Statistics.ActivityCohort(statistics, guid, activityFilter.days) == activityFilter.cohort
 end
 
+function listView.matchesNewcomer(member, days)
+    return (member.joined or member.journalJoined) and member.age < days
+end
+
 local function actionMatchesView(action, member, statistics)
     if not listView.matchesRosterCohort(member, statistics) then return false end
-    if action == remove and filter == "offline" then return matchesInactive(member) end
-    if action == promote and filter == "promote" then return matchesPromotion(member) end
+    if filter == "new" then return listView.matchesNewcomer(member, profile.newcomerDays) end
+    -- A row is eligible only while the action defining its tab is still available.
+    if filter == "offline" then
+        return matchesInactive(member) and (action == remove or not whyUnavailable(remove, member))
+    end
+    if filter == "promote" then
+        return matchesPromotion(member) and (action == promote or not whyUnavailable(promote, member))
+    end
     return true
 end
 
@@ -847,7 +857,7 @@ local function filterRows(permissions, statistics)
             and listView.matchesRosterCohort(member, statistics)
             and (query == "" or (query and key and key:find(query, 1, true)))
             and (filter == "all" or filter == "age"
-                or (filter == "new" and (member.joined or member.journalJoined) and member.age < days)
+                or (filter == "new" and listView.matchesNewcomer(member, days))
                 or (filter == "promote" and promotion) or (filter == "offline" and inactive)) then
             rows[#rows + 1] = member
             if sortValues then sortValues[member] = rosterSortValue(member, statistics, sortColumn) end
@@ -1045,7 +1055,7 @@ local function render()
         if not combat then
             row.actionGroup:SetShown(member ~= nil)
             for _, control in ipairs(row.controls) do
-                local enabled = member ~= nil and not pendingAction and actionMatchesView(control.action, member, statistics)
+                local enabled = member ~= nil and not pendingAction
                     and not whyUnavailable(control.action, member, permissions)
                 combat = inCombat()
                 if roster ~= checkedRoster then return end
@@ -1204,8 +1214,9 @@ local function prepareRowAction(button, row, mouseButton, down)
     local current = checkedRoster and checkedRoster.byGuid[pressed.guid]
     local action = button.action
     if guild ~= pressed.guild or not current or current.name ~= pressed.name or current.order ~= pressed.order
+        or current.note ~= pressed.note or current.officerNote ~= pressed.officerNote
         or current.rank ~= pressed.rank or not actionMatchesView(action, current, rosterStatistics(checkedRoster))
-        or whyUnavailable(action, current)
+        or roster ~= checkedRoster or whyUnavailable(action, current)
         or guildContext() ~= pressed.guild or inCombat() or roster ~= checkedRoster or pendingAction
         or panel.page ~= "roster" or not row:IsVisible() or not listView.samePressedView(pressed)
         or not row.member or row.member.guid ~= pressed.guid then return end
@@ -3166,6 +3177,7 @@ local function build(readOnly)
                     class = classFilter, levels = classLevelFilter, query = query,
                     rankFilter = rankFilter, sort = sort, descending = descending,
                     guid = member.guid, name = member.name, order = member.order, rank = member.rank,
+                    note = member.note, officerNote = member.officerNote,
                 }
             end)
             configureActionButton(control, function(self, mouseButton, down)
