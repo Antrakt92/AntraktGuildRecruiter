@@ -1,5 +1,13 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.2 — 2026-12-12
+
+- Roster actions now stop if a public or officer note changes while you click. In New members, Inactive and For promotion, the player must still qualify for the tab and you must still have the relevant permissions.
+- After a reload, a server clock rollback can no longer make an old whisper look recent enough to accept a reply as an invite request.
+- Preparing a whisper or greeting preserves text entered while WoW checks chat restrictions, even when the chat box cannot report edits.
+- Saving the default welcome text by hand now disables the reset button immediately.
+- Interface labels and template language names now update when a font becomes available or disappears. Your selected message language stays the same.
+
 ## 1.17.1 — 2026-12-11
 
 - Quick and queued guild greetings now share the same checks when preparing chat text, including cleanup if WoW cuts the draft short.
