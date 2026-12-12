@@ -631,7 +631,11 @@ if fullRuntime then
             AntraktFonts = { GetCatalog = function()
                 return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack, baseline = shared }
             end }
+            assert(locale.SetMessageLanguage("zhCN"))
+            equal(panel.whisperSet:GetText(), "Set · Chinese (Simplified)")
             emit("ADDON_LOADED", "AntraktFonts")
+            equal(panel.whisperSet:GetText(), "Set · 简体中文")
+            assert(locale.SetMessageLanguage("auto"))
             equal(#locale.ListFonts(), 18)
             equal(locale.FontChoiceName("antrakt-ui-sans"), "Antrakt UI Sans")
             assert(locale.SetFontChoice("antrakt-ui-sans"))
@@ -732,13 +736,14 @@ if fullRuntime then
             assert(locale.SetMessageLanguage("zhCN"))
             assert(panel.whisperSet:GetText():find("简体中文", 1, true))
             equal(panel.whisperSet.fontPath, base)
-            assert(locale.SetMessageLanguage("auto"))
             unavailablePath = base
             AntraktFonts.GetCatalog = function()
                 return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack, baseline = shared }
             end
             locale.RefreshFonts()
             equal(locale.FontChoiceName("antrakt-ui-sans"), "Auto (Game font)")
+            equal(panel.whisperSet:GetText(), "Set · Chinese (Simplified)")
+            assert(locale.SetMessageLanguage("auto"))
             equal(panel.command.fontPath, game)
             assert(locale.IsFontFavorite("antrakt-ui-sans"))
             AntraktFonts = { GetCatalog = function()

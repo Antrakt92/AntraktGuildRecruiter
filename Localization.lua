@@ -545,8 +545,13 @@ function Localization.MessageLocale()
     return saved == "auto" and Localization.Resolve() or saved
 end
 
+local function readableLocale(locale)
+    if scriptFonts[locale] and not baselineAvailable() and findScriptFont(locale) == false then return "enUS" end
+    return locale
+end
+
 local function translated(source, locale)
-    if scriptFonts[locale] and not baselineAvailable() and findScriptFont(locale) == false then locale = "enUS" end
+    locale = readableLocale(locale)
     if locale == "ruRU" then return source end
     local catalog = catalogs[locale]
     if locale == "esMX" and not (catalog and catalog[source]) then catalog = catalogs.esES end
@@ -771,11 +776,23 @@ function Localization.PreviewLanguage(id)
 end
 
 function Localization.RefreshFonts()
+    local previous = readableLocale(displayLocale())
     if fontService and fontService.Refresh() then
         fontAvailability = {}
         scriptFontPaths = {}
         previewFont = nil
-        repaint(false)
+        -- Script availability changes both translated labels and native language names.
+        local changed = previous ~= readableLocale(displayLocale())
+        repaint(changed)
+        for control in pairs(fonts) do
+            if type(control.templatePaint) == "table" then
+                control.templateLocale = nil
+                Localization.PaintTemplateSet(control)
+            end
+        end
+        if changed then
+            for _, observer in ipairs(observers) do observer() end
+        end
     end
 end
 
