@@ -1306,6 +1306,12 @@ function Model:UnblockContact(value, ownsResult)
     return true
 end
 
+-- After reload neither saved wall clock alone may extend a consent window.
+local function withinLocalWindow(localNow, localAt, lifetime)
+    if not timestamp(localAt) then return true end
+    return localNow and localNow >= localAt and localNow - localAt < lifetime
+end
+
 function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResult)
     local key = Model.NameKey(name)
     local message, replyKey = normalizedReply(text)
@@ -1335,11 +1341,12 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         return nil
     end
     -- Only a confirmed receipt for this exact live entry can supersede server-time ordering.
-    local privateReceipt = entry and whisperReceiptClocks[entry]
+    local privateReceipt = timestamp(elapsed) and entry and whisperReceiptClocks[entry]
     local privateAge = entry and not entry.awaitingEcho and receiptAge(now, entry.contactedAt, elapsed, privateReceipt)
     if privateAge and privateAge < 0 then return nil end
     local privateWindow = explicitInviteReplies[replyKey] and REPLY_WINDOW or SHORT_WHISPER_REPLY_WINDOW
-    if not entry or entry.awaitingEcho or entry.source == "announcement" or privateAge >= privateWindow then
+    if not entry or entry.awaitingEcho or entry.source == "announcement" or privateAge >= privateWindow
+        or (not privateReceipt and not withinLocalWindow(localNow, entry.contactedLocalAt, privateWindow)) then
         local settings = self.settings
         local confirmedAt, confirmation = settings.lastConfirmedAnnouncementAt, announcementConfirmations[settings]
         local localAt, serverAt = settings.lastConfirmedAnnouncementLocalAt, settings.lastConfirmedAnnouncementServerAt
@@ -1363,7 +1370,7 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
         entry.shortAnnouncementConsent = prompted or nil
     else
         if not canCommit(false) then return nil end
-        if privateReceipt and timestamp(elapsed) and now - entry.contactedAt >= REPLY_WINDOW then
+        if privateReceipt and now - entry.contactedAt >= REPLY_WINDOW then
             -- Preserve the confirmed age when a server clock jump would make the saved reply invalid.
             now = entry.contactedAt + math.floor(privateAge)
         end
@@ -1416,11 +1423,7 @@ function Model:NextInviteName(now, lifetime, elapsed)
     for _, entry in pairs(self.replies) do
         local receipt = timestamp(elapsed) and replyReceiptClocks[entry]
         local age = receiptAge(now, entry.time, elapsed, receipt)
-        local localFresh = true
-        if not receipt and timestamp(entry.replyLocalAt) then
-            local localAge = localNow and localNow - entry.replyLocalAt
-            localFresh = localAge and localAge >= 0 and localAge < lifetime
-        end
+        local localFresh = receipt or withinLocalWindow(localNow, entry.replyLocalAt, lifetime)
         if not entry.inviteAttempted and age >= 0 and age < lifetime and localFresh
             and (not oldest or replyBefore(entry, age, oldest, oldestAge)) then
             oldest, oldestAge = entry, age
