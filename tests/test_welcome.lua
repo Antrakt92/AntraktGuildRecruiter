@@ -1660,4 +1660,19 @@ do
     assert(panel.prepare.enabled, "a late member ID must link the departure to the previous join")
 end
 
+do
+    guild, guildClubID, memberName = "Delayed event", 1066, nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CHAT_MSG_SYSTEM", "Игрок Stale Name вступил в гильдию.")
+    panel.skip:OnClick()
+    event("CLUB_MEMBER_ADDED", guildClubID, 42)
+    event("CHAT_MSG_SYSTEM", "Игрок Stale Name покинул гильдию.")
+    memberName = "Stale Name"
+    joined = nil
+    timers[#timers]()
+    assert(not panel.prepare.enabled and not joined, "a delayed lookup cannot revive a departed member")
+    event("CLUB_MEMBER_ADDED", guildClubID, 42)
+    assert(panel.prepare.enabled and joined == memberName)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

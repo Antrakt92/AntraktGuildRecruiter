@@ -331,6 +331,7 @@ local function addNewcomer(value, pending)
     local memberID = pending and pending.memberID
     local now = GetTime()
     if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
+    if pending and pending.departed and pending.departed[key] then return true end
     if addon and addon.OnGuildJoin and (not pending or not pending.reported) then
         if pending then pending.reported = true end
         local reported = addon.OnGuildJoin(character, ownerClub, owner, key)
@@ -340,6 +341,7 @@ local function addNewcomer(value, pending)
         end
         if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
     end
+    if pending and pending.departed and pending.departed[key] then return true end
     for previous, handled in pairs(recent) do
         if now - handled.at >= 30 then recent[previous] = nil end
     end
@@ -362,6 +364,13 @@ local function addNewcomer(value, pending)
 end
 
 local function discardDeparted(key, memberID)
+    -- Only lookups already in flight can refer to the membership that just ended.
+    if key and guildClub and pendingClubEvents[guildClub] then
+        for _, pending in pairs(pendingClubEvents[guildClub]) do
+            pending.departed = pending.departed or {}
+            pending.departed[key] = true
+        end
+    end
     for previous, handled in pairs(recent) do
         if previous == key or (memberID and handled.memberID == memberID) then recent[previous] = nil end
     end
