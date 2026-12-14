@@ -1328,8 +1328,10 @@ function Model:RecordReply(name, text, now, allowAnnouncement, elapsed, ownsResu
                 and entry.inviteAttempted == attempted and entry.awaitingEcho == awaitingEcho))
     end
     if withdrawnReplies[replyKey] then
+        -- After reload a corrected wall clock cannot invalidate an explicit refusal.
+        local receipt = entry and replyReceiptClocks[entry]
         if entry and entry.status == "pending" and not entry.inviteAttempted
-            and receiptAge(now, entry.time, elapsed, replyReceiptClocks[entry]) >= 0 and canCommit(false) then
+            and (not receipt or receiptAge(now, entry.time, elapsed, receipt) >= 0) and canCommit(false) then
             finishReply(self, key, entry, now, "dismissed", elapsed)
             return nil, "withdrawn"
         end

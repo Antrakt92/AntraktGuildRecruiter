@@ -729,6 +729,10 @@ local rolledBack = assert(receipts:RecordReply("Живой Контакт", "Г�
 equal(rolledBack.time, now, "save a chronologically valid reply while server time is behind")
 equal(receipts:NextInviteName(now - 600, 1800, 104), "Живой Контакт", "auto-invite can use a live reply receipt")
 equal(receipts:NextInviteName(now - 600, 1800, 1903), nil, "the live invite deadline is exact")
+do
+    local _, stale = receipts:RecordReply("Живой Контакт", "не приглашай", now + 1, false, 102)
+    equal(stale, nil, "a live refusal predating the response must not supersede it")
+end
 local _, withdrawal = receipts:RecordReply("Живой Контакт", "не приглашай", now - 600, false, 105)
 equal(withdrawal, "withdrawn", "a live pending reply can be withdrawn during rollback")
 equal(receipts:NextInviteName(now, 1800, 106), nil, "withdrawal clears the runtime reply index")
@@ -1816,6 +1820,11 @@ do
     local backward = Model.New({ history = copySavedHistory(settings.history) })
     equal(#backward:GetReplies(shifted - 31 * day, 1), 1,
         "server rollback cannot invalidate a recent pending reply as future data")
+    local _, withdrawn = backward:RecordReply("Fresh Receipt", "don't invite me", shifted - 31 * day, false, 2)
+    equal(withdrawn, "withdrawn", "a server rollback after reload must not prevent a refusal")
+    equal(backward:NextInviteName(shifted + 2, 1800, 3), nil, "clock recovery cannot re-arm a withdrawn request")
+    equal(backward:GetReplyCount(shifted + 2, 3), 0, "the withdrawal must also remove the visible reply")
+    equal(backward:CanContactKey("fresh receipt", shifted + 2, 3), nil, "a refusal must preserve the repeat hold")
     equal(#restored:GetReplies(now + 2, 1), 1, "wall recovery after relog cannot erase accepted consent")
     equal(restored:NextInviteName(now + 2, 1800, 1), nil, "ambiguous wall clocks do not widen automatic-invite eligibility")
     localNow = now + 30 * day
