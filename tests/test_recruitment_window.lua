@@ -189,6 +189,13 @@ InCombatLockdown = function() return combat end
 function management:StartMoving() assert(not combat) moving(self) end
 function management:StopMovingOrSizing() assert(not combat) stopping(self) end
 assert(layout.Attach(management, managementBar, settings, "management"))
+do
+    local normal = InCombatLockdown
+    InCombatLockdown = function() error("unavailable combat state") end
+    managementBar:Fire("OnDragStart", "LeftButton")
+    equal(management.startCount, 0, "an unreadable combat state cannot authorize movement")
+    InCombatLockdown = normal
+end
 combat = true
 managementBar:Fire("OnDragStart", "LeftButton")
 equal(management.startCount, 0, "protected window cannot start or reset in combat")

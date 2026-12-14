@@ -214,11 +214,7 @@ local function ownRankOrder()
     if index then return index + 1 end
 end
 
-local function inCombat()
-    if type(InCombatLockdown) ~= "function" then return false end
-    local ok, locked = pcall(InCombatLockdown)
-    return not ok or isSecret(locked) or locked == true
-end
+local inCombat = Window.InCombat
 
 local function inactiveHours(info)
     local presence = Enum and Enum.ClubMemberPresence
