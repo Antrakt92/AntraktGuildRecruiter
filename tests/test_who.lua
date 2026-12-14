@@ -71,6 +71,7 @@ C_FriendList = {
 }
 
 local addon = {}
+assert(loadfile((arg[1]:gsub("WhoSearch%.lua$", "RecruitmentWindow.lua"))))("GuildWelcomeForever", addon)
 assert(loadfile(assert(arg[1]):gsub("WhoSearch%.lua$", "Localization.lua")))("GuildWelcomeForever", addon)
 assert(loadfile(assert(arg[1])))("GuildWelcomeForever", addon)
 local search = addon.WhoSearch

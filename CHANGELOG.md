@@ -1,5 +1,14 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.4 — 2026-12-14
+
+- The Inactive tab now agrees with Guild statistics when WoW returns conflicting activity for the same character. A conflicting last login no longer counts as proof of inactivity.
+- Closing the roster or receiving a roster update during the final click check now cancels the removal or rank change.
+- A player who leaves and quickly rejoins can appear in the welcome queue again, even if you skipped the earlier greeting. Delayed lookups from the previous membership no longer put departed players back in the queue.
+- An explicit refusal now closes a pending invitation request even if the server clock moved back after a reload.
+- Language and template selectors refresh their labels when font support changes, even if the interface language stays the same.
+- Recruitment, Who search and guild windows now share combat checks. An error reading combat status no longer interrupts a window drag with a Lua error.
+
 ## 1.17.3 — 2026-12-12
 
 - Fixed the Inactive tab showing zero members when WoW had loaded only part of the roster or could not confirm removal permissions. The list and count now include members whose known offline time meets the threshold for their rank.

@@ -78,10 +78,7 @@ local function formatSavedTime(value, pattern)
     if ok then return cleanString(formatted) end
 end
 
-local function combatLocked()
-    local combat = InCombatLockdown and InCombatLockdown()
-    return isSecret(combat) or combat == true
-end
+local combatLocked = Window.InCombat
 
 local function hasInvitePermission()
     local check = (C_GuildInfo and C_GuildInfo.CanGuildInvite) or CanGuildInvite
@@ -2773,7 +2770,7 @@ local function build()
     end
     catcher:SetScript("OnMouseDown", dismissMenu)
     catcher:SetScript("OnKeyDown", function(self, key)
-        if InCombatLockdown and InCombatLockdown() then return end
+        if combatLocked() then return end
         self:SetPropagateKeyboardInput(key ~= "ESCAPE")
         if key == "ESCAPE" then dismissMenu() end
     end)
@@ -2840,7 +2837,7 @@ local function build()
             activeMenu = menu
             selector.selected = true
             styleField(selector, false, false)
-            if not (InCombatLockdown and InCombatLockdown()) then
+            if not combatLocked() then
                 catcher:SetPropagateKeyboardInput(true)
                 catcher:EnableKeyboard(true)
             end
@@ -2904,7 +2901,7 @@ local function build()
             end
         end
         refreshLanguage()
-        Locale.Observe(refreshLanguage)
+        Locale.Observe(refreshLanguage, true)
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
         return selector, menu
     end
@@ -3050,7 +3047,7 @@ local function build()
             rows[index] = row
         end
         paintSelection()
-        Locale.Observe(function() menu:Hide() paintSelection() end)
+        Locale.Observe(function() menu:Hide() paintSelection() end, true)
     end
     local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -156)
     panel.templateHint = templateHint
@@ -3712,10 +3709,6 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
     if event == "ADDON_LOADED" then
         if rawMessage == "AntraktFonts" then
             Locale.RefreshFonts()
-            if panel and panel.fontChoice then
-                panel.fontMenu:Hide()
-                panel.fontChoice:SetText(Locale.FontChoiceName(Locale.GetFontChoice()))
-            end
         end
         if rawMessage == addonName then
             BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")

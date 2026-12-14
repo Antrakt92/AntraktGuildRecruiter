@@ -1639,4 +1639,40 @@ do
     assert(panel.status:GetText():find("Split Alias", 1, true), "the greeting label must use the same read as its identity")
 end
 
+do
+    guild, guildClubID, memberName = "Rejoining Guild", 1064, "Returning Member"
+    event("PLAYER_GUILD_UPDATE")
+    local join = "Игрок Returning Member вступил в гильдию."
+    event("CHAT_MSG_SYSTEM", join)
+    panel.skip:OnClick()
+    event("CHAT_MSG_SYSTEM", join)
+    equal(panel.prepare.enabled, false)
+    event("CHAT_MSG_SYSTEM", "Игрок Returning Member покинул гильдию.")
+    event("CHAT_MSG_SYSTEM", join)
+    assert(panel.prepare.enabled, "a confirmed departure ends suppression of a skipped welcome")
+    panel.skip:OnClick()
+    event("CLUB_MEMBER_ADDED", guildClubID, 42)
+    event("CLUB_MEMBER_REMOVED", 1065, 42)
+    event("CHAT_MSG_SYSTEM", join)
+    equal(panel.prepare.enabled, false)
+    event("CLUB_MEMBER_REMOVED", guildClubID, 42)
+    event("CLUB_MEMBER_ADDED", guildClubID, 43)
+    assert(panel.prepare.enabled, "a late member ID must link the departure to the previous join")
+end
+
+do
+    guild, guildClubID, memberName = "Delayed event", 1066, nil
+    event("PLAYER_GUILD_UPDATE")
+    event("CHAT_MSG_SYSTEM", "Игрок Stale Name вступил в гильдию.")
+    panel.skip:OnClick()
+    event("CLUB_MEMBER_ADDED", guildClubID, 42)
+    event("CHAT_MSG_SYSTEM", "Игрок Stale Name покинул гильдию.")
+    memberName = "Stale Name"
+    joined = nil
+    timers[#timers]()
+    assert(not panel.prepare.enabled and not joined, "a delayed lookup cannot revive a departed member")
+    event("CLUB_MEMBER_ADDED", guildClubID, 42)
+    assert(panel.prepare.enabled and joined == memberName)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

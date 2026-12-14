@@ -135,10 +135,14 @@ local function clamp(value, maximum)
     return math.max(-maximum, math.min(maximum, value))
 end
 
+function layout.InCombat()
+    if type(InCombatLockdown) ~= "function" then return false end
+    local ok, combat = pcall(InCombatLockdown)
+    return not ok or isSecret(combat) or not not combat
+end
+
 local function locked(frame)
-    if type(frame.IsProtected) ~= "function" or type(InCombatLockdown) ~= "function" then return false end
-    local combat = InCombatLockdown()
-    if not isSecret(combat) and not combat then return false end
+    if type(frame.IsProtected) ~= "function" or not layout.InCombat() then return false end
     local ok, protected = pcall(frame.IsProtected, frame)
     return not ok or isSecret(protected) or protected == true
 end

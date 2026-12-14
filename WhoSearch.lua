@@ -27,11 +27,7 @@ local function integer(value, minimum)
     return readable(value, "number") and value >= minimum and value < math.huge and value % 1 == 0
 end
 
-local function inCombat()
-    if type(InCombatLockdown) ~= "function" then return false end
-    local ok, locked = pcall(InCombatLockdown)
-    return not ok or isSecret(locked) or locked == true
-end
+local inCombat = addon.RecruitmentWindow.InCombat
 
 local function nativeSearchUnavailable()
     local rule = Enum and Enum.GameRule and Enum.GameRule.IngameWhoListDisabled
