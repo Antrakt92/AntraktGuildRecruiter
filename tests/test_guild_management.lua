@@ -845,21 +845,26 @@ secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
 assert(not secureRemoval.attributes.macrotext, "a nested same-guild roster refresh invalidates the checked snapshot")
 C_GuildInfo.CanGuildRemove = nil
 
-do
+for _, hide in ipairs({ false, true }) do
     local getText, previousNote = panel.search.GetText, member.memberNote
     secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
     C_GuildInfo.CanGuildRemove = function()
         C_GuildInfo.CanGuildRemove = nil
         panel.search.GetText = function(field)
             field.GetText = getText
-            member.memberNote = "On leave"
-            emit("GUILD_ROSTER_UPDATE")
+            if hide then
+                panel:Hide()
+            else
+                member.memberNote = "On leave"
+                emit("GUILD_ROSTER_UPDATE")
+            end
             return getText(field)
         end
         return true
     end
     secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
-    assert(not secureRemoval.attributes.macrotext, "a roster refresh during the final view check must cancel removal")
+    assert(not secureRemoval.attributes.macrotext, "hiding or refreshing the roster must cancel removal")
+    if hide then panel:Show() end
     member.memberNote = previousNote
     emit("GUILD_ROSTER_UPDATE")
 end

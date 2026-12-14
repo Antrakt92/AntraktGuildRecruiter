@@ -1227,9 +1227,9 @@ local function prepareRowAction(button, row, mouseButton, down)
         or current.rank ~= pressed.rank or not actionMatchesView(action, current, rosterStatistics(checkedRoster))
         or roster ~= checkedRoster or whyUnavailable(action, current)
         or guildContext() ~= pressed.guild or inCombat() or roster ~= checkedRoster or pendingAction
-        or panel.page ~= "roster" or not row:IsVisible() or not listView.samePressedView(pressed)
+        or panel.page ~= "roster" or not listView.samePressedView(pressed)
         -- Reading the current search text can dispatch another roster update.
-        or inCombat() or roster ~= checkedRoster or pendingAction or panel.page ~= "roster"
+        or inCombat() or not row:IsVisible() or roster ~= checkedRoster or pendingAction or panel.page ~= "roster"
         or not row.member or row.member.guid ~= pressed.guid then return end
     button:SetAttribute("macrotext", "/stopmacro [combat]\n" .. action.command .. " " .. current.name)
     button.removalTarget, button.actionGuild = current, pressed.guild
