@@ -753,9 +753,24 @@ if fullRuntime then
             equal(locale.FontChoiceName("antrakt-ui-sans"), "Auto (Game font)")
             assert(locale.IsFontFavorite("antrakt-ui-sans"))
             equal(panel.sessionToggle.fontPath, pack[3].path)
+            unavailablePath = "Fonts\\ARKai_T.ttf"
+            assert(locale.SetMessageLanguage("zhCN"))
             AntraktFonts = nil
             locale.RefreshFonts()
             equal(panel.sessionToggle.fontPath, game)
+            equal(panel.fontChoice:GetText(), "Auto (Game font)")
+            equal(simplified:GetText(), "Chinese (Simplified)")
+            equal(panel.messageLanguage:GetText(), "Chinese (Simplified)")
+            AntraktFonts = { GetCatalog = function()
+                return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack, baseline = shared }
+            end }
+            emit("ADDON_LOADED", "AntraktFonts")
+            equal(panel.fontChoice:GetText(), "Face 3")
+            equal(simplified:GetText(), "简体中文")
+            equal(panel.messageLanguage:GetText(), "简体中文")
+            assert(locale.SetMessageLanguage("auto"))
+            AntraktFonts = nil
+            locale.RefreshFonts()
             equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             assert(locale.SetFontChoice("auto"))
             CreateFont = nil

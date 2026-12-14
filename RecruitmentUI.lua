@@ -2904,7 +2904,7 @@ local function build()
             end
         end
         refreshLanguage()
-        Locale.Observe(refreshLanguage)
+        Locale.Observe(refreshLanguage, true)
         if messagePicker then Locale.ObserveMessages(refreshLanguage) end
         return selector, menu
     end
@@ -3050,7 +3050,7 @@ local function build()
             rows[index] = row
         end
         paintSelection()
-        Locale.Observe(function() menu:Hide() paintSelection() end)
+        Locale.Observe(function() menu:Hide() paintSelection() end, true)
     end
     local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -156)
     panel.templateHint = templateHint
@@ -3712,10 +3712,6 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
     if event == "ADDON_LOADED" then
         if rawMessage == "AntraktFonts" then
             Locale.RefreshFonts()
-            if panel and panel.fontChoice then
-                panel.fontMenu:Hide()
-                panel.fontChoice:SetText(Locale.FontChoiceName(Locale.GetFontChoice()))
-            end
         end
         if rawMessage == addonName then
             BINDING_NAME_GUILDRECRUITFOREVER_NEXT = L("Действие рекрутера (доп. клавиша)")

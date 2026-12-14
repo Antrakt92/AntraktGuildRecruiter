@@ -498,7 +498,7 @@ local clientLocale = names[native] and native or "enUS"
 local catalogs = { enUS = english }
 local bindings = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
-local observers = {}
+local observers, fontObservers = {}, {}
 local messageObservers = {}
 local scriptFontPaths = {}
 local findScriptFont, fontProbe, baselineAvailable
@@ -790,9 +790,8 @@ function Localization.RefreshFonts()
                 Localization.PaintTemplateSet(control)
             end
         end
-        if changed then
-            for _, observer in ipairs(observers) do observer() end
-        end
+        -- Other language names can change even when the interface language stays readable.
+        for _, observer in ipairs(changed and observers or fontObservers) do observer() end
     end
 end
 
@@ -813,8 +812,9 @@ function Localization.Bind(control, source)
     control:SetText(translated(source, displayLocale()))
 end
 
-function Localization.Observe(callback)
+function Localization.Observe(callback, dependsOnFonts)
     observers[#observers + 1] = callback
+    if dependsOnFonts then fontObservers[#fontObservers + 1] = callback end
 end
 
 function Localization.ObserveMessages(callback)
