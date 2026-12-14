@@ -340,8 +340,8 @@ local function addNewcomer(value, pending)
         end
         if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
     end
-    for previous, timestamp in pairs(recent) do
-        if now - timestamp >= 30 then recent[previous] = nil end
+    for previous, handled in pairs(recent) do
+        if now - handled.at >= 30 then recent[previous] = nil end
     end
     for _, waiting in ipairs(queue) do
         if waiting.key == key then
@@ -349,8 +349,12 @@ local function addNewcomer(value, pending)
             return true
         end
     end
-    if recent[key] or #queue >= 25 then return true end
-    recent[key] = now
+    -- System chat can arrive first, with the club member ID following after a skip.
+    if recent[key] then
+        if memberID then recent[key].memberID = memberID end
+        return true
+    end
+    if #queue >= 25 then return true end
     queue[#queue + 1] = { key = key, name = name, memberID = memberID }
     refresh()
     notice((L("В гильдию вступил %s. Открыть приветствие: /gwelcome")):format(name))
@@ -358,10 +362,12 @@ local function addNewcomer(value, pending)
 end
 
 local function discardDeparted(key, memberID)
+    for previous, handled in pairs(recent) do
+        if previous == key or (memberID and handled.memberID == memberID) then recent[previous] = nil end
+    end
     for index, entry in ipairs(queue) do
         if (key and entry.key == key) or (memberID and entry.memberID == memberID) then
             table.remove(queue, index)
-            recent[entry.key] = nil
             if draft and draft.entry == entry then cancelDraft() end
             refresh()
             return
@@ -375,7 +381,7 @@ local function removeFirst(entry, record)
     table.remove(queue, 1)
     if record and retiredGreetings[record.message] == record then retiredGreetings[record.message] = nil end
     draft = nil
-    ownerRecent[entry.key] = GetTime()
+    ownerRecent[entry.key] = { at = GetTime(), memberID = entry.memberID }
     refresh()
 end
 
