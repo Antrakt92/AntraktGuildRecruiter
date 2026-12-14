@@ -845,6 +845,25 @@ secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
 assert(not secureRemoval.attributes.macrotext, "a nested same-guild roster refresh invalidates the checked snapshot")
 C_GuildInfo.CanGuildRemove = nil
 
+do
+    local getText, previousNote = panel.search.GetText, member.memberNote
+    secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+    C_GuildInfo.CanGuildRemove = function()
+        C_GuildInfo.CanGuildRemove = nil
+        panel.search.GetText = function(field)
+            field.GetText = getText
+            member.memberNote = "On leave"
+            emit("GUILD_ROSTER_UPDATE")
+            return getText(field)
+        end
+        return true
+    end
+    secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+    assert(not secureRemoval.attributes.macrotext, "a roster refresh during the final view check must cancel removal")
+    member.memberNote = previousNote
+    emit("GUILD_ROSTER_UPDATE")
+end
+
 advance(25)
 clubId = 406
 local beforeWallClockChange = logRequests
@@ -1925,6 +1944,16 @@ do
     assert(not rowFor(panel, member.name).remove.enabled, "the incomplete roster remains unactionable")
     assert(GuildWelcomeForeverDB.guildManagement["1450"].members[member.guid],
         "deduplicating observations preserves the original roster GUID for storage")
+    assert(rowFor(panel, member.name).activity.text == "—", "conflicting presence cannot show a stale offline time")
+    click(panel.filters[3])
+    assert(not rowFor(panel, member.name), "conflicting presence is not evidence of inactivity")
+    duplicate.presence, duplicate.lastOnlineDay = Enum.ClubMemberPresence.Offline, 1
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(not rowFor(panel, member.name), "conflicting offline intervals cannot qualify a member as inactive")
+    duplicate.lastOnlineDay = nil
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(rowFor(panel, member.name), "an alias without activity must not erase known inactivity")
+    click(panel.filters[1])
     member.guid = originalGuid
 end
 

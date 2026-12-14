@@ -486,6 +486,17 @@ local function snapshot()
     roster = { name = name, ownerRank = ownerRank, rows = members, byGuid = byGuid, byName = byName, expected = expected,
         complete = complete, actionsComplete = actionsComplete, ranks = ranks, ranksByOrder = ranksByOrder,
         duplicateStatistics = duplicateStatistics }
+    if duplicateStatistics then
+        -- The roster and its activity filters must use the same evidence as the statistics tab.
+        local statistics = rosterStatistics(roster)
+        for _, member in ipairs(members) do
+            local key = member.nativeGuid:lower()
+            local interval = statistics.offlineByGuid[key]
+            member.isOnline = statistics.onlineByGuid[key]
+            member.offline, member.offlineUpper = interval and interval.lower, interval and interval.upper
+            if member.isOnline == nil then member.presence = nil end
+        end
+    end
     if pendingAction then
         local action, target = pendingAction.action, pendingAction.target
         local current = byGuid[target.guid]
@@ -1221,6 +1232,8 @@ local function prepareRowAction(button, row, mouseButton, down)
         or roster ~= checkedRoster or whyUnavailable(action, current)
         or guildContext() ~= pressed.guild or inCombat() or roster ~= checkedRoster or pendingAction
         or panel.page ~= "roster" or not row:IsVisible() or not listView.samePressedView(pressed)
+        -- Reading the current search text can dispatch another roster update.
+        or inCombat() or roster ~= checkedRoster or pendingAction or panel.page ~= "roster"
         or not row.member or row.member.guid ~= pressed.guid then return end
     button:SetAttribute("macrotext", "/stopmacro [combat]\n" .. action.command .. " " .. current.name)
     button.removalTarget, button.actionGuild = current, pressed.guild
