@@ -1158,7 +1158,11 @@ do
         "отпишусь после данжа", "я уже в ги", "give me a minute", "I'll get back to you", "already in a guild",
         "Actually, please don't invite me.", "Нет, пока что не приглашай.",
         "Не против, но не сейчас", "Sounds good, but not now", "Привет. Да, давай завтра",
-        "Please don’t invite me to the guild.", "Не хочу в гильдию" }) do
+        "Please don’t invite me to the guild.", "Не хочу в гильдию",
+        "Не приглашай меня", "Привет, не приглашайте меня в ги!", "Нет, не приглашай меня в гильдию",
+        "Я передумал", "я передумала", "не надо меня приглашать", "не кидай мне инвайт",
+        "dont invite me", "hey, dont invite me yet", "please dont invite me to the guild",
+        "dont inv", "don't inv me", "do not inv me", "No, dont send an invite" }) do
         local name = "Deferred Audit " .. index
         assert(recordWhisper(reopened, name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
