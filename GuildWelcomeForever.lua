@@ -23,7 +23,7 @@ local quickGreetings = {
 local queue, recent = {}, {}
 local retiredGreetings = {}
 local quickGreetingEchoUntil = {}
-local pendingClubEvents = {}
+local pendingClubEvents, systemJoins = {}, {}
 local clearingDrafts = {}
 local guild, draft, deferredClear, db, panel
 local quickDraft
@@ -315,7 +315,7 @@ local function ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending)
         and queue == ownerQueue and (not pending or isPendingClubEvent(pending))
 end
 
-local function addNewcomer(value, pending)
+local function addNewcomer(value, pending, systemJoin)
     local owner = currentGuild()
     local ownerClub, ownerQueue = guildClub, queue
     if not owner or (pending and (ownerClub ~= pending.club or pending.ownerQueue ~= ownerQueue
@@ -328,10 +328,11 @@ local function addNewcomer(value, pending)
         selfKey = model.NameKey(selfName)
     end
     if not key or key == "" or key == selfKey or not name or name == "" then return true end
+    local lookup = pending or systemJoin
     local memberID = pending and pending.memberID
     local now = GetTime()
     if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
-    if pending and pending.departed and pending.departed[key] then return true end
+    if lookup.departed and lookup.departed[key] then return true end
     if addon and addon.OnGuildJoin and (not pending or not pending.reported) then
         if pending then pending.reported = true end
         local reported = addon.OnGuildJoin(character, ownerClub, owner, key)
@@ -341,7 +342,7 @@ local function addNewcomer(value, pending)
         end
         if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
     end
-    if pending and pending.departed and pending.departed[key] then return true end
+    if lookup.departed and lookup.departed[key] then return true end
     for previous, handled in pairs(recent) do
         if now - handled.at >= 30 then recent[previous] = nil end
     end
@@ -365,11 +366,15 @@ end
 
 local function discardDeparted(key, memberID)
     -- Only lookups already in flight can refer to the membership that just ended.
-    if key and guildClub and pendingClubEvents[guildClub] then
-        for _, pending in pairs(pendingClubEvents[guildClub]) do
-            pending.departed = pending.departed or {}
-            pending.departed[key] = true
+    if key then
+        local function invalidate(lookups)
+            for _, lookup in pairs(lookups) do
+                lookup.departed = lookup.departed or {}
+                lookup.departed[key] = true
+            end
         end
+        invalidate(systemJoins)
+        if guildClub and pendingClubEvents[guildClub] then invalidate(pendingClubEvents[guildClub]) end
     end
     for previous, handled in pairs(recent) do
         if previous == key or (memberID and handled.memberID == memberID) then recent[previous] = nil end
@@ -798,7 +803,10 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
         local joined = guildJoin and message:match(guildJoin)
         local left = guildLeave and message:match(guildLeave)
         if joined then
-            addNewcomer(joined)
+            local lookup = {}
+            systemJoins[lookup] = lookup
+            addNewcomer(joined, nil, lookup)
+            systemJoins[lookup] = nil
         elseif left then
             local owner = currentGuild()
             if not owner then return end

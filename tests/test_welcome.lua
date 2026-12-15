@@ -1675,4 +1675,29 @@ do
     assert(panel.prepare.enabled and joined == memberName)
 end
 
+do
+    guild, guildClubID = "Nested departure", 1067
+    event("PLAYER_GUILD_UPDATE")
+    local saved = addon.OnGuildJoin
+    addon.OnGuildJoin = function()
+        event("CHAT_MSG_SYSTEM", "Игрок Vanished Member покинул гильдию.")
+    end
+    local join = "Игрок Vanished Member вступил в гильдию."
+    event("CHAT_MSG_SYSTEM", join)
+    assert(not panel.prepare.enabled, "a departure during join reporting must cancel the pending welcome")
+    addon.OnGuildJoin = function()
+        local prior = GetGuildInfo
+        GetGuildInfo = function(...)
+            GetGuildInfo = prior
+            event("CHAT_MSG_SYSTEM", "Игрок Vanished Member покинул гильдию.")
+            return prior(...)
+        end
+    end
+    event("CHAT_MSG_SYSTEM", join)
+    addon.OnGuildJoin = saved
+    assert(not panel.prepare.enabled, "a departure during guild validation must cancel the pending welcome")
+    event("CHAT_MSG_SYSTEM", join)
+    assert(panel.prepare.enabled)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

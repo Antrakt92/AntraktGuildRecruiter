@@ -646,9 +646,11 @@ local function refresh()
         end
     end
 
-    local sample = selected and selected.name or sampleName
     local template = panel.template:GetText()
-    local preview, err = state.model:Render(sample, state.guild or L(sampleGuild), template)
+    local preview, err
+    if isCandidate and selected then
+        preview, err = state.model:Render(selected.name, state.guild or L(sampleGuild), template)
+    end
     local changed = template ~= state.model:GetTemplate()
     local sampleMessage, sampleError = state.model:Render(L(sampleName), state.guild or L(sampleGuild), template)
     Locale.PaintTemplateSet(panel.whisperSet)
@@ -1646,7 +1648,7 @@ local function toggleSession()
     if not filter then return end
     local publicLocale = Locale.MessageLocale()
     local template = panel.template:GetText()
-    local preview, err = state.model:Render(sampleName, guild, template)
+    local preview, err = state.model:Render(L(sampleName), guild, template)
     if not preview then display(err, true) return end
     local publicTemplate = panel.announcementTemplate:GetText()
     local announcementEnabled = state.model:IsAnnouncementEnabled()
@@ -2638,7 +2640,7 @@ local function build()
         local locale = Locale.MessageLocale()
         local text = useDefault == true and model:GetDefaultTemplate() or editor:GetText()
         if not ownsSettings(model, guildKey) or state.session.running or Locale.MessageLocale() ~= locale then return end
-        local valid, err = model:Render(sampleName, state.guild, text)
+        local valid, err = model:Render(L(sampleName), state.guild, text)
         local saved = valid and model:SetTemplate(text)
         if saved then
             panel.whisperDrafts[locale] = nil

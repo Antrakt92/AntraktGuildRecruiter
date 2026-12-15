@@ -1,5 +1,12 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.5 — 2026-12-15
+
+- A player using mobile chat no longer appears as inactive when WoW also returns an older offline record for the same character.
+- More Russian and English refusals now clear a pending invitation request, including “не приглашай меня”, “я передумала” and “dont invite me”.
+- If someone leaves while the addon is processing their join message, they stay out of the welcome queue. They can still be welcomed if they rejoin.
+- Saving a whisper and starting recruitment now use the same example name as the preview. This fixes long templates that fit in the preview but failed to save. The addon also skips building a personal preview when no candidate is selected.
+
 ## 1.17.4 — 2026-12-14
 
 - The Inactive tab now agrees with Guild statistics when WoW returns conflicting activity for the same character. A conflicting last login no longer counts as proof of inactivity.

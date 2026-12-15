@@ -367,6 +367,7 @@ local function snapshot()
     local savedKeys, savedAliases = savedMemberKeys(ownedProfile.members)
     local members, byGuid, byName, nextIds, ranksByOrder = {}, {}, {}, {}, {}
     local observedGuids = {}
+    local mobile = Enum and Enum.ClubMemberPresence and Enum.ClubMemberPresence.OnlineMobile
     local duplicateStatistics
     local ownerRank, selfFound, validCount, removedCount = nil, false, 0, 0
     local countedRemovals = {}
@@ -389,7 +390,6 @@ local function snapshot()
             local offline, offlineUpper
             if nativeGuid then offline, offlineUpper = inactiveHours(info) end
             if guidKey and not observedGuids[guidKey] then
-                observedGuids[guidKey] = true
                 local guid = savedKeys[guidKey] or nativeGuid
                 local nameKey = memberName and not memberName:find("[%c|]") and Model.NameKey(memberName)
                 local rankName = readable(info.guildRank, "string")
@@ -405,6 +405,7 @@ local function snapshot()
                     offline = offline, offlineUpper = offlineUpper, presence = presence, isOnline = presenceOnline(presence),
                     classID = classID, level = level,
                 }
+                observedGuids[guidKey] = member
                 byGuid[guid], nextIds[memberId] = member, guid
                 if nameKey then byName[nameKey] = byName[nameKey] == nil and member or false end
                 if rank and member.rank then
@@ -414,6 +415,8 @@ local function snapshot()
                 members[#members + 1] = member
                 validCount = validCount + 1
             elseif nativeGuid then
+                -- Mobile and offline both count as out of game, but only offline can establish inactivity.
+                if mobile and presence == mobile then observedGuids[guidKey].presence = mobile end
                 if not duplicateStatistics then duplicateStatistics = {} end
                 duplicateStatistics[#duplicateStatistics + 1] = {
                     guid = nativeGuid, classID = classID, level = level, isOnline = presenceOnline(presence),
@@ -483,6 +486,14 @@ local function snapshot()
         complete = complete, actionsComplete = actionsComplete, ranks = ranks, ranksByOrder = ranksByOrder,
         duplicateStatistics = duplicateStatistics }
     if duplicateStatistics then
+        if mobile then
+            for _, alias in ipairs(duplicateStatistics) do
+                local member = observedGuids[alias.guid:lower()]
+                if member.presence == mobile then
+                    member.offline, member.offlineUpper, alias.offline, alias.offlineUpper = nil, nil, nil, nil
+                end
+            end
+        end
         -- The roster and its activity filters must use the same evidence as the statistics tab.
         local statistics = rosterStatistics(roster)
         for _, member in ipairs(members) do
