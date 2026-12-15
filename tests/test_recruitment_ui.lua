@@ -469,6 +469,13 @@ if fullRuntime then
         equal(GuildWelcomeForeverDB.recruitment[guild].whisperTemplates.ruRU, template)
         local profile = GuildWelcomeForeverDB.recruitment[guild]
         equal(panel.announcementTemplate:GetText(), addon.RecruitmentModel.New(profile):GetDefaultAnnouncement())
+        -- A whisper that fits the English preview must also save with that preview name.
+        panel.template:SetText(tooLong)
+        equal(panel.saveWhisper.enabled, true)
+        panel.saveWhisper.scripts.OnClick(panel.saveWhisper, "LeftButton")
+        equal(profile.whisperTemplates.enUS, tooLong)
+        click(panel.resetWhisper)
+        equal(profile.whisperTemplates.enUS, nil)
         assert(panel.announcementTemplate:GetText():find("is recruiting", 1, true))
         click(panel.openGeneral)
         equal(panel.announcementIntervals[30].text, "30 min")
