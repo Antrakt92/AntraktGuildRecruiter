@@ -1958,6 +1958,13 @@ do
     duplicate.lastOnlineDay = nil
     emit("CLUB_MEMBER_UPDATED", clubId, 3)
     assert(rowFor(panel, member.name), "an alias without activity must not erase known inactivity")
+    duplicate.presence = Enum.ClubMemberPresence.OnlineMobile
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(not rowFor(panel, member.name), "a mobile alias conflicts with stale offline evidence")
+    members = { self, duplicate, member }
+    emit("CLUB_MEMBER_UPDATED", clubId, 3)
+    assert(not rowFor(panel, duplicate.name), "a stale alias cannot override mobile presence")
+    members = { self, member, duplicate }
     click(panel.filters[1])
     member.guid = originalGuid
 end
