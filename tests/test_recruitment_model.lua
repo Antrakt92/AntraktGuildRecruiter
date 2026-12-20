@@ -1162,7 +1162,13 @@ do
         "Не приглашай меня", "Привет, не приглашайте меня в ги!", "Нет, не приглашай меня в гильдию",
         "Я передумал", "я передумала", "не надо меня приглашать", "не кидай мне инвайт",
         "dont invite me", "hey, dont invite me yet", "please dont invite me to the guild",
-        "dont inv", "don't inv me", "do not inv me", "No, dont send an invite" }) do
+        "dont inv", "don't inv me", "do not inv me", "No, dont send an invite",
+        "Нет, спс", "Не нужно, спасибо", "привет, неинтересно", "Не интересно", "Я не хочу в ги",
+        "Не буду вступать", "Я не буду вступать в гильдию", "Не хочу вступать в ги",
+        "No thank you!", "nope, thanks", "Hey, not interested", "I'm not interested, thank you",
+        "I am not interested", "I don't want to join", "I don’t want to join the guild",
+        "Actually, don't invite me", "Actually, I changed my mind", "No, I changed my mind",
+        "Нет, я не буду вступать", "No, I'm not interested, thank you", "Yes but no thank you" }) do
         local name = "Deferred Audit " .. index
         assert(recordWhisper(reopened, name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
@@ -1177,6 +1183,10 @@ do
     assert(reopened:RecordReply(neutralFollowup, "да", now + 1))
     local _, unrelated = reopened:RecordReply(neutralFollowup, "не против, но когда рейды?", now + 2)
     equal(unrelated, nil, "a question after consent is not a withdrawal")
+    for _, message in ipairs({ "No thank you?", "Actually, when are raids?", "Мне не интересно PvP", "Я не против!" }) do
+        local _, result = reopened:RecordReply(neutralFollowup, message, now + 2)
+        equal(result, nil, "an unrelated follow-up is not a withdrawal")
+    end
     equal(reopened:GetReplyCount(now + 2), #casual + #explicit + 1, "an unrelated follow-up leaves consent intact")
 
     local announcement = Model.New({})

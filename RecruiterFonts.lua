@@ -43,7 +43,8 @@ local function readCatalog(getCatalog)
     for index = 1,count do
         local font = catalog.fonts[index]
         if not plain(font) or not text(font.id,64) or not font.id:match('^[a-z0-9][a-z0-9%-]*$')
-            or ids[font.id] or not text(font.name,128) or not text(font.file,128)
+            or font.id == "auto" or font.id == baselineID or ids[font.id]
+            or not text(font.name,128) or not text(font.file,128)
             or not font.file:match('^[A-Za-z0-9_.%-]+%.[to]tf$') or files[font.file:lower()]
             or font.path ~= 'Interface\\AddOns\\AntraktFonts\\fonts\\' .. font.file
             or not text(font.sha256,64) or #font.sha256 ~= 64 or not font.sha256:match('^[a-f0-9]+$') then return nil end
@@ -68,7 +69,7 @@ local function readCatalog(getCatalog)
     end
     local shared = catalog.baseline
     if plain(shared) and shared.id == baselineID and shared.path == baselinePath
-        and text(shared.name, 128) and not ids[baselineID] and not files["antraktuisans.ttf"] then
+        and text(shared.name, 128) and not files["antraktuisans.ttf"] then
         local face = {id=baselineID, name=shared.name, path=baselinePath}
         for _, field in ipairs(glyphs) do
             if not clean(shared[field], 'boolean') or not shared[field] then return list, ids end

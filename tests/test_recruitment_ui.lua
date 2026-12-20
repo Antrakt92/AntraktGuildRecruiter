@@ -780,6 +780,19 @@ if fullRuntime then
             locale.RefreshFonts()
             equal(GuildWelcomeForeverDB.recruiterFont, "face-3")
             assert(locale.SetFontChoice("auto"))
+            -- A provider entry cannot take over Auto or impersonate the multilingual fallback.
+            for _, reserved in ipairs({ "auto", "antrakt-ui-sans" }) do
+                pack[1].id = reserved
+                AntraktFonts = { GetCatalog = function()
+                    return { formatMajor = 1, catalogRevision = string.rep("b", 64), fonts = pack }
+                end }
+                locale.RefreshFonts()
+                equal(locale.FontChoiceName(reserved), "Auto (Game font)")
+                equal(panel.command.fontPath, game)
+                assert(not locale.ToggleFontFavorite(reserved))
+            end
+            AntraktFonts = nil
+            locale.RefreshFonts()
             CreateFont = nil
         end
         assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", addon)
