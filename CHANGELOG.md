@@ -1,5 +1,16 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.17.6 — 2026-12-20
+
+- If someone changes their mind, replies such as “No thank you”, “I'm not interested” and “Нет, спс” now clear their pending invite request. Questions and comments about unrelated topics leave it open.
+- A player you already welcomed or skipped no longer appears twice when guild chat and the roster spell their name differently. Players with the same name and different member IDs stay separate.
+- If the roster changes during a click, the addon cancels the removal or rank change. It also ignores conflicting member IDs in roster and welcome updates.
+- Recruitment stays stopped after a reload if the saved level range is invalid or incomplete. Check the levels in Settings before restarting.
+- Level, pacing and guild rule fields now accept whole decimal numbers only. A failed read of a rank's offline threshold no longer clears its override.
+- Whisper, announcement and welcome editors reject messages made entirely of invisible characters and commands hidden behind them.
+- The Guild Log and History scroll indicators now move down as you scroll toward the last entry.
+- Adjusted the language and font controls so the Russian template hint fits on smaller screens. Font packs can no longer override the reserved Auto and Antrakt UI Sans choices.
+
 ## 1.17.5 — 2026-12-15
 
 - A player using mobile chat no longer appears as inactive when WoW also returns an older offline record for the same character.
