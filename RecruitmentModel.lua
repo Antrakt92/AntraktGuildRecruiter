@@ -728,7 +728,10 @@ local explicitInviteReplies = {
 
 local withdrawnReplies = {
     ["нет"] = true, ["нет спасибо"] = true, ["не хочу"] = true,
+    ["нет спс"] = true, ["не нужно"] = true, ["неинтересно"] = true, ["не интересно"] = true,
     ["не хочу в гильдию"] = true, ["не хочу в ги"] = true,
+    ["не буду вступать"] = true, ["не буду вступать в ги"] = true, ["не буду вступать в гильдию"] = true,
+    ["не хочу вступать"] = true, ["не хочу вступать в ги"] = true, ["не хочу вступать в гильдию"] = true,
     ["не надо"] = true, ["не приглашай"] = true, ["не приглашайте"] = true,
     ["не приглашай меня"] = true, ["не приглашайте меня"] = true,
     ["не приглашай меня в ги"] = true, ["не приглашайте меня в ги"] = true,
@@ -749,7 +752,11 @@ local withdrawnReplies = {
     ["пригласи позже"] = true, ["скинь инвайт позже"] = true,
     ["я пока подумаю"] = true, ["отпишусь после данжа"] = true, ["я уже в ги"] = true, ["я уже в гильдии"] = true,
     ["ne seichas"] = true, ["ne priglashai"] = true, ["davai pozhe"] = true,
-    ["no"] = true, ["no thanks"] = true,
+    ["no"] = true, ["no thanks"] = true, ["nope"] = true,
+    ["not interested"] = true, ["i'm not interested"] = true, ["i am not interested"] = true,
+    ["i don't want to join"] = true, ["i don't want to join the guild"] = true,
+    ["i dont want to join"] = true, ["i dont want to join the guild"] = true,
+    ["i do not want to join"] = true, ["i do not want to join the guild"] = true,
     ["dont invite"] = true, ["dont invite me"] = true, ["dont invite me yet"] = true,
     ["dont invite me to the guild"] = true, ["dont send an invite"] = true,
     ["dont inv"] = true, ["don't inv"] = true, ["do not inv"] = true,
@@ -801,6 +808,14 @@ for index = 1, 26 do
     replyCharacters[string.char(239, 189, 128 + index)] = letter
 end
 
+local function refusalKey(reply)
+    if not reply then return end
+    if withdrawnReplies[reply] then return reply end
+    -- These conversational qualifiers can clarify a refusal but never grant consent.
+    local negative = reply:gsub("^actually ", ""):gsub(" thank you$", ""):gsub("^я не ", "не ")
+    if withdrawnReplies[negative] then return negative end
+end
+
 local function normalizedReply(value)
     local message = cleanString(value)
     if not message then return nil end
@@ -816,15 +831,20 @@ local function normalizedReply(value)
     if courtesy[first] then reply = rest end
     local body, last, question = reply:match("^(.+) ([^%s?]+)(%??)$")
     if courtesy[last] then reply = body .. question end
-    if withdrawnReplies[reply] or isAffirmativeReply(reply) then return message, reply end
+    if isAffirmativeReply(reply) then return message, reply end
+
+    local negative = refusalKey(reply)
+    if negative then return message, negative end
 
     local refusalPrefix, refusal = reply:match("^(%S+ %S+) (.+)$")
     if not withdrawnReplies[refusalPrefix] then refusalPrefix, refusal = reply:match("^(%S+) (.+)$") end
-    if withdrawnReplies[refusalPrefix] and withdrawnReplies[refusal] then return message, refusal end
+    negative = withdrawnReplies[refusalPrefix] and refusalKey(refusal)
+    if negative then return message, negative end
 
     local assent, qualification = reply:match("^(.+) но (.+)$")
     if not assent then assent, qualification = reply:match("^(.+) but (.+)$") end
-    if isAffirmativeReply(assent) and withdrawnReplies[qualification] then return message, qualification end
+    negative = isAffirmativeReply(assent) and refusalKey(qualification)
+    if negative then return message, negative end
 
     local request = reply
     for _ = 1, 2 do
@@ -835,7 +855,8 @@ local function normalizedReply(value)
         local candidate = courtesy[polite] and bodyAfterCourtesy or request
         local conjunction, qualification = candidate:match("^(%S+) (.+)$")
         local refusal = (conjunction == "но" or conjunction == "but") and qualification or candidate
-        if withdrawnReplies[refusal] then return message, refusal end
+        negative = refusalKey(refusal)
+        if negative then return message, negative end
         if explicitInviteReplies[candidate] or privateReplies[candidate] then return message, candidate end
     end
 
