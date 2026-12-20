@@ -315,6 +315,37 @@ local function ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending)
         and queue == ownerQueue and (not pending or isPendingClubEvent(pending))
 end
 
+local function pruneRecent(now)
+    for index = #recent, 1, -1 do
+        if now - recent[index].at >= 30 then table.remove(recent, index) end
+    end
+end
+
+-- An ID identifies one membership. Keep only the original and latest alternate spelling.
+local function findMembership(key, memberID)
+    local found, list, position
+    for _, entries in ipairs({ queue, recent }) do
+        for index, entry in ipairs(entries) do
+            if memberID and entry.memberID then
+                if entry.memberID == memberID then return entry, entries, index end
+            elseif key and (entry.key == key or entry.alias == key) then
+                -- A name-only event cannot disambiguate two known memberships.
+                if found then return false, nil, nil, found end
+                found, list, position = entry, entries, index
+            end
+        end
+    end
+    return found, list, position
+end
+
+local function removeMembership(entry, list, index)
+    table.remove(list, index)
+    if list == queue then
+        if draft and draft.entry == entry then cancelDraft() end
+        refresh()
+    end
+end
+
 local function addNewcomer(value, pending, systemJoin)
     local owner = currentGuild()
     local ownerClub, ownerQueue = guildClub, queue
@@ -343,18 +374,24 @@ local function addNewcomer(value, pending, systemJoin)
         if not ownsNewcomerQueue(owner, ownerClub, ownerQueue, pending) then return end
     end
     if lookup.departed and lookup.departed[key] then return true end
-    for previous, handled in pairs(recent) do
-        if now - handled.at >= 30 then recent[previous] = nil end
-    end
-    for _, waiting in ipairs(queue) do
-        if waiting.key == key then
-            if memberID then waiting.memberID = memberID end
-            return true
+    pruneRecent(now)
+    local entry, list, index = findMembership(key, memberID)
+    if entry == false then return true end
+    if entry then
+        if memberID then entry.memberID = memberID end
+        if key ~= entry.key and key ~= entry.alias then
+            -- System chat may have queued the new spelling before the club linked it to this ID.
+            local other, source, position = findMembership(key)
+            entry.alias = key
+            if other and not other.memberID then
+                if source == recent and (list == queue or other.at > entry.at) then
+                    other.memberID, other.alias = memberID, entry.key
+                    removeMembership(entry, list, index)
+                else
+                    removeMembership(other, source, position)
+                end
+            end
         end
-    end
-    -- System chat can arrive first, with the club member ID following after a skip.
-    if recent[key] then
-        if memberID then recent[key].memberID = memberID end
         return true
     end
     if #queue >= 25 then return true end
@@ -376,26 +413,29 @@ local function discardDeparted(key, memberID)
         invalidate(systemJoins)
         if guildClub and pendingClubEvents[guildClub] then invalidate(pendingClubEvents[guildClub]) end
     end
-    for previous, handled in pairs(recent) do
-        if previous == key or (memberID and handled.memberID == memberID) then recent[previous] = nil end
+    local entry, list, index, first = findMembership(key, memberID)
+    if entry == false and #recent > 0 then
+        -- Only a previously matched waiting entry may become unambiguous during this read.
+        local owner = queue
+        local now = GetTime()
+        if queue ~= owner then return end
+        pruneRecent(now)
+        entry, list, index = findMembership(key, memberID)
+        if entry ~= first or list ~= queue then return end
     end
-    for index, entry in ipairs(queue) do
-        if (key and entry.key == key) or (memberID and entry.memberID == memberID) then
-            table.remove(queue, index)
-            if draft and draft.entry == entry then cancelDraft() end
-            refresh()
-            return
-        end
-    end
+    if entry then removeMembership(entry, list, index) end
 end
 
 local function removeFirst(entry, record)
     if not entry or queue[1] ~= entry or draft ~= record then return end
-    local ownerRecent = recent
+    local at = GetTime()
+    if queue[1] ~= entry or draft ~= record then return end
     table.remove(queue, 1)
     if record and retiredGreetings[record.message] == record then retiredGreetings[record.message] = nil end
     draft = nil
-    ownerRecent[entry.key] = { at = GetTime(), memberID = entry.memberID }
+    entry.at = at
+    if #recent >= 128 then table.remove(recent, 1) end
+    recent[#recent + 1] = entry
     refresh()
 end
 
