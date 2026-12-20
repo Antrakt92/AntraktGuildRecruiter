@@ -201,12 +201,33 @@ local function nameMayRepresentKey(name, key)
         and character .. " " .. suffix == key)
 end
 
+-- Only inspect the prefix. Keep joiners, spacing and variation selectors in the actual message.
+local function invisiblePrefix(cp)
+    return cp == 0xA0 or cp == 0xAD or cp == 0x34F or cp == 0x61C
+        or cp == 0x115F or cp == 0x1160 or cp == 0x1680 or (cp >= 0x180B and cp <= 0x180F)
+        or (cp >= 0x2000 and cp <= 0x200F) or (cp >= 0x2028 and cp <= 0x202F)
+        or (cp >= 0x205F and cp <= 0x206F) or cp == 0x2800 or cp == 0x3000 or cp == 0x3164
+        or (cp >= 0xFE00 and cp <= 0xFE0F) or cp == 0xFEFF or cp == 0xFFA0
+        or (cp >= 0xFFF0 and cp <= 0xFFF8) or (cp >= 0x1BCA0 and cp <= 0x1BCA3)
+        or (cp >= 0x1D173 and cp <= 0x1D17A) or (cp >= 0xE0000 and cp <= 0xE0FFF)
+end
+
 local function messageProblem(text)
-    if text:sub(1, 1) == "/" then return L("Сообщение не может начинаться с команды /.") end
     if text:find("[%c|]") or text:find("\194[\128-\159]") then
         return L("Введи обычный текст без ссылок, разметки и управляющих символов.")
     end
     if not validUTF8(text) then return L("В тексте есть повреждённый символ UTF-8.") end
+    for char in text:gmatch("[^\128-\191][\128-\191]*") do
+        if char == "/" then return L("Сообщение не может начинаться с команды /.") end
+        if #char == 1 then
+            if char ~= " " then return nil end
+        else
+            local cp = char:byte() % (2 ^ (7 - #char))
+            for i = 2, #char do cp = cp * 64 + char:byte(i) - 128 end
+            if not invisiblePrefix(cp) then return nil end
+        end
+    end
+    return L("Введи шаблон сообщения.")
 end
 
 function Model.IsPlainMessage(value)
