@@ -747,10 +747,13 @@ local function readClubJoin(clubID, pending, attempt)
         end
         pending.ownerQueue = queue
         local ok, member = pcall(C_Club.GetMemberInfo, clubID, memberID)
-        local name = ok and not isSecret(member) and type(member) == "table" and cleanString(member.name)
-        if name and name ~= "" and addNewcomer(name, pending) then
-            releaseClubEvent(pending)
-            return
+        if ok then
+            local info, own = addon.GuildIdentity.CheckedMember(member, memberID)
+            local name = info and cleanString(info.name)
+            if own or (name and name ~= "" and addNewcomer(name, pending)) then
+                releaseClubEvent(pending)
+                return
+            end
         end
     end
     if not isPendingClubEvent(pending) then return end

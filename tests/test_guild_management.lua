@@ -845,6 +845,32 @@ secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
 assert(not secureRemoval.attributes.macrotext, "a nested same-guild roster refresh invalidates the checked snapshot")
 C_GuildInfo.CanGuildRemove = nil
 
+do
+    for _, stale in ipairs({ 999, secret }) do
+        secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+        member.memberId = stale
+        secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+        assert(not secureRemoval.attributes.macrotext, "a missing identity match must prevent removal")
+        member.memberId = nil
+        emit("GUILD_ROSTER_UPDATE")
+    end
+end
+
+do
+    local previousNote = member.memberNote
+    secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+    C_GuildInfo.CanGuildRemove = function()
+        C_GuildInfo.CanGuildRemove = nil
+        member.memberNote = "On leave"
+        dispatch("CLUB_MEMBER_UPDATED", clubId, 2)
+        return true
+    end
+    secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+    assert(not secureRemoval.attributes.macrotext, "a queued member update must invalidate a pending removal before redraw")
+    member.memberNote = previousNote
+    advance(0.25)
+end
+
 for _, hide in ipairs({ false, true }) do
     local getText, previousNote = panel.search.GetText, member.memberNote
     secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")

@@ -18,6 +18,15 @@ for _, value in ipairs({ false, true, {}, secretTable, 77, "00078", 0, -1, 0.5, 
 end
 assert(key(nil) == nil)
 
+local checked = addon.GuildIdentity.CheckedMember
+local member = { memberId = 42, isSelf = false }
+local result, own = checked(member, 42)
+assert(result == member and own == false)
+assert(checked(member, 43) == nil and checked(member, 77) == nil)
+assert(checked(secretTable, 42) == nil and checked({ memberId = 77 }, 42) == nil)
+assert(checked({ isSelf = secretTable }, 42) == nil and checked({ isSelf = 1 }, 42) == nil)
+assert(checked({ name = "Legacy" }, 42).name == "Legacy")
+
 issecretvalue = nil
 module("GuildWelcomeForever", addon)
 assert(addon.GuildIdentity.ClubKey(77) == "77", "no secret guard is required on legacy clients")

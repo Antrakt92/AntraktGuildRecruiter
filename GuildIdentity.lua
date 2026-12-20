@@ -13,4 +13,13 @@ local function clubKey(value)
     end
 end
 
-addon.GuildIdentity = { ClubKey = clubKey }
+-- Preserve name-only records, but never trust a conflicting or restricted member ID.
+local function checkedMember(info, requested)
+    if isSecret(info) or type(info) ~= "table" or isSecret(requested) or requested == nil then return end
+    local id, own = info.memberId, info.isSelf
+    if isSecret(id) or (id ~= nil and id ~= requested) or isSecret(own)
+        or (own ~= nil and type(own) ~= "boolean") then return end
+    return info, own
+end
+
+addon.GuildIdentity = { ClubKey = clubKey, CheckedMember = checkedMember }

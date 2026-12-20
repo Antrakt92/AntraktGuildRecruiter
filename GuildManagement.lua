@@ -20,7 +20,7 @@ local rosterListTop, rosterRowHeight, rosterFooterHeight, rosterPadding = 153, 2
 local maximumHeight = 466
 local rankSuggestionX, noteXWithSuggestion, noteDefaultWidth = 678, 774, 63
 local journalTop, journalRowHeight, listFooterHeight = 77, 25, 36
-local listView = {}
+local listView = { revision = 0 }
 local rosterColumns = {
     { "name", 4, 161, "Участник" }, { "level", 170, 35, "Ур." },
     { "class", 229, 100, "Класс" }, { "rank", 334, 106, "Ранг" },
@@ -377,11 +377,13 @@ local function snapshot()
             removedCount = removedCount + 1
             countedRemovals[memberId] = true
         end
-        local info = not isSecret(memberId) and not removed and readable(call(C_Club.GetMemberInfo, id, memberId), "table")
+        local info, isSelf
+        if not isSecret(memberId) and not removed then
+            info, isSelf = addon.GuildIdentity.CheckedMember(call(C_Club.GetMemberInfo, id, memberId), memberId)
+        end
         if info then
             local nativeGuid, memberName = playerGuid(info.guid), readable(info.name, "string")
             local rank = rankOrder(info, nativeGuid)
-            local isSelf = readable(info.isSelf, "boolean")
             if isSelf then selfFound, ownerRank = true, rank or ownRankOrder() end
             local presence = nativeGuid and readable(info.presence, "number")
             local classID = nativeGuid and Statistics.ClassID(info.classID)
@@ -1229,6 +1231,7 @@ local function prepareRowAction(button, row, mouseButton, down)
     if panel.page ~= "roster" or not row:IsVisible() or down or mouseButton ~= "LeftButton" or not pressed or pendingAction or guild ~= pressed.guild
         or not listView.samePressedView(pressed) then return end
     if not row.member or row.member.guid ~= pressed.guid then return end
+    local revision = listView.revision
     snapshot()
     local checkedRoster = roster
     local current = checkedRoster and checkedRoster.byGuid[pressed.guid]
@@ -1241,7 +1244,7 @@ local function prepareRowAction(button, row, mouseButton, down)
         or panel.page ~= "roster" or not listView.samePressedView(pressed)
         -- Reading the current search text can dispatch another roster update.
         or inCombat() or not row:IsVisible() or roster ~= checkedRoster or pendingAction or panel.page ~= "roster"
-        or not row.member or row.member.guid ~= pressed.guid then return end
+        or not row.member or row.member.guid ~= pressed.guid or listView.revision ~= revision then return end
     button:SetAttribute("macrotext", "/stopmacro [combat]\n" .. action.command .. " " .. current.name)
     button.removalTarget, button.actionGuild = current, pressed.guild
 end
@@ -3486,6 +3489,8 @@ events:SetScript("OnEvent", function(_, event, clubId, memberId)
         refresh()
         if event ~= "PLAYER_GUILD_UPDATE" then requestRoster() end
     end
+    -- A membership or rank change can arrive during a click, before the deferred roster redraw.
+    listView.revision = listView.revision + 1
     if not queued then
         queued = true
         C_Timer.After(0.2, function()

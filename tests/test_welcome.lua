@@ -1,3 +1,5 @@
+local secret = {}
+function issecretvalue(value) return rawequal(value, secret) end
 local notices, timers = {}, {}
 local guild, memberName, activeChat, opened = "Demo Guild"
 local guildClubID = 12
@@ -1698,6 +1700,30 @@ do
     assert(not panel.prepare.enabled, "a departure during guild validation must cancel the pending welcome")
     event("CHAT_MSG_SYSTEM", join)
     assert(panel.prepare.enabled)
+end
+
+do
+    guild, guildClubID, joined = "Join identity", 1068, nil
+    event("PLAYER_GUILD_UPDATE")
+    local readMember = C_Club.GetMemberInfo
+    local info = { memberId = 42, isSelf = true, name = "Own Character" }
+    C_Club.GetMemberInfo = function() return info end
+    local count = #timers
+    event("CLUB_MEMBER_ADDED", guildClubID, 42)
+    assert(not panel.prepare.enabled and not joined, "the native self flag takes precedence over a different display name")
+    equal(#timers, count)
+    info = { memberId = 44, name = "Stale Member" }
+    event("CLUB_MEMBER_ADDED", guildClubID, 43)
+    assert(not panel.prepare.enabled and not joined, "a different member must not be welcomed or reported")
+    equal(#timers, count + 1)
+    info = { memberId = 43, isSelf = secret, name = "Unverified Member" }
+    timers[#timers]()
+    assert(not panel.prepare.enabled and not joined)
+    equal(#timers, count + 2)
+    info = { memberId = 43, name = "Correct Member" }
+    timers[#timers]()
+    assert(panel.prepare.enabled and joined == info.name)
+    C_Club.GetMemberInfo = readMember
 end
 
 io.write("GuildWelcomeForever: all integration assertions passed\n")
