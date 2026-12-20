@@ -1326,6 +1326,24 @@ equal(model:Render("Алекс-Ветер", "The 100% Guild", "{first}: {name} �
 equal(model:Render("Ф", "Guild", string.rep("ф", 126) .. "abc"), string.rep("ф", 126) .. "abc", "255-byte UTF-8")
 equal(model:Render("Арсений", "Guild", string.rep("ф", 124) .. "{name}"), nil, "length after substitution")
 equal(model:SetTemplate(" \n\t "), nil, "blank template refused")
+do
+    local saved = model:GetTemplate()
+    local announcement = model:GetAnnouncementTemplate()
+    for _, gap in ipairs({
+        " ", "\194\160", "\226\128\139", "\227\128\128", "\239\187\191", " \226\128\141\194\160 ",
+        "\226\160\128", "\205\143", "\216\156", "\225\133\159", "\225\133\160", "\225\160\142",
+        "\227\133\164", "\239\184\128", "\239\184\143", "\239\190\160", "\243\160\132\128",
+        "\239\184\143\226\128\141\194\160",
+    }) do
+        assert(not Model.IsPlainMessage(gap), "an invisible welcome cannot be sent")
+        equal(model:SetTemplate(gap), nil, "invisible whisper refused")
+        equal(model:SetAnnouncementTemplate(gap), nil, "invisible announcement refused")
+        equal(model:SetTemplate(gap .. "/ginvite Alex"), nil, "hidden leading command refused")
+        equal(model:GetTemplate(), saved, "invalid whisper preserves saved text")
+        equal(model:GetAnnouncementTemplate(), announcement, "invalid announcement preserves saved text")
+        assert(Model.IsPlainMessage("Hi" .. gap .. "你好"), "keep spacing in multilingual messages")
+    end
+end
 equal(model:SetTemplate(" /ginvite Alex"), nil, "slash command template refused")
 equal(model:SetTemplate("Привет |Hplayer:Alex|h[Alex]|h"), nil, "markup template refused")
 equal(model:Render("Alex", "/say hi", "{guild}"), nil, "substituted slash command refused")

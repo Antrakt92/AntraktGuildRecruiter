@@ -1726,4 +1726,111 @@ do
     C_Club.GetMemberInfo = readMember
 end
 
+do
+    guild, guildClubID, memberName = "One membership", 1069, "Twin-Stayer"
+    event("PLAYER_GUILD_UPDATE")
+    local original = RegionalUniqueNamesEnabled
+    RegionalUniqueNamesEnabled = function() return false end
+    event("CLUB_MEMBER_ADDED", guildClubID, 74)
+    RegionalUniqueNamesEnabled = original
+    event("CLUB_MEMBER_ADDED", guildClubID, 74)
+    event("CLUB_MEMBER_REMOVED", guildClubID, 74)
+    assert(not panel.prepare.enabled, "one departure must clear the member even after an alias change")
+
+    event("CLUB_MEMBER_ADDED", guildClubID, 74)
+    panel.skip:OnClick()
+    RegionalUniqueNamesEnabled = function() return false end
+    event("CLUB_MEMBER_ADDED", guildClubID, 74)
+    assert(not panel.prepare.enabled, "a different alias must not undo the skip for the same membership")
+    event("CLUB_MEMBER_REMOVED", guildClubID, 74)
+    event("CLUB_MEMBER_ADDED", guildClubID, 74)
+    assert(panel.prepare.enabled, "a new membership can be welcomed again")
+    RegionalUniqueNamesEnabled = original
+end
+
+do
+    local original = RegionalUniqueNamesEnabled
+    local join = "Игрок Twin Stayer вступил в гильдию."
+    local leave = "Игрок Twin Stayer покинул гильдию."
+    for index, skip in ipairs({ "before", "after", "none" }) do
+        guild, guildClubID, memberName = "Aliases " .. index, 1070 + index, "Twin-Stayer"
+        event("PLAYER_GUILD_UPDATE")
+        RegionalUniqueNamesEnabled = function() return false end
+        event("CLUB_MEMBER_ADDED", guildClubID, 74)
+        if skip == "before" then panel.skip:OnClick() end
+        RegionalUniqueNamesEnabled = original
+        event("CLUB_MEMBER_ADDED", guildClubID, 74)
+        if skip == "after" then panel.skip:OnClick() end
+        event("CHAT_MSG_SYSTEM", join)
+        if skip == "none" then
+            equal(panel.status.text, "В очереди: 1. Следующий: Twin-Stayer")
+        else
+            assert(not panel.prepare.enabled, "system alias must respect skip")
+        end
+        event("CHAT_MSG_SYSTEM", leave)
+        assert(not panel.prepare.enabled, "system departure can use the second alias")
+        event("CLUB_MEMBER_ADDED", guildClubID, 74)
+        assert(panel.prepare.enabled, "a departure ends skip suppression")
+    end
+    event("CLUB_MEMBER_ADDED", guildClubID, 75)
+    event("CLUB_MEMBER_REMOVED", guildClubID, 75)
+    assert(panel.prepare.enabled, "a second ID cannot replace the first membership")
+    panel.skip:OnClick()
+    event("CLUB_MEMBER_ADDED", guildClubID, 75)
+    assert(panel.prepare.enabled, "a skipped ID cannot suppress another membership")
+    event("CHAT_MSG_SYSTEM", leave)
+    assert(panel.prepare.enabled, "a name-only departure cannot select between two matching IDs")
+    now = now + 30
+    event("CHAT_MSG_SYSTEM", leave)
+    assert(not panel.prepare.enabled, "expired history cannot block an unambiguous departure")
+
+    event("CLUB_MEMBER_ADDED", guildClubID, 76)
+    local clock = GetTime
+    GetTime = function()
+        GetTime = clock
+        event("CLUB_MEMBER_REMOVED", guildClubID, 76)
+        return now
+    end
+    panel.skip:OnClick()
+    event("CLUB_MEMBER_ADDED", guildClubID, 76)
+    assert(panel.prepare.enabled, "departure while skipping must not suppress a new membership")
+end
+
+do
+    local original = RegionalUniqueNamesEnabled
+    local join = "Игрок Twin Stayer вступил в гильдию."
+    for index, skip in ipairs({ "none", "known", "provisional", "both" }) do
+        guild, guildClubID, memberName = "Provisional " .. index, 1080 + index, "Twin-Stayer"
+        event("PLAYER_GUILD_UPDATE")
+        if skip == "provisional" then
+            event("CHAT_MSG_SYSTEM", join)
+            panel.skip:OnClick()
+        end
+        RegionalUniqueNamesEnabled = function() return false end
+        event("CLUB_MEMBER_ADDED", guildClubID, 88)
+        if skip == "known" or skip == "both" then panel.skip:OnClick() end
+        RegionalUniqueNamesEnabled = original
+        event("CHAT_MSG_SYSTEM", join)
+        if skip == "both" then panel.skip:OnClick() end
+        event("CLUB_MEMBER_ADDED", guildClubID, 88)
+        equal(panel.prepare.enabled, skip == "none", "linking a provisional alias preserves a skip")
+        event("CLUB_MEMBER_REMOVED", guildClubID, 88)
+        assert(not panel.prepare.enabled, "linking a provisional alias leaves no duplicate")
+        event("CHAT_MSG_SYSTEM", join)
+        assert(panel.prepare.enabled, "departure clears both aliases")
+    end
+
+    guild, guildClubID = "Independent memberships", 1085
+    event("PLAYER_GUILD_UPDATE")
+    RegionalUniqueNamesEnabled = function() return false end
+    event("CLUB_MEMBER_ADDED", guildClubID, 88)
+    RegionalUniqueNamesEnabled = original
+    event("CLUB_MEMBER_ADDED", guildClubID, 89)
+    event("CLUB_MEMBER_ADDED", guildClubID, 88)
+    event("CLUB_MEMBER_REMOVED", guildClubID, 88)
+    assert(panel.prepare.enabled, "the second spelling can belong to a different known ID")
+    event("CLUB_MEMBER_REMOVED", guildClubID, 89)
+    assert(not panel.prepare.enabled)
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")

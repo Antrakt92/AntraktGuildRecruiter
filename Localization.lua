@@ -477,7 +477,7 @@ local english = {
     ["Язык интерфейса"] = "Interface language",
     ["Набор шаблонов"] = "Template set",
     ["Набор · %s"] = "Set · %s",
-    ["Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный."] = "Each set uses its saved text or the built-in default.",
+    ["Если своего текста нет, берётся стандартный."] = "Each set uses its saved text or the built-in default.",
     ["Авто (%s)"] = "Auto (%s)",
 }
 
