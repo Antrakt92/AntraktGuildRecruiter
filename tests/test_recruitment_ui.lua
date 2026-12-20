@@ -2315,6 +2315,21 @@ equal(saved[guild].minimum, 12)
 equal(saved[guild].maximum, 28)
 equal(saved[guild].perRound, 3)
 equal(saved[guild].delay, 9)
+do
+    for _, sample in ipairs({ "+1", " 1", "1e1", "0xA", "1.0", "001" }) do
+        panel.minimum:SetText(sample)
+        panel.delay:SetText(sample)
+        panel.minimum.scripts.OnEditFocusLost(panel.minimum)
+        equal(saved[guild].minimum, 12, "invalid recruitment level must not replace the saved level")
+        equal(saved[guild].delay, 9, "invalid pacing must not replace the saved delay")
+    end
+    local getText = panel.delay.GetText
+    panel.delay.GetText = function() error("unavailable input") end
+    panel.delay.scripts.OnEditFocusLost(panel.delay)
+    equal(saved[guild].delay, 9)
+    panel.delay.GetText = getText
+    panel.delay:SetText("9")
+end
 panel.minimum:SetText("55")
 panel.perRound:SetText("0")
 emit("PLAYER_LOGOUT")
@@ -2764,6 +2779,25 @@ click(panel.primary)
 equal(activeEdit, nil)
 emit("CHAT_MSG_WHISPER_INFORM", sharedWhisper, evictedName)
 equal(saved[guild].history[addon.RecruitmentModel.NameKey(evictedName)], nil)
+
+do
+    for index, value in ipairs({ "0xA", "1e1", "002", " 9", -1, 0, 1.5, 61, {} }) do
+        guild = "Invalid range " .. index
+        saved[guild] = { recruitmentActive = true, minimum = value, maximum = 30 }
+        emit("PLAYER_GUILD_UPDATE")
+        equal(panel.sessionToggle.text, "Старт", "an invalid saved range must not resume recruitment")
+        equal(saved[guild].recruitmentActive, false)
+        equal(panel.minimum:GetText(), "1")
+        equal(panel.maximum:GetText(), "30")
+    end
+end
+
+guild = "Legacy levels"
+saved[guild] = { recruitmentActive = true, minimum = "09", maximum = "60", announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+equal(panel.sessionToggle.text, "Стоп")
+equal(panel.minimum:GetText(), "9")
+equal(panel.maximum:GetText(), "60")
 
 guild = "Одноимённые Гильдии"
 guildMembership = true
@@ -4136,6 +4170,9 @@ do
 
     assert(addon.OpenRecruitment("settings", nil, workspace))
     assert(panel.notificationHeading:IsShown() and panel.languageHeading:IsShown())
+    local hintTop = -panel.advancedView.point[5] - panel.templateHint.point[5]
+    assert(hintTop + 2 * 15 + 8 <= panel.height, "two translated lines need bottom padding")
+    assert(panel.fontChoice.point[5] - panel.templateHint.point[5] >= 31, "hint must clear the font picker")
     assert(panel.perRound.point[5] < panel.minimum.point[5] and panel.language.point[5] < panel.autoInvite.point[5])
     assert(addon.OpenRecruitment("whisper", nil, workspace))
     assert(panel.whisperPreviewHeading:IsShown() and panel.whisperPreviewSurface:IsShown())

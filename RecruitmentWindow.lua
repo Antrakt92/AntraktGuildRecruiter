@@ -99,6 +99,19 @@ local dockRequests = setmetatable({}, { __mode = "k" })
 local isSecret = issecretvalue or function() return false end
 local viewportMargin = 24
 
+function layout.Decimal(text, digits)
+    if isSecret(text) or type(text) ~= "string" then return end
+    if #text <= digits and text:match("^%d+$") then return tonumber(text) end
+end
+
+-- Keep an intentional blank distinct from a failed read (rank overrides use both).
+function layout.ReadDecimal(field, digits)
+    local ok, text = pcall(field.GetText, field)
+    if not ok or isSecret(text) then return end
+    if text == "" then return nil, true end
+    return layout.Decimal(text, digits)
+end
+
 local function finite(value)
     return not isSecret(value) and type(value) == "number" and value > -math.huge and value < math.huge
 end

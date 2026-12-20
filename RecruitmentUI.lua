@@ -215,12 +215,29 @@ local function pruneRetiredChat(timestamp)
     for key in pairs(state.retiredChat) do retiredChatTexts(key, timestamp) end
 end
 
+local function validLevels(low, high)
+    return low and high and low % 1 == 0 and high % 1 == 0 and low >= 1 and high <= maxLevel and low <= high
+end
+
+local function savedLevels(settings)
+    local low, high = settings.minimum, settings.maximum
+    if isSecret(low) or isSecret(high) then return 1, 30, false end
+    if low == nil and high == nil then return 1, 30, true end
+    if type(low) ~= "number" then low = Window.Decimal(low, 2) end
+    if type(high) ~= "number" then high = Window.Decimal(high, 2) end
+    if validLevels(low, high) then
+        return low, high, true
+    end
+    return 1, 30, false
+end
+
 local function sessionFromSettings(settings, guild)
     local session = Session.New()
     if not guild or settings.recruitmentActive ~= true then return session end
-    local low, high = tonumber(settings.minimum), tonumber(settings.maximum)
-    if not low or not high or low % 1 ~= 0 or high % 1 ~= 0 or low < 1 or high > maxLevel or low > high then
-        low, high = 1, 30
+    local low, high, valid = savedLevels(settings)
+    if not valid then
+        settings.recruitmentActive = false
+        return session
     end
     local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
     session.options = {
@@ -308,9 +325,9 @@ local function syncGuild()
 end
 
 local function manualScope()
-    local low, high = tonumber(panel.minimum:GetText()), tonumber(panel.maximum:GetText())
+    local low, high = Window.ReadDecimal(panel.minimum, 2), Window.ReadDecimal(panel.maximum, 2)
     local localZone = panel.zone:GetChecked() == true
-    if low and high and low % 1 == 0 and high % 1 == 0 and low >= 1 and high <= maxLevel and low <= high then
+    if validLevels(low, high) then
         return low, high, localZone
     end
 end
@@ -323,7 +340,7 @@ local function saveManualPreferences()
     if not panel or state.loadingSettings or not state.guild or state.session.running then return end
     local model, guildKey = state.model, state.guildKey
     local low, high, localZone = manualScope()
-    local perRound, delay = tonumber(panel.perRound:GetText()), tonumber(panel.delay:GetText())
+    local perRound, delay = Window.ReadDecimal(panel.perRound, 1), Window.ReadDecimal(panel.delay, 2)
     local validRound, validDelay = Session.Pacing(perRound, delay)
     if not ownsSettings(model, guildKey) or state.loadingSettings or state.session.running then return end
     local settings = state.settings
@@ -1660,7 +1677,7 @@ local function toggleSession()
             return
         end
     end
-    local perRound, delay = tonumber(panel.perRound:GetText()), tonumber(panel.delay:GetText())
+    local perRound, delay = Window.ReadDecimal(panel.perRound, 1), Window.ReadDecimal(panel.delay, 2)
     local validRound, validDelay = Session.Pacing(perRound, delay)
     if perRound ~= validRound or delay ~= validDelay then
         display(L("Укажи 1–5 личек за раунд и паузу 5–60 секунд."), true)
@@ -2027,8 +2044,9 @@ loadSettings = function()
         setter(control, value)
         return state.model == model
     end
-    if not update(panel.minimum, panel.minimum.SetText, tostring(settings.minimum or 1))
-        or not update(panel.maximum, panel.maximum.SetText, tostring(settings.maximum or 30))
+    local low, high = savedLevels(settings)
+    if not update(panel.minimum, panel.minimum.SetText, tostring(low))
+        or not update(panel.maximum, panel.maximum.SetText, tostring(high))
         or not update(panel.zone, panel.zone.SetChecked, settings.localZone == true)
         or not update(panel.perRound, panel.perRound.SetText, tostring(perRound))
         or not update(panel.delay, panel.delay.SetText, tostring(delay))
@@ -3051,7 +3069,7 @@ local function build()
         paintSelection()
         Locale.Observe(function() menu:Hide() paintSelection() end, true)
     end
-    local templateHint = label(advanced, "Свой текст сохраняется в выбранном наборе. Если его нет, используется стандартный.", 13, "TOPLEFT", 18, -156)
+    local templateHint = label(advanced, "Если своего текста нет, берётся стандартный.", 13, "TOPLEFT", 18, -156)
     panel.templateHint = templateHint
     templateHint:SetWidth(384)
     templateHint:SetMaxLines(2)
@@ -3469,7 +3487,7 @@ local function arrangeRecruitment(workspace, request)
     local selectorX = 184
     local selectorWidth = workspace and columnWidth - selectorX + 18 or 247
     for index, selector in ipairs({ panel.language, panel.messageLanguage, panel.fontChoice }) do
-        local y = -164 - (index - 1) * 35
+        local y = -162 - (index - 1) * 31
         selector:SetWidth(selectorWidth)
         position(selector, advanced, 155, selector.standaloneY, selectorX, y)
         position(selector.settingLabel, advanced, 18, selector.standaloneY - 6, 18, y - 6)
@@ -3480,7 +3498,7 @@ local function arrangeRecruitment(workspace, request)
         menu:SetWidth(fontPicker and 384 or math.max(selectorWidth, 218))
         menu:SetPoint("BOTTOMRIGHT", selector, "TOPRIGHT", 0, 4)
     end
-    position(panel.templateHint, advanced, 18, -156, 18, -271)
+    position(panel.templateHint, advanced, 18, -156, 18, -256)
     panel.templateHint:SetWidth(workspace and columnWidth or 384)
     for index, option in ipairs({
         { panel.autoInvite, panel.autoInviteCaption, 18, 195 },

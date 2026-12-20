@@ -131,6 +131,11 @@ local function call(api, ...)
     return nil
 end
 
+function listView.readDayInput(field, minimum)
+    local value, blank = Window.ReadDecimal(field, 3)
+    return integer(value, minimum, 365), blank
+end
+
 local function guildContext()
     if not GuildWelcomeForeverDB or not C_Club then return nil end
     local membership = call(IsInGuild)
@@ -1350,7 +1355,7 @@ function listView.buildScroll(frame, top, refreshList, footerHeight)
     scroll:SetThumbTexture(thumb)
     scroll:EnableMouse(true)
     scroll:SetScript("OnValueChanged", function(_, value)
-        if not frame.syncingScroll then move(frame.maxOffset - math.floor(value + 0.5) - frame.offset) end
+        if not frame.syncingScroll then move(math.floor(value + 0.5) - frame.offset) end
     end)
     local function wheel(_, delta)
         if delta ~= 0 then move(delta > 0 and -3 or 3) end
@@ -1377,7 +1382,7 @@ function listView.layoutScroll(frame, top, rowHeight, total, footerHeight, stand
     frame.next:SetEnabled(frame.offset < frame.maxOffset)
     frame.syncingScroll = true
     frame.scroll:SetMinMaxValues(0, math.max(1, frame.maxOffset))
-    frame.scroll:SetValue(frame.maxOffset - frame.offset)
+    frame.scroll:SetValue(frame.offset)
     frame.scroll:SetShown(frame.maxOffset > 0)
     frame.syncingScroll = false
     local height = top + math.max(1, math.min(total, capacity)) * rowHeight + footerHeight
@@ -2044,10 +2049,9 @@ do
                     self.edit = nil
                     if frame.focused == self then frame.focused = false end
                     if not edit then return end
-                    local text = readable(self:GetText(), "string")
-                    local value = integer(tonumber(text), 0, 365)
+                    local value, blank = listView.readDayInput(self, 0)
                     if edit.profile and edit.rank and panel.rules == frame and panel.page == "rules"
-                        and not inCombat() and (value or (spec.key == "offline" and text == ""))
+                        and not inCombat() and (value or (spec.key == "offline" and blank))
                         and guildContext() == edit.guild and guild == edit.guild and profile == edit.profile
                         and row.rank == edit.rank and not self.edit and not inCombat() then
                         local rule = edit.profile.rules[edit.rank]
@@ -2681,7 +2685,7 @@ local function buildActivityPeriod(frame)
     local function selectDays(days)
         local changed = section.days ~= days
         section.days = days
-        if edit:GetText() ~= tostring(days) then edit:SetText(tostring(days)) end
+        if readable(call(edit.GetText, edit), "string") ~= tostring(days) then edit:SetText(tostring(days)) end
         if changed then renderClasses() end
     end
     edit:SetText(tostring(section.days))
@@ -2691,7 +2695,7 @@ local function buildActivityPeriod(frame)
         self:ClearFocus()
     end)
     edit:SetScript("OnEditFocusLost", function(self)
-        selectDays(integer(tonumber(self:GetText()), 1, 365) or section.days)
+        selectDays(listView.readDayInput(self, 1) or section.days)
     end)
     section:SetScript("OnHide", function()
         if edit:HasFocus() then edit:ClearFocus() end
@@ -3078,8 +3082,7 @@ local function build(readOnly)
         local edit = self.thresholdEdit
         self.thresholdEdit = nil
         if edit and edit.guild and edit.profile and thresholds[edit.mode] then
-            local text = readable(call(self.GetText, self), "string")
-            local days = integer(tonumber(text), 1, 365)
+            local days = listView.readDayInput(self, 1)
             if days and guildContext() == edit.guild and guild == edit.guild and profile == edit.profile
                 and filter == edit.mode and not self.thresholdEdit then
                 edit.profile[thresholds[edit.mode].key], offset = days, 0

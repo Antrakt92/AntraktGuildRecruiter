@@ -34,6 +34,10 @@ function methods:SetAttribute(key, value) self.attributes[key] = value end
 function methods:SetFrameRef(key, value) self.frameRefs[key] = value end
 function methods:GetFrameRef(key) return self.frameRefs[key] end
 function methods:RegisterEvent(event) self.events[event] = true end
+function methods:SetValue(value)
+    self.sliderValue = value
+    if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
+end
 function methods:SetEnabled(value) self.enabled = value end
 function methods:IsEnabled() return self.enabled ~= false end
 function methods:SetPoint(...) self.point = { ... } end
@@ -529,8 +533,21 @@ click(panel.tabs.rules)
 assert(ruleRow("Глава") and ruleRow("Участник"), "all available ranks are editable in the same list")
 setRule(1, 7)
 setRule(2, 3)
+setRule(3, "365")
+assert(GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].offline == 365)
 setRule(3, 12)
-assert(ruleRow("Участник").fields[3]:GetText() == "12")
+for _, value in ipairs({ "1e2", "0xA", "1.0", "366", "-1" }) do
+    setRule(3, value)
+    assert(ruleRow("Участник").fields[3]:GetText() == "12", "invalid rule: " .. value)
+end
+do
+    local field = ruleRow("Участник").fields[3]
+    field.GetText = function() return secret end
+    setRule(3, "")
+    field.GetText = nil
+    assert(GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].offline == 12,
+        "an unreadable rule must not reset an override to the default")
+end
 setRule(3, "")
 assert(ruleRow("Участник").fields[3]:GetText() == "")
 assert(GuildWelcomeForeverDB.guildManagement["200"].rules["Участник"].offline == nil)
@@ -1431,6 +1448,10 @@ assert(GuildWelcomeForeverDB.guildManagement["9988"].inactiveDays == 6)
 assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 7,
     "the old field value cannot write to a newly active guild profile")
 editThreshold(panel.days, "12")
+for _, value in ipairs({ "1e2", "1.0", "0xA", "0", "366", "-1", "" }) do
+    editThreshold(panel.days, value)
+    assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 12, "invalid roster period: " .. value)
+end
 assert(GuildWelcomeForeverDB.guildManagement["9989"].inactiveDays == 12)
 assert(GuildWelcomeForeverDB.guildManagement["9989"].newcomerDays == 7)
 for _, choice in ipairs({ { tab = 3, field = "inactiveDays", previous = 12 },
@@ -1790,9 +1811,18 @@ do
     click(activity.presets[2])
     assert(activity.counts[1].value.text == "3" and activity.counts[2].value.text == "0")
     assert(not activity.segments[2]:IsShown() and activity.segments[3]:IsShown())
-    activity.edit:SetText("15")
+    activity.edit:SetText("015")
     activity.edit.scripts.OnEditFocusLost(activity.edit)
-    assert(activity.days == 15 and activity.presets[2]:IsEnabled())
+    assert(activity.days == 15 and activity.edit.text == "15" and activity.presets[2]:IsEnabled())
+    for _, value in ipairs({ "0", "1e2", "-1", "1.0", "", "3650", "0xA" }) do
+        activity.edit:SetText(value)
+        activity.edit.scripts.OnEditFocusLost(activity.edit)
+        assert(activity.days == 15 and activity.edit.text == "15", "invalid activity period: " .. value)
+    end
+    activity.edit.GetText = function() error("unavailable activity text") end
+    activity.edit.scripts.OnEditFocusLost(activity.edit)
+    activity.edit.GetText = nil
+    assert(activity.days == 15 and activity.edit.text == "15")
     activity.edit:SetText("366")
     activity.edit.scripts.OnEditFocusLost(activity.edit)
     assert(activity.days == 15 and activity.edit.text == "15")
@@ -2559,7 +2589,10 @@ do
     local firstEvent = journal.entries[1].columns[1].text
     journal.scripts.OnMouseWheel(journal, -1)
     assert(journal.offset == 3 and journal.entries[1].columns[1].text ~= firstEvent)
-    journal.scroll.scripts.OnValueChanged(journal.scroll, 0)
+    assert(journal.scroll.sliderValue == 3, "the vertical slider increases down the list")
+    journal.scroll:SetValue(0)
+    assert(journal.offset == 0 and journal.entries[1].columns[1].text == firstEvent)
+    journal.scroll:SetValue(journal.maxOffset)
     assert(journal.offset == journal.maxOffset, "dragging the scrollbar reaches the last row")
     journal.scripts.OnMouseWheel(journal, 1)
     assert(journal.offset == journal.maxOffset - 3)
@@ -2581,7 +2614,10 @@ do
     historyView.scripts.OnMouseWheel(historyView, -1)
     assert(historyView.entries[1].columns[1].text == "History 4")
     click(historyView.next)
-    historyView.scroll.scripts.OnValueChanged(historyView.scroll, 0)
+    assert(historyView.scroll.sliderValue == historyView.offset)
+    historyView.scroll:SetValue(0)
+    assert(historyView.entries[1].columns[1].text == "History 1")
+    historyView.scroll:SetValue(historyView.maxOffset)
     assert(historyView.offset == historyView.maxOffset and historyView.paging.text:find("/ 100", 1, true))
     assert(historyView.entries[historyView.capacity].columns[1].text == "History 100")
     assert(historyView.entries[1].columns[3].text == "—", "legacy records don't acquire inferred ranks")
