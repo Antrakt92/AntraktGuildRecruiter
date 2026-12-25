@@ -18,6 +18,13 @@ local function text(value, limit)
     return clean(value,'string') and #value > 0 and #value <= limit and not value:find('[%c\127]')
 end
 local function plain(value) return clean(value,'table') and getmetatable(value) == nil end
+local provider, getCatalog, records, byID = nil, nil, {}, {}
+local function sharedMethod(key)
+    if not provider or not rawequal(rawget(_G, "AntraktFonts"), provider) then return end
+    local method = rawget(provider, key)
+    if clean(method, "function") then return method end
+end
+
 local function supports(font, locale)
     local field = fields[locale]
     if not field then return false end
@@ -26,7 +33,11 @@ local function supports(font, locale)
             if font.region ~= locale then return false end
         elseif font.region == 'zhTW' then return false end
     end
-    return font[field] == true or (field == 'latin' and font.latinLocales and font.latinLocales[locale] == true)
+    if not font[field] and not (field == 'latin' and font.latinLocales and font.latinLocales[locale]) then return false end
+    local check = sharedMethod("SupportsLocale")
+    if not check then return true end
+    local ok, covered = pcall(check, font.id, locale)
+    return not ok or not clean(covered, "boolean") or covered
 end
 local function readCatalog(getCatalog)
     local catalog = getCatalog()
@@ -79,8 +90,6 @@ local function readCatalog(getCatalog)
     end
     return list, ids
 end
-local provider, getCatalog, records, byID = nil, nil, {}, {}
-
 function Fonts.Refresh()
     local current = rawget(_G, "AntraktFonts")
     if not plain(current) then current = nil end
@@ -114,4 +123,41 @@ function Fonts.List(locale)
         if supports(font, locale) then list[#list + 1] = font end
     end
     return list
+end
+
+function Fonts.PickerHint(locale)
+    local hint = sharedMethod("PickerHint")
+    if hint and sharedMethod("OpenPicker") then
+        local ok, message = pcall(hint, locale)
+        if ok and text(message, 256) then return message end
+    end
+end
+
+function Fonts.Compare(owner, onApplied)
+    local open = sharedMethod("OpenPicker")
+    if not open or not owner:IsVisible() then return false end
+    local locale = addon.Localization
+    local code, catalog = locale.Resolve(), byID
+    local items, allowed = {}, {}
+    for _, face in ipairs(locale.ListFonts()) do
+        items[#items + 1] = { path = face.path, favorite = locale.IsFontFavorite(face.id) }
+        allowed[face.id] = face.path
+    end
+    if #items == 0 then return false end
+    local _, size, flags = owner:GetFontString():GetFont()
+    local active
+    local ok, opened = pcall(open, {
+        owner = owner, locale = code, choices = items, selected = locale.GetFontChoice(), size = size, flags = flags,
+        onSelect = function(path, id)
+            if not active or not owner:IsVisible() or addon.RecruitmentWindow.InCombat()
+                or sharedMethod("OpenPicker") ~= open or catalog ~= byID or locale.Resolve() ~= code
+                or not text(id, 64) or not text(path, 256) or allowed[id] ~= path then return false end
+            if not locale.SetFontChoice(id) then return false end
+            active = false
+            onApplied()
+            return true
+        end,
+    })
+    active = ok and clean(opened, "boolean") and opened
+    return active
 end

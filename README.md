@@ -18,6 +18,7 @@ still loads and uses the game fonts.
 font to keep it near the top. Click outside either picker or press Escape to close it. An unavailable
 selection falls back to the automatic font without clearing the saved choice. When Antrakt UI Sans
 is available in the shared catalog, it also keeps mixed-language names and text readable.
+With a compatible Antrakt Fonts version, **Shift-click Font** to search and compare the available shared fonts.
 
 **Template set** selects the saved texts for recruitment whispers, General announcements, and welcomes. Each editor shows the active set and falls back to its built-in template when there is no saved text. **Auto** follows **Interface language**. The addon sends your own wording with placeholders filled in.
 
@@ -42,6 +43,8 @@ Use **Do not contact** beside a candidate or reply to exclude that player from r
 Для **World of Warcraft: Forever 1.60.1** распакуй папку `GuildWelcomeForever` из ZIP в `_forever_/Interface/AddOns/`. Если игра открыта, введи `/reload`. Команда `/grecruit` открывает настройки рекрутинга, `/gmanage` открывает управление гильдией.
 
 [История версий](CHANGELOG.md)
+
+Если установлена совместимая версия Antrakt Fonts, зажми **Shift** и нажми **Шрифт** в настройках, чтобы найти и сравнить доступные шрифты.
 
 **Язык интерфейса** меняет меню. **Набор шаблонов** выбирает сохранённые тексты лички, объявления и приветствия. Активный набор виден в каждом редакторе. Если своего текста в нём ещё нет, подставляется стандартный шаблон. В режиме **Авто** набор следует за языком интерфейса. Выбери набор вручную, если хочешь менять язык меню и продолжать отправлять тот же текст.
 
