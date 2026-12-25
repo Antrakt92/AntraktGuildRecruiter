@@ -2847,7 +2847,7 @@ local function build()
             local opening = activeMenu ~= menu
             dismissMenu()
             if not opening then return end
-            if open then open() end
+            if open and open(selector) then return end
             local level = math.max(panel:GetFrameLevel(), advanced:GetFrameLevel()) + 20
             local strata = panel:GetFrameStrata() or "DIALOG"
             menu:SetFrameStrata(strata)
@@ -2935,10 +2935,16 @@ local function build()
         panel.fontMenu = menu
 
         local rows, choices, offset = {}, {}, 0
-        local paintRows, populate, paintSelection
-        local selector = settingsSelector("Шрифт", y, menu, function()
+        local paintRows, populate, paintSelection, hideHint
+        local selector = settingsSelector("Шрифт", y, menu, function(owner)
+            hideHint(owner)
             Locale.RefreshFonts()
+            if IsShiftKeyDown and IsShiftKeyDown() and not combatLocked() and addon.Fonts
+                and addon.Fonts.Compare(owner, paintSelection) then return true end
             populate(true)
+        end)
+        hideHint = tooltip(selector, function()
+            if addon.Fonts then return addon.Fonts.PickerHint(Locale.Resolve()) end
         end)
         panel.fontChoice = selector
         paintSelection = function()

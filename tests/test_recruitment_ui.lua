@@ -654,6 +654,39 @@ if fullRuntime then
             assert(not locale.SetFontChoice("face-18"))
             equal(GuildWelcomeForeverDB.recruiterFont, "face-18")
             assert(locale.SetFontChoice("auto"))
+            do
+                local previousShift, shared = IsShiftKeyDown
+                IsShiftKeyDown = function() return true end
+                AntraktFonts.PickerHint = function(code) return code .. " Shift" end
+                AntraktFonts.OpenPicker = function(options) shared = options; return true end
+                AntraktFonts.SupportsLocale = function(id, code)
+                    if id == "face-4" and code == "enUS" then return false end
+                end
+                panel.fontChoice.scripts.OnEnter(panel.fontChoice)
+                equal(GuildRecruiterForeverTooltip.text, "enUS Shift")
+                click(panel.fontChoice)
+                equal(panel.fontMenu:IsShown(), false)
+                equal(shared.owner, panel.fontChoice)
+                equal(shared.locale, "enUS")
+                equal(GuildWelcomeForeverDB.recruiterFont, nil)
+                local offered = {}
+                for _, item in ipairs(shared.choices) do offered[item.path] = item end
+                assert(offered[base].favorite and offered[pack[1].path])
+                assert(not offered[pack[4].path] and not offered[unavailablePath])
+                assert(not shared.onSelect(pack[4].path, "face-4"))
+                assert(not shared.onSelect(pack[2].path, "face-1"))
+                assert(shared.onSelect(pack[1].path, "face-1"))
+                equal(GuildWelcomeForeverDB.recruiterFont, "face-1")
+                equal(panel.fontChoice:GetText(), "Face 1")
+                assert(not shared.onSelect(pack[2].path, "face-2"))
+                assert(locale.SetFontChoice("auto"))
+                AntraktFonts.OpenPicker = function() error("unavailable") end
+                click(panel.fontChoice)
+                assert(panel.fontMenu:IsShown())
+                catcher.scripts.OnMouseDown(catcher, "LeftButton")
+                AntraktFonts.PickerHint, AntraktFonts.OpenPicker, AntraktFonts.SupportsLocale = nil, nil, nil
+                IsShiftKeyDown = previousShift
+            end
             click(panel.fontChoice)
             local fontRow
             for _, row in ipairs(frames) do
