@@ -1716,7 +1716,8 @@ local function toggleSession()
     local session = sessionFromSettings(settings, guild)
     state.session = session
     model:RecordSessionStart(timestamp)
-    loadSettings()
+    -- Disabled announcements are not committed when starting recruitment.
+    loadSettings(not announcementEnabled and publicTemplate or nil, publicLocale)
     if state.session ~= session then return end
     local missingChannel = model:AnnouncementRemaining(timestamp, elapsed) == 0 and not generalChannel()
     if state.session ~= session then return end
@@ -2049,7 +2050,7 @@ local function loadMessageEditors(model, locale)
     return ownsEditors()
 end
 
-loadSettings = function()
+loadSettings = function(publicDraft, draftLocale)
     local settings, model = state.settings, state.model
     local perRound, delay, localZone = savedOptions(settings)
     state.loadingSettings = true
@@ -2078,7 +2079,7 @@ loadSettings = function()
     end
     local locale = Locale.MessageLocale()
     panel.announcementLocale = locale
-    panel.whisperDrafts[locale], panel.announcementDrafts[locale] = nil, nil
+    panel.whisperDrafts[locale], panel.announcementDrafts[locale] = nil, locale == draftLocale and publicDraft or nil
     loadMessageEditors(model, locale)
     if state.model == model then state.loadingSettings = nil end
 end

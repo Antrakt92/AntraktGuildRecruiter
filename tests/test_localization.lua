@@ -199,4 +199,69 @@ do
     equal(Locale.MessageLocale(), "koKR")
 end
 
+do
+    local isolated, picker, ready = {}, nil, false
+    isolated.RecruitmentWindow = { InCombat = function() return false end }
+    local face = {
+        file = "Test.ttf", path = "Interface\\AddOns\\AntraktFonts\\fonts\\Test.ttf",
+        id = "test", name = "Test", sha256 = string.rep("a", 64),
+        latin = true, cyrillic = true, hangul = false, hans = false, hant = false, japanese = false,
+    }
+    available[face.path] = true
+    GuildWelcomeForeverDB = { recruiterFont = face.id }
+    CreateFont = function() return font(true) end
+    local reads = 0
+    AntraktFonts = {
+        GetCatalog = function()
+            reads = reads + 1
+            if reads == 1 then isolated.Fonts.Refresh() end
+            if not ready then error("provider not ready") end
+            return { formatMajor = 1, catalogRevision = string.rep("a", 64), fonts = { face } }
+        end,
+        OpenPicker = function(options) picker = options return true end,
+    }
+    assert(loadfile(root .. "/RecruiterFonts.lua"))("GuildWelcomeForever", isolated)
+    assert(loadfile(root .. "/Localization.lua"))("GuildWelcomeForever", isolated)
+    equal(reads, 1)
+    local locale, label = isolated.Localization, font()
+    locale.Font(label, 14)
+    equal(locale.EffectiveFontChoice(), "auto")
+    ready = true
+    locale.RefreshFonts()
+    equal(locale.EffectiveFontChoice(), face.id)
+    equal(label.path, (face.path:gsub("\\", "/")))
+    assert(locale.SetFontChoice("auto"))
+
+    local owner = { GetFontString = function() return label end }
+    local count = 0
+    local function applied() count = count + 1 end
+    local function compare() return isolated.Fonts.Compare(owner, applied) end
+    for _, unavailable in ipairs({ function() error("unknown") end, function() return {} end }) do
+        owner.IsVisible = unavailable
+        assert(not compare() and not picker)
+    end
+    owner.IsVisible = function() return true end
+    assert(compare())
+    local obsolete = picker
+    assert(compare())
+    assert(not obsolete.onSelect(face.path, face.id))
+    equal(GuildWelcomeForeverDB.recruiterFont, nil)
+
+    function owner:IsVisible()
+        self.IsVisible = function() return true end
+        picker.onSelect(face.path, face.id)
+        return true
+    end
+    local setFont = label.SetFont
+    function label:SetFont(...)
+        self.SetFont = setFont
+        picker.onSelect(face.path, face.id)
+        return setFont(self, ...)
+    end
+    assert(picker.onSelect(face.path, face.id))
+    equal(count, 1)
+    equal(locale.EffectiveFontChoice(), face.id)
+    assert(not picker.onSelect(face.path, face.id))
+end
+
 print("Localization: live language, catalog samples and script font fallback passed")

@@ -239,7 +239,8 @@ local function inactiveHours(info)
             ((year + 1) * 366 + month * 31) * 24 + remaining
     end
     if month > 0 then return month * 28 * 24 + remaining, (month + 1) * 31 * 24 + remaining end
-    if date > 0 then return remaining, (date + 1) * 24 end
+    -- A reported 24 hours carries into the next day. Keep the upper bound exclusive.
+    if date > 0 then return remaining, math.max(remaining + 1, (date + 1) * 24) end
     if hour > 0 then return hour, hour + 1 end
     if rawYear ~= nil then return 0, 1 end
 end
@@ -864,7 +865,7 @@ local function displayedRosterSort()
     if not classFilter then return "name", false end
 end
 
-function listView.rosterQuery(frame)
+function listView.searchQuery(frame)
     local text = readable(call(frame.search.GetText, frame.search), "string")
     if not text then return false end
     local query = text:match("^%s*(.-)%s*$")
@@ -875,7 +876,7 @@ local function filterRows(permissions, statistics)
     local rows, promotionCount, inactiveCount = {}, 0, 0
     local checkedRoster = roster
     if not checkedRoster then return rows, promotionCount, inactiveCount end
-    local query = listView.rosterQuery(panel)
+    local query = listView.searchQuery(panel)
     local ownedProfile, now = profile, timestamp()
     if roster ~= checkedRoster or profile ~= ownedProfile then return end
     local days = ownedProfile.newcomerDays
@@ -1234,7 +1235,7 @@ end
 function listView.samePressedView(pressed)
     local owner = pressed.owner
     if panel ~= owner then return false end
-    local query = listView.rosterQuery(owner)
+    local query = listView.searchQuery(owner)
     local sort, descending = displayedRosterSort()
     return panel == owner and query == pressed.query and filter == pressed.filter and activityFilter == pressed.activity
         and classFilter == pressed.class and classLevelFilter == pressed.levels
@@ -1967,8 +1968,7 @@ do
             historyOffset = 0
         end
         for action, button in pairs(frame.actions) do button:SetEnabled(action ~= (frame.action or "Все")) end
-        local query = (readable(call(frame.search.GetText, frame.search), "string") or ""):match("^%s*(.-)%s*$")
-        local queryKey = Model.NameKey(query)
+        local query = listView.searchQuery(frame)
         if not ownsRender() then return end
         local records = {}
         for index = 1, math.min(#entries, historyLimit) do
@@ -1976,9 +1976,9 @@ do
             if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= ""
                 and type(entry.action) == "string" and integer(entry.at, 1, 9007199254740991)
                 and (not frame.action or frame.action == entry.action) then
-                local nameKey = queryKey and Model.NameKey(entry.name)
+                local nameKey = query and query ~= "" and Model.NameKey(entry.name)
                 if not ownsRender() then return end
-                if query == "" or (nameKey and nameKey:find(queryKey, 1, true)) then records[#records + 1] = entry end
+                if query == "" or (nameKey and nameKey:find(query, 1, true)) then records[#records + 1] = entry end
             end
         end
         frame.offset = historyOffset
@@ -2566,7 +2566,7 @@ renderClasses = function()
     local denominator = statistics.complete and total or nil
     local levelDenominator = statistics.unknownLevel == 0 and denominator or nil
     local narrowed = range.minimum > 1 or range.maximum < Statistics.MaxLevel
-    frame.resetLevels:SetShown(hasLevels and narrowed)
+    frame.resetLevels:SetShown(hasMembers and narrowed)
     local classDenominator = denominator
     local rangeSummary = ""
     if narrowed then
@@ -3212,7 +3212,7 @@ local function build(readOnly)
                 self.pressed = nil
                 local member = row.member
                 if mouseButton ~= "LeftButton" or not member or frame ~= panel then return end
-                local query = listView.rosterQuery(frame)
+                local query = listView.searchQuery(frame)
                 if not query or frame ~= panel or row.member ~= member then return end
                 local sort, descending = displayedRosterSort()
                 self.pressed = {

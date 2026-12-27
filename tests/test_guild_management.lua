@@ -620,6 +620,17 @@ assert(panel.historyView.paging.text == "1–1 / 1" and not panel.historyView.en
 panel.historyView.search:SetText("неизвестный")
 panel.historyView.search.scripts.OnTextChanged()
 assert(panel.historyView.empty:IsShown() and not panel.historyView.entries[1]:IsShown())
+do
+    local search = panel.historyView.search
+    for _, read in ipairs({ function() return secret end, function() error("unknown query") end }) do
+        search.GetText = read
+        search.scripts.OnTextChanged()
+        assert(not panel.historyView.entries[1]:IsShown(), "an unreadable query must not match unrelated history rows")
+    end
+    search.GetText = nil
+    search.scripts.OnTextChanged()
+    assert(panel.historyView.empty:IsShown())
+end
 panel.historyView.search:SetText("СТАРЫЙ")
 panel.historyView.search.scripts.OnTextChanged()
 assert(panel.historyView.entries[1].columns[1].text == member.name)
@@ -1848,6 +1859,14 @@ do
     click(activity.presets[1])
     assert(activity.counts[1].value.text == "2" and activity.counts[2].value.text == "1"
         and activity.counts[3].value.text == "1")
+    member.lastOnlineHour = 24
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    assert(activity.counts[2].value.text == "1", "one day and 24 hours must not fall into unknown activity")
+    click(activity.presets[2])
+    assert(activity.counts[2].value.text == "1", "day carry remains inactive at exactly two days")
+    member.lastOnlineHour = 0
+    emit("CLUB_MEMBER_UPDATED", clubId, 2)
+    click(activity.presets[1])
     assert(activity.counts[1].share.text == "50.0%" and activity.counts[2].share.text == "25.0%"
         and activity.counts[3].share.text == "25.0%")
     assert(activity.segments[1].width + activity.segments[2].width + activity.segments[3].width == activity.width)
@@ -1946,6 +1965,18 @@ do
         down = false
         range.scripts.OnMouseUp(range, "LeftButton")
         assert(not range.scripts.OnUpdate)
+    end
+
+    do
+        click(stats.levelEntries[1])
+        local levels = {}
+        for i, row in ipairs(members) do levels[i], row.level = row.level, secret end
+        emit("GUILD_ROSTER_UPDATE")
+        assert(stats.emptyClasses:IsShown() and stats.resetLevels:IsShown(), "a narrowed range can be reset if all levels become unknown")
+        click(stats.resetLevels)
+        assert(first.total.text == "2" and second.total.text == "2")
+        for i, row in ipairs(members) do row.level = levels[i] end
+        emit("GUILD_ROSTER_UPDATE")
     end
 
     local height, rosterRequests = stats.height, requests
