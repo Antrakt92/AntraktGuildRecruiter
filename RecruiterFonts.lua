@@ -19,6 +19,7 @@ local function text(value, limit)
 end
 local function plain(value) return clean(value,'table') and getmetatable(value) == nil end
 local provider, getCatalog, records, byID = nil, nil, {}, {}
+local comparison, loading
 local function sharedMethod(key)
     if not provider or not rawequal(rawget(_G, "AntraktFonts"), provider) then return end
     local method = rawget(provider, key)
@@ -95,12 +96,22 @@ function Fonts.Refresh()
     if not plain(current) then current = nil end
     local getter = current and rawget(current, "GetCatalog")
     if not clean(getter, "function") then getter = nil end
-    if current == provider and getter == getCatalog then return false end
+    comparison = nil
+    local unchanged = current == provider and getter == getCatalog
+    -- A provider that failed during loading can recover without replacing its getter.
+    if unchanged and (not getter or loading or #records > 0) then return false end
     provider, getCatalog = current, getter
-    records, byID = {}, {}
+    records, byID, loading = {}, {}, getter ~= nil
     if getter then
+        local request = byID
         local ok, list, index = pcall(readCatalog, getter)
-        if ok and list then records, byID = list, index end
+        if byID ~= request then return false end
+        loading = false
+        if ok and list then
+            records, byID = list, index
+        elseif unchanged then
+            return false
+        end
     end
     return true
 end
@@ -133,9 +144,16 @@ function Fonts.PickerHint(locale)
     end
 end
 
+local function visible(owner)
+    local ok, shown = pcall(owner.IsVisible, owner)
+    return ok and clean(shown, "boolean") and shown
+end
+
 function Fonts.Compare(owner, onApplied)
+    local token = {}
+    comparison = token
     local open = sharedMethod("OpenPicker")
-    if not open or not owner:IsVisible() then return false end
+    if not open or not visible(owner) then return false end
     local locale = addon.Localization
     local code, catalog = locale.Resolve(), byID
     local items, allowed = {}, {}
@@ -149,15 +167,17 @@ function Fonts.Compare(owner, onApplied)
     local ok, opened = pcall(open, {
         owner = owner, locale = code, choices = items, selected = locale.GetFontChoice(), size = size, flags = flags,
         onSelect = function(path, id)
-            if not active or not owner:IsVisible() or addon.RecruitmentWindow.InCombat()
-                or sharedMethod("OpenPicker") ~= open or catalog ~= byID or locale.Resolve() ~= code
-                or not text(id, 64) or not text(path, 256) or allowed[id] ~= path then return false end
-            if not locale.SetFontChoice(id) then return false end
+            if not active or comparison ~= token or not text(id, 64) or not text(path, 256)
+                or allowed[id] ~= path then return false end
+            -- Visibility checks and font changes can both re-enter this callback.
             active = false
+            if not visible(owner) or addon.RecruitmentWindow.InCombat() or sharedMethod("OpenPicker") ~= open
+                or catalog ~= byID or locale.Resolve() ~= code or comparison ~= token
+                or not locale.SetFontChoice(id) then return false end
             onApplied()
             return true
         end,
     })
-    active = ok and clean(opened, "boolean") and opened
+    active = comparison == token and ok and clean(opened, "boolean") and opened
     return active
 end
