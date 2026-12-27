@@ -526,8 +526,10 @@ local function announcementReplyAge(settings, now, elapsed)
         return elapsed - confirmation.elapsed
     end
     local logicalAge = now - savedAt
-    if not timestamp(settings.lastConfirmedAnnouncementLocalAt) then return logicalAge end
-    local localAge = localAnnouncementAge(settings.lastConfirmedAnnouncementLocalAt)
+    local localAt = settings.lastConfirmedAnnouncementLocalAt
+    if isSecret(localAt) then return end
+    if localAt == nil then return logicalAge end
+    local localAge = localAnnouncementAge(localAt)
     if not localAge then return end
     -- After reload, corroborate the local clock with the confirmed or corrected server timeline.
     if math.abs(logicalAge - localAge) <= ANNOUNCEMENT_CLOCK_TOLERANCE then
@@ -917,6 +919,10 @@ local function closeBlockedReply(entry)
     end
 end
 
+local function invalidFlag(value)
+    return isSecret(value) or (value ~= nil and type(value) ~= "boolean")
+end
+
 local function discardInvalidResponse(entry, oldKey, key, now, localNow)
     local manuallyQueued = entry.manualReply == true
     entry.manualReply = nil
@@ -934,14 +940,18 @@ local function discardInvalidResponse(entry, oldKey, key, now, localNow)
             local message, token = normalizedReply(entry.message)
             local publicConsent = explicitInviteReplies[token]
                 or (shortAnnouncementReplies[token] and entry.shortAnnouncementConsent == true)
-            if isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or entry.inviteAttempted == true) then
+            local unknown = invalidFlag(entry.inviteAttempted)
+            local attempted = not unknown and entry.inviteAttempted == true
+            local uncertain = unknown or invalidFlag(entry.inviteAttemptUncertain) or entry.inviteAttemptUncertain == true
+            if isAffirmativeReply(token) and (entry.source ~= "announcement" or publicConsent or attempted) then
                 entry.message = message
-                entry.inviteAttempted = entry.inviteAttempted == true and true or nil
-                entry.inviteAttemptUncertain = entry.inviteAttempted and entry.inviteAttemptUncertain == true or nil
+                -- Keep uncertain attempts for review without scheduling a second invitation.
+                entry.inviteAttempted = (attempted or uncertain) and true or nil
+                entry.inviteAttemptUncertain = uncertain or nil
                 return
             end
             -- Keep an already attempted legacy invite closed when its review text is no longer eligible.
-            if manuallyQueued and entry.inviteAttempted == true then
+            if manuallyQueued and attempted then
                 entry.status, entry.message = "dismissed", nil
                 entry.inviteAttempted, entry.inviteAttemptUncertain = nil, nil
                 return
@@ -998,7 +1008,11 @@ local function migrateHistory(history, now, localNow)
         if not key or not timestamp(entry.contactedAt) then
             history[oldKey] = nil
         else
-            entry.awaitingEcho = entry.awaitingEcho == true and true or nil
+            -- Whispers omit the source. Keep an ambiguous contact on hold
+            -- without treating it as proof of a private conversation.
+            local source, awaiting = entry.source, entry.awaitingEcho
+            local unknown = isSecret(source) or (source ~= nil and source ~= "announcement")
+            entry.awaitingEcho = (unknown or invalidFlag(awaiting) or awaiting == true) and true or nil
             if entry.awaitingEcho then
                 clearReply(entry)
             else
@@ -1364,7 +1378,9 @@ end
 
 -- After reload neither saved wall clock alone may extend a consent window.
 local function withinLocalWindow(localNow, localAt, lifetime)
-    if not timestamp(localAt) then return true end
+    if isSecret(localAt) then return false end
+    if localAt == nil then return true end
+    if not timestamp(localAt) then return false end
     return localNow and localNow >= localAt and localNow - localAt < lifetime
 end
 
@@ -1481,7 +1497,10 @@ function Model:NextInviteName(now, lifetime, elapsed)
     for _, entry in pairs(self.replies) do
         local receipt = timestamp(elapsed) and replyReceiptClocks[entry]
         local age = receiptAge(now, entry.time, elapsed, receipt)
-        local localFresh = receipt or withinLocalWindow(localNow, entry.replyLocalAt, lifetime)
+        -- A late reply can be fresh, but a damaged contact clock cannot establish consent.
+        local contact = entry.contactedLocalAt
+        local localFresh = receipt or (not isSecret(contact) and (contact == nil or timestamp(contact))
+            and withinLocalWindow(localNow, entry.replyLocalAt, lifetime))
         if not entry.inviteAttempted and age >= 0 and age < lifetime and localFresh
             and (not oldest or replyBefore(entry, age, oldest, oldestAge)) then
             oldest, oldestAge = entry, age

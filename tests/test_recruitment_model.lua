@@ -1991,4 +1991,40 @@ do
     time = originalTime
 end
 
+do
+    local previousTime = time
+    time = function() return now + 1 end
+    for _, bad in ipairs({ "bad", {}, -1, math.huge, secretValue }) do
+        for _, field in ipairs({ "source", "awaitingEcho", "contactedLocalAt" }) do
+            local entry = { name = "Recipient", contactedAt = now, [field] = bad }
+            local profile = Model.New({ history = { recipient = entry } })
+            equal(profile:RecordReply("Recipient", "+", now + 1), nil, field .. " cannot prove private consent")
+            assert(not profile:CanContactKey("recipient", now + 1), "retain repeat hold on malformed receipt")
+        end
+        local public = Model.New({ lastConfirmedAnnouncementAt = now, lastConfirmedAnnouncementLocalAt = bad,
+            lastAnnouncementAcceptsShortReplies = true })
+        equal(public:RecordReply("Recipient", "+", now + 1, true), nil, "invalid local confirmation is not legacy")
+        for _, field in ipairs({ "contactedLocalAt", "replyLocalAt", "inviteAttempted" }) do
+            local entry = { name = "Recipient", contactedAt = now, time = now, message = "yes",
+                status = "pending", [field] = bad }
+            local profile = Model.New({ history = { recipient = entry } })
+            equal(profile:NextInviteName(now + 1, 1800), nil, field .. " cannot authorize an automatic retry")
+            equal(profile:GetReplyCount(now + 1), 1, "preserve valid text for manual review")
+        end
+    end
+    for _, uncertain in ipairs({ true, "bad", secretValue }) do
+        local entry = { name = "Recipient", contactedAt = now, time = now, message = "yes",
+            status = "pending", inviteAttemptUncertain = uncertain }
+        for reload = 1, 2 do
+            local profile = Model.New({ history = { recipient = entry } })
+            equal(profile:NextInviteName(now + reload, 1800), nil, "orphaned uncertainty cannot authorize a retry")
+            assert(profile:GetReplies(now + reload)[1].inviteAttemptUncertain)
+        end
+    end
+    local legacy = Model.New({ history = { recipient = { name = "Recipient", contactedAt = now, awaitingEcho = false } } })
+    assert(legacy:RecordReply("Recipient", "+", now + 1))
+    equal(legacy:NextInviteName(now + 1, 1800), "Recipient", "missing optional legacy fields remain valid")
+    time = previousTime
+end
+
 print("RecruitmentModel: template, Unicode names, candidate filters, replies and SavedVariables assertions passed")
