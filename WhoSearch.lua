@@ -98,12 +98,15 @@ local function socialOrigin()
 end
 
 local function isVisible(frame)
-    local visible = frame and frame:IsVisible()
-    return readable(visible, "boolean") and visible
+    if not frame then return false end
+    local ok, visible = pcall(frame.IsVisible, frame)
+    if ok and readable(visible, "boolean") then return visible end
+    return nil
 end
 
 function who:IsWindowOpen()
-    return isVisible(LFGParentFrame) or isVisible(LFGWhoListFrame) or isVisible(WhoFrame)
+    -- Background search can claim the shared buffer only when all panes are known to be closed.
+    return isVisible(LFGParentFrame) ~= false or isVisible(LFGWhoListFrame) ~= false or isVisible(WhoFrame) ~= false
 end
 
 local function watchBackgroundPanel(request)
@@ -198,7 +201,7 @@ local function hideBackgroundPanel(request)
         request.openedPanel = panel
         return
     end
-    return pcall(HideUIPanel, panel) and not isVisible(panel)
+    return pcall(HideUIPanel, panel) and isVisible(panel) == false
 end
 
 local function describeMismatch(request, isNative)

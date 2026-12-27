@@ -1131,12 +1131,26 @@ do
     advance(0)
     advance(13)
     local before = #requests
-    local visible = true
-    WhoFrame = { IsVisible = function() return visible end }
+    WhoFrame = { IsVisible = function() return true end }
     assert(search:IsWindowOpen(), "a visible classic Who panel occupies the shared result buffer")
     assert(not search:Search("20-30", callback, true))
     assert(#requests == before, "background recruitment must not overwrite the visible native Who panel")
-    visible = false
+    for _, unavailable in ipairs({ function() return secret end, function() error("visibility unavailable") end }) do
+        WhoFrame.IsVisible = unavailable
+        assert(search:IsWindowOpen(), "unknown visibility must not authorize use of the shared result buffer")
+        assert(not search:Search("20-30", callback, true) and #requests == before)
+        local reads = 0
+        WhoFrame.IsVisible = function()
+            reads = reads + 1
+            if reads == 2 then return unavailable() end
+            return false
+        end
+        assert(not search:Search("20-30", callback, true))
+        advance(0)
+        assert(reads == 2 and #requests == before and not route,
+            "a failed final visibility check must release the route without dispatch")
+    end
+    WhoFrame.IsVisible = function() return false end
     assert(search:Search("20-30", callback, true) and #requests == before + 1)
     WhoFrame = nil
 end
