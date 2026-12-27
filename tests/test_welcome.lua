@@ -1833,4 +1833,52 @@ do
     assert(not panel.prepare.enabled)
 end
 
+do
+    local join = "Игрок Transient Member вступил в гильдию."
+    local leave = "Игрок Transient Member покинул гильдию."
+    for index, state in ipairs({ "waiting", "skipped", "pending", "different club" }) do
+        guild, guildClubID, memberName = "Transient Guild", 1090 + index, nil
+        local club, readName = guildClubID, GetGuildInfo
+        event("PLAYER_GUILD_UPDATE")
+        if state == "pending" then
+            event("CLUB_MEMBER_ADDED", club, 51)
+        else
+            event("CHAT_MSG_SYSTEM", join)
+            if state == "skipped" then panel.skip:OnClick() end
+        end
+        if state == "different club" then guildClubID = 1100 end
+        GetGuildInfo = function() return nil end
+        event("CHAT_MSG_SYSTEM", leave)
+        GetGuildInfo, guildClubID = readName, club
+        event("PLAYER_GUILD_UPDATE")
+        if state == "pending" then
+            memberName = "Transient Member"
+            timers[#timers]()
+        elseif state == "skipped" then
+            event("CHAT_MSG_SYSTEM", join)
+        end
+        assert(panel.prepare.enabled == (state == "skipped" or state == "different club"),
+            "departure with missing guild name and verified club: " .. state)
+    end
+end
+
+for index, missingReads in ipairs({ 0, 1, 2 }) do
+    guild, guildClubID, memberName = "Loading Guild", nil, nil
+    local club, readName = 1100 + index, GetGuildInfo
+    event("PLAYER_GUILD_UPDATE")
+    local before = #timers
+    event("CLUB_MEMBER_ADDED", club, 52)
+    equal(#timers, before + 1)
+    guildClubID = club
+    GetGuildInfo = function()
+        if missingReads == 0 then return guild end
+        missingReads = missingReads - 1
+    end
+    event("CHAT_MSG_SYSTEM", "Игрок Transient Member покинул гильдию.")
+    GetGuildInfo = readName
+    memberName = "Transient Member"
+    timers[before + 1]()
+    assert(not panel.prepare.enabled, "the first valid club read can be the system departure")
+end
+
 io.write("GuildWelcomeForever: all integration assertions passed\n")
