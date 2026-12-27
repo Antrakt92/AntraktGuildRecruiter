@@ -1,5 +1,18 @@
 # Antrakt Guild Recruiter changelog
 
+## 1.18.0 — 2026-12-27
+
+- Shift-click **Font** in recruitment settings to search and compare fonts with a compatible version of Antrakt Fonts. A regular click still opens the quick list.
+- The font list recovers if the catalog is temporarily unavailable. Reopening the picker prevents an old selection from overriding your new choice.
+- Starting recruitment with General announcements turned off keeps your unsaved announcement in the editor. Click **Save** to keep it for later.
+- Replies such as “Thanks, but no” and “Спасибо, но нет!” now clear pending requests. Questions about raids and replies such as “Я не против” leave them open.
+- After a reload, muted reply alerts stay muted. Damaged settings no longer turn on General posts or restart recruitment with unintended search or pacing settings.
+- Incomplete contact records and uncertain invitation attempts no longer put players back in line for another invite. Valid replies remain available for manual review when their timestamps are unreliable.
+- Background searches pause if the addon cannot tell whether the search panel is open. If a zone check fails before a whisper goes out, the player remains eligible for contact.
+- If someone leaves and rejoins, a click on their old roster entry can no longer change their rank or remove them. History also ignores confirmations from a different membership.
+- Welcome tracking now clears departed members even while the guild name is loading.
+- Fixed offline time calculations when the game reports 24 hours alongside a day count. You can reset the level filter even when member levels are unavailable. History no longer shows every entry when it cannot read the search field.
+
 ## 1.17.6 — 2026-12-20
 
 - If someone changes their mind, replies such as “No thank you”, “I'm not interested” and “Нет, спс” now clear their pending invite request. Questions and comments about unrelated topics leave it open.
