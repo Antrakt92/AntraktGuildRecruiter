@@ -60,7 +60,9 @@ local function cleanString(value)
 end
 
 local function currentZone()
-    return GetRealZoneText and cleanString(GetRealZoneText())
+    if not GetRealZoneText then return end
+    local ok, zone = pcall(GetRealZoneText)
+    if ok then return cleanString(zone) end
 end
 
 local function now()
@@ -219,29 +221,40 @@ local function validLevels(low, high)
     return low and high and low % 1 == 0 and high % 1 == 0 and low >= 1 and high <= maxLevel and low <= high
 end
 
+-- Keep missing legacy settings distinct from malformed values. Only missing
+-- fields may use defaults when resuming automatically.
+local function savedNumber(value, digits)
+    if isSecret(value) then return false end
+    if value == nil or type(value) == "number" then return value end
+    return Window.Decimal(value, digits) or false
+end
+
 local function savedLevels(settings)
-    local low, high = settings.minimum, settings.maximum
-    if isSecret(low) or isSecret(high) then return 1, 30, false end
-    if low == nil and high == nil then return 1, 30, true end
-    if type(low) ~= "number" then low = Window.Decimal(low, 2) end
-    if type(high) ~= "number" then high = Window.Decimal(high, 2) end
-    if validLevels(low, high) then
-        return low, high, true
-    end
-    return 1, 30, false
+    local low, high = savedNumber(settings.minimum, 2), savedNumber(settings.maximum, 2)
+    if validLevels(low, high) then return low, high, true end
+    return 1, 30, low == nil and high == nil
+end
+
+local function savedOptions(settings)
+    local count, seconds = savedNumber(settings.perRound, 1), savedNumber(settings.delay, 2)
+    local perRound, delay = Session.Pacing(count, seconds)
+    local zone = settings.localZone
+    if isSecret(zone) or (zone ~= nil and type(zone) ~= "boolean") then return perRound, delay, false, false end
+    local valid = (count == nil or count == perRound) and (seconds == nil or seconds == delay)
+    return perRound, delay, zone == true, valid
 end
 
 local function sessionFromSettings(settings, guild)
     local session = Session.New()
     if not guild or settings.recruitmentActive ~= true then return session end
     local low, high, valid = savedLevels(settings)
-    if not valid then
+    local perRound, delay, localZone, validOptions = savedOptions(settings)
+    if not valid or not validOptions then
         settings.recruitmentActive = false
         return session
     end
-    local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
     session.options = {
-        minimum = low, maximum = high, localZone = settings.localZone == true,
+        minimum = low, maximum = high, localZone = localZone,
         perRound = perRound, delay = delay, inviteOnReply = settings.inviteOnReply == true,
     }
     session:SetRunning(true)
@@ -2038,7 +2051,7 @@ end
 
 loadSettings = function()
     local settings, model = state.settings, state.model
-    local perRound, delay = Session.Pacing(settings.perRound, settings.delay)
+    local perRound, delay, localZone = savedOptions(settings)
     state.loadingSettings = true
     local function update(control, setter, value)
         setter(control, value)
@@ -2047,7 +2060,7 @@ loadSettings = function()
     local low, high = savedLevels(settings)
     if not update(panel.minimum, panel.minimum.SetText, tostring(low))
         or not update(panel.maximum, panel.maximum.SetText, tostring(high))
-        or not update(panel.zone, panel.zone.SetChecked, settings.localZone == true)
+        or not update(panel.zone, panel.zone.SetChecked, localZone)
         or not update(panel.perRound, panel.perRound.SetText, tostring(perRound))
         or not update(panel.delay, panel.delay.SetText, tostring(delay))
         or not update(panel.autoInvite, panel.autoInvite.SetChecked, settings.inviteOnReply == true)
@@ -3913,7 +3926,7 @@ events:SetScript("OnEvent", function(_, event, rawMessage, rawName, ...)
                 if state.model ~= model or state.session ~= session then return end
             end
             display(L("Новый отклик от ") .. reply.name .. ".")
-            if not forever or state.settings.inviteOnReply then
+            if not forever or state.settings.inviteOnReply == true then
                 print(L("|cffffd100Рекрутер:|r ") .. reply.name .. L(" хочет вступить. Открой «Ответы»."))
                 local sound = SOUNDKIT and SOUNDKIT.IG_PLAYER_INVITE
                 if forever and type(PlaySound) == "function" and not isSecret(sound) and type(sound) == "number" then

@@ -224,6 +224,8 @@ local function currentGuild()
         guildAvailable = false
         cancelDraft()
         if guildRevision == revision then cancelQuickDraft() end
+        -- Departures can still be attributed to a verified club while its name is loading.
+        if guildRevision == revision and member == true then return nil, club end
         return nil
     end
     local ownerClub, available = name and club or nil, name ~= nil
@@ -401,7 +403,13 @@ local function addNewcomer(value, pending, systemJoin)
     return true
 end
 
-local function discardDeparted(key, memberID)
+local function departureContext()
+    local owner, club = currentGuild()
+    if owner then return queue, guildClub end
+    if club then return club == guildClub and queue or pendingClubEvents[club], club end
+end
+
+local function discardDeparted(key, memberID, club, ownerQueue)
     -- Only lookups already in flight can refer to the membership that just ended.
     if key then
         local function invalidate(lookups)
@@ -410,8 +418,10 @@ local function discardDeparted(key, memberID)
                 lookup.departed[key] = true
             end
         end
+        if club and pendingClubEvents[club] then invalidate(pendingClubEvents[club]) end
+        -- Pending lookups may precede the new guild's active queue.
+        if queue ~= ownerQueue then return end
         invalidate(systemJoins)
-        if guildClub and pendingClubEvents[guildClub] then invalidate(pendingClubEvents[guildClub]) end
     end
     local entry, list, index, first = findMembership(key, memberID)
     if entry == false and #recent > 0 then
@@ -851,12 +861,15 @@ events:SetScript("OnEvent", function(_, event, first, second, ...)
             addNewcomer(joined, nil, lookup)
             systemJoins[lookup] = nil
         elseif left then
-            local owner = currentGuild()
-            if not owner then return end
-            local ownerClub, ownerQueue = guildClub, queue
+            local ownerQueue, ownerClub = departureContext()
+            if not ownerQueue then return end
             local name = characterName(left)
             local key = model and model.NameKey(name) or name
-            if ownsNewcomerQueue(owner, ownerClub, ownerQueue) then discardDeparted(key) end
+            local currentQueue, club = departureContext()
+            -- The pending club can become the active guild during the name lookup.
+            if key and club == ownerClub and (currentQueue == ownerQueue or pendingClubEvents[club] == ownerQueue) then
+                discardDeparted(key, nil, club, ownerQueue)
+            end
         else
             local invited = guildInvite and characterName(message:match(guildInvite))
             if invited and addon.OnGuildInviteConfirmed then

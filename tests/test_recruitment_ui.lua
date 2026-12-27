@@ -2825,6 +2825,30 @@ do
     end
 end
 
+do
+    for index, sample in ipairs({
+        { "delay", 4 }, { "delay", "1e1" }, { "delay", 61 }, { "delay", 6.5 },
+        { "perRound", 0 }, { "perRound", 6 }, { "perRound", false },
+        { "localZone", "true" }, { "localZone", 1 },
+    }) do
+        guild = "Invalid pacing " .. index
+        local profile = { recruitmentActive = true, minimum = 20, maximum = 30, announcementEnabled = false }
+        profile[sample[1]] = sample[2]
+        saved[guild] = profile
+        emit("PLAYER_GUILD_UPDATE")
+        equal(panel.sessionToggle.text, "Старт", "invalid " .. sample[1] .. " must not auto-start with broader defaults")
+        equal(profile.recruitmentActive, false)
+        equal(profile[sample[1]], sample[2])
+    end
+end
+
+guild = "Legacy pacing"
+saved[guild] = { recruitmentActive = true, perRound = "2", delay = "45", localZone = true, announcementEnabled = false }
+emit("PLAYER_GUILD_UPDATE")
+equal(panel.sessionToggle.text, "Стоп")
+equal(panel.perRound:GetText(), "2")
+equal(panel.delay:GetText(), "45")
+
 guild = "Legacy levels"
 saved[guild] = { recruitmentActive = true, minimum = "09", maximum = "60", announcementEnabled = false }
 emit("PLAYER_GUILD_UPDATE")
@@ -3977,28 +4001,33 @@ do
     assert(#announcements == posted and not profile.lastAnnouncementAt,
         "new lockdown during General lookup cannot send or reserve the interval")
 end
-do
+for index, failure in ipairs({ "lock", "error", "restricted" }) do
     local name = "Candidate In Zone During Lock"
     local profile = { announcementEnabled = false, recruitmentActive = true, localZone = true }
-    byClub["12076"] = profile
-    guild, clubID, chatLocked, activeEdit = "Local Candidate Chat Lock", 12076, false, nil
+    guild, clubID, chatLocked, activeEdit = "Local Candidate " .. failure, 12180 + index, false, nil
+    byClub[tostring(clubID)] = profile
     zone = "Zone Before Lock Change"
     emit("PLAYER_GUILD_UPDATE")
     advance(20)
     worldClick()
     searchCallback({ { name = name, guild = "", level = 15 } }, nil, 1)
     local key, sent = addon.RecruitmentModel.NameKey(name), #contacts
-    local read = GetRealZoneText
+    local read, exercised = GetRealZoneText, false
     GetRealZoneText = function()
         local entry = profile.history[key]
-        if entry and entry.awaitingEcho then chatLocked = true end
+        if entry and entry.awaitingEcho then
+            exercised = true
+            if failure == "error" then error("zone unavailable") end
+            if failure == "restricted" then return restrictedClubID end
+            chatLocked = true
+        end
         return read()
     end
     advance(2)
     worldClick()
     GetRealZoneText = read
-    assert(chatLocked, "late native zone lookup must exercise the lock boundary")
-    assert(#contacts == sent and not profile.history[key], "late lockdown must roll back an unsent local whisper")
+    assert(exercised and (failure ~= "lock" or chatLocked), "must check the zone after contact reservation")
+    assert(#contacts == sent and not profile.history[key], "failed zone check must roll back an unsent local whisper")
 end
 do
     local profile = { announcementEnabled = true }

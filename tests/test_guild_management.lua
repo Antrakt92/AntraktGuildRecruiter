@@ -863,6 +863,82 @@ assert(not secureRemoval.attributes.macrotext, "a nested same-guild roster refre
 C_GuildInfo.CanGuildRemove = nil
 
 do
+    local getText = panel.search.GetText
+    for _, read in ipairs({ function() return secret end, function() error("unavailable search") end }) do
+        panel.search.GetText = read
+        secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+        secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+        assert(not secureRemoval.attributes.macrotext, "an unreadable query cannot authorize a removal")
+    end
+    panel.search.GetText = getText
+end
+
+do
+    for _, alreadyPressed in ipairs({ true, false }) do
+        if alreadyPressed then secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton") end
+        dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+        dispatch("CLUB_MEMBER_ADDED", clubId, 2)
+        if not alreadyPressed then secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton") end
+        secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+        assert(not secureRemoval.attributes.macrotext, "a click on the previous membership cannot remove a rejoined player")
+        advance(0.25)
+    end
+    secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+    secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+    assert(secureRemoval.attributes.macrotext, "a fresh click after the redraw can act on the new membership")
+    secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+end
+
+do
+    local demotion = assert(rowFor(panel, member.name)).demote
+    local history = GuildWelcomeForeverDB.guildManagement[tostring(clubId)].history
+    local count, rank, order = #history, member.guildRank, member.guildRankOrder
+    demotion.scripts.OnMouseDown(demotion, "LeftButton")
+    demotion.scripts.PreClick(demotion, "LeftButton", false)
+    assert(demotion.attributes.macrotext)
+    demotion.scripts.PostClick(demotion)
+    dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+    dispatch("CLUB_MEMBER_ADDED", clubId, 2)
+    member.guildRankOrder, member.guildRank = order + 1, "Участник"
+    advance(0.25)
+    assert(#history == count, "a different membership cannot confirm a pending demotion")
+    member.guildRankOrder, member.guildRank = order, rank
+    advance(5)
+    emit("GUILD_ROSTER_UPDATE")
+end
+
+for _, notify in ipairs({ emit, dispatch }) do
+    local history = GuildWelcomeForeverDB.guildManagement[tostring(clubId)].history
+    local count = #history
+    secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
+    secureRemoval.scripts.PreClick(secureRemoval, "LeftButton", false)
+    assert(secureRemoval.attributes.macrotext)
+    secureRemoval.scripts.PostClick(secureRemoval)
+    dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+    notify("CLUB_MEMBER_ADDED", clubId, 2)
+    notify("CLUB_MEMBER_REMOVED", clubId, 2)
+    advance(0.25)
+    assert(#history == count, "a later departure cannot confirm a removal from the previous membership")
+    emit("CLUB_MEMBER_ADDED", clubId, 2)
+end
+
+do
+    local owner = GuildWelcomeForeverDB.guildManagement[tostring(clubId)]
+    for _, reselect in ipairs({ false, true }) do
+        local oldRow = assert(rowFor(panel, member.name))
+        click(oldRow)
+        click(panel.protection)
+        assert(owner.members[member.guid].protected)
+        dispatch("CLUB_MEMBER_REMOVED", clubId, 2)
+        dispatch("CLUB_MEMBER_ADDED", clubId, 2)
+        if reselect then click(oldRow) end
+        click(panel.protection)
+        assert(not owner.members[member.guid].protected, "the previous row cannot change protection for a new membership")
+        advance(0.25)
+    end
+end
+
+do
     for _, stale in ipairs({ 999, secret }) do
         secureRemoval.scripts.OnMouseDown(secureRemoval, "LeftButton")
         member.memberId = stale

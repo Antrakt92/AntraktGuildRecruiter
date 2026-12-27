@@ -261,9 +261,10 @@ end
 function Model.New(settings)
     templates(settings, "whisperTemplates", Model.DefaultTemplate)
     if not contactIntervals[settings.contactInterval] then settings.contactInterval = "month" end
-    if settings.inviteOnReplyConfigured ~= true then
-        settings.inviteOnReply, settings.inviteOnReplyConfigured = true, true
-    end
+    local notify, configured = settings.inviteOnReply, settings.inviteOnReplyConfigured
+    settings.inviteOnReply = not isSecret(notify) and (notify == true
+        or (notify == nil and not isSecret(configured) and (configured == nil or configured == false)))
+    settings.inviteOnReplyConfigured = true
     if type(settings.history) ~= "table" then settings.history = {} end
     local blockedContacts = {}
     if not isSecret(settings.blockedContacts) and type(settings.blockedContacts) == "table" then
@@ -419,7 +420,8 @@ function Model:RenderAnnouncement(guildName, overrideTemplate)
 end
 
 function Model:IsAnnouncementEnabled()
-    return self.settings.announcementEnabled ~= false
+    local enabled = self.settings.announcementEnabled
+    return not isSecret(enabled) and (enabled == nil or enabled == true)
 end
 
 function Model:SetAnnouncementInterval(minutes)
@@ -833,7 +835,10 @@ local function refusalKey(reply)
     if not reply then return end
     if withdrawnReplies[reply] then return reply end
     -- These conversational qualifiers can clarify a refusal but never grant consent.
-    local negative = reply:gsub("^actually ", ""):gsub(" thank you$", ""):gsub("^я не ", "не ")
+    -- Single-word courtesies are already removed by normalizedReply.
+    local negative = reply:gsub("^actually ", ""):gsub("^thank you but ", ""):gsub("^but ", "")
+        :gsub("^спс но ", ""):gsub("^но ", ""):gsub(" thank you$", ""):gsub(" thanks though$", "")
+        :gsub("^я не ", "не ")
     if withdrawnReplies[negative] then return negative end
 end
 
