@@ -2157,7 +2157,20 @@ emit("PLAYER_GUILD_UPDATE")
 panel.announcementEnabled:SetChecked(false)
 click(panel.announcementEnabled)
 advance(1)
-click(panel.sessionToggle)
+do
+    local draft = "Черновик для {guild}"
+    local profile = GuildWelcomeForeverDB.recruitment[guild]
+    panel.announcementTemplate:SetText(draft)
+    click(panel.sessionToggle)
+    equal(panel.announcementTemplate:GetText(), draft, "starting whispers keeps an unpublished General draft")
+    equal(panel.saveAnnouncement.enabled, true)
+    equal(profile.announcementEnabled, false)
+    equal(profile.announcementTemplates.ruRU, nil, "starting whispers does not save the disabled announcement")
+    assert(addon.Localization.SetMessageLanguage("enUS"))
+    assert(panel.announcementTemplate:GetText() ~= draft)
+    assert(addon.Localization.SetMessageLanguage("auto"))
+    equal(panel.announcementTemplate:GetText(), draft)
+end
 searchCallback({ { name = "Последний Отклик", guild = "", level = 14 } }, nil, 1)
 advance(1)
 sendMode = "confirmed"
