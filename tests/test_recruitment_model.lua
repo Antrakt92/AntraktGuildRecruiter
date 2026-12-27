@@ -270,6 +270,10 @@ for _, value in ipairs({ false, "false", 0, "true", {}, secretValue }) do
         equal(Model.New(profile).settings.inviteOnReply, false, "reloading must preserve the muted state")
     end
 end
+for _, marker in ipairs({ "bad", 0, {}, secretValue }) do
+    equal(Model.New({ inviteOnReplyConfigured = marker }).settings.inviteOnReply, false,
+        "an invalid migration marker cannot enable reply notifications")
+end
 publicSettings.inviteOnReply = false
 equal(Model.New(publicSettings).settings.inviteOnReply, false, "user opt-out survives reload")
 equal(public:RenderAnnouncement("Моя Гильдия", "Набор в {guild}!"), "Набор в Моя Гильдия!", "public substitution")

@@ -263,7 +263,7 @@ function Model.New(settings)
     if not contactIntervals[settings.contactInterval] then settings.contactInterval = "month" end
     local notify, configured = settings.inviteOnReply, settings.inviteOnReplyConfigured
     settings.inviteOnReply = not isSecret(notify) and (notify == true
-        or (notify == nil and not isSecret(configured) and configured ~= true))
+        or (notify == nil and not isSecret(configured) and (configured == nil or configured == false)))
     settings.inviteOnReplyConfigured = true
     if type(settings.history) ~= "table" then settings.history = {} end
     local blockedContacts = {}
