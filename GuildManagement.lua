@@ -333,6 +333,15 @@ local function updateTenure(member, saved, now)
     member.age = math.floor(member.ageSeconds / day)
 end
 
+function listView.sameMembership(current, previous)
+    return current and current.id == previous.id and current.membership == previous.membership
+end
+
+function listView.unconfirmedAction(target)
+    pendingAction = nil
+    actionStatus = L("Игра не подтвердила действие: ") .. target.name
+end
+
 local function snapshot()
     snapshotGeneration = snapshotGeneration + 1
     local generation = snapshotGeneration
@@ -476,6 +485,8 @@ local function snapshot()
             observations[member.id] = nil
         end
         saved.seen = integer(saved.seen, 1, 9007199254740991) or now
+        -- A leave and rejoin replaces this record even when the character GUID stays the same.
+        member.membership = saved
         member.protected = saved.protected == true
         updateTenure(member, saved, now)
     end
@@ -516,7 +527,9 @@ local function snapshot()
         local current = byGuid[target.guid]
         local confirmed = action.rankStep and current and current.order == target.order + action.rankStep
             or action == remove and not current and (complete or removedIds[target.id])
-        if confirmed then
+        if current and not listView.sameMembership(current, target) then
+            listView.unconfirmedAction(target)
+        elseif confirmed then
             noteAction(action, target, current, now)
             actionStatus = (action == remove and L("Исключение подтверждено: ") or L("Ранг обновлён: ")) .. target.name
             pendingAction = nil
@@ -852,7 +865,7 @@ local function displayedRosterSort()
 end
 
 function listView.rosterQuery(frame)
-    local text = readable(frame.search:GetText(), "string")
+    local text = readable(call(frame.search.GetText, frame.search), "string")
     if not text then return false end
     local query = text:match("^%s*(.-)%s*$")
     return query == "" and "" or Model.NameKey(query) or false
@@ -1241,7 +1254,8 @@ local function prepareRowAction(button, row, mouseButton, down)
     local checkedRoster = roster
     local current = checkedRoster and checkedRoster.byGuid[pressed.guid]
     local action = button.action
-    if guild ~= pressed.guild or not current or current.name ~= pressed.name or current.order ~= pressed.order
+    if guild ~= pressed.guild or not listView.sameMembership(current, pressed)
+        or current.name ~= pressed.name or current.order ~= pressed.order
         or current.note ~= pressed.note or current.officerNote ~= pressed.officerNote
         or current.rank ~= pressed.rank or not actionMatchesView(action, current, rosterStatistics(checkedRoster))
         or roster ~= checkedRoster or whyUnavailable(action, current)
@@ -1267,8 +1281,7 @@ local function finishRowAction(button)
         if pendingAction ~= attempt then return end
         refresh()
         if pendingAction ~= attempt then return end
-        pendingAction = nil
-        actionStatus = L("Игра не подтвердила действие: ") .. target.name
+        listView.unconfirmedAction(target)
         render()
     end)
 end
@@ -3124,10 +3137,12 @@ local function build(readOnly)
     frame.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     frame.protection = button(rosterView, windowWidth - 140, -99, 124, "Защитить", function()
         local key, ownedProfile, target = guild, profile, selection
+        local selected = roster and roster.byGuid[target]
         snapshot()
         local member = roster and roster.byGuid[target]
         if key == guild and profile == ownedProfile and selection == target
-            and member and member.isSelf == false and not pendingAction then
+            and selected and listView.sameMembership(member, selected)
+            and member.protected == selected.protected and member.isSelf == false and not pendingAction then
             ownedProfile.members[target].protected = not member.protected or nil
             member.protected = not member.protected
             actionStatus = nil
@@ -3198,12 +3213,13 @@ local function build(readOnly)
                 local member = row.member
                 if mouseButton ~= "LeftButton" or not member or frame ~= panel then return end
                 local query = listView.rosterQuery(frame)
-                if frame ~= panel or row.member ~= member then return end
+                if not query or frame ~= panel or row.member ~= member then return end
                 local sort, descending = displayedRosterSort()
                 self.pressed = {
                     guild = guild, owner = frame, filter = filter, activity = activityFilter,
                     class = classFilter, levels = classLevelFilter, query = query,
                     rankFilter = rankFilter, sort = sort, descending = descending,
+                    membership = member.membership, id = member.id,
                     guid = member.guid, name = member.name, order = member.order, rank = member.rank,
                     note = member.note, officerNote = member.officerNote,
                 }
@@ -3408,6 +3424,10 @@ local function updateMembership(event, eventClub, memberId)
     if key == eventClub and key == guild and profile then
         snapshotGeneration = snapshotGeneration + 1
         if event == "CLUB_MEMBER_ADDED" then
+            -- A second departure can arrive before the queued refresh sees the rejoin.
+            if removedIds[memberId] and pendingAction and pendingAction.target.id == memberId then
+                listView.unconfirmedAction(pendingAction.target)
+            end
             if removedIds[memberId] or (roster and roster.complete and not knownIds[memberId]) then
                 local joined = timestamp()
                 if not ownsEvent() then return end
