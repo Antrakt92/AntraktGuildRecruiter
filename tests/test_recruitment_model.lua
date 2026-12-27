@@ -253,7 +253,23 @@ assert(model:SetContactInterval("week"))
 local publicSettings = { nextAnnouncementAt = now + 1800 }
 local public = Model.New(publicSettings)
 assert(public:IsAnnouncementEnabled())
+for _, flag in ipairs({ "false", 0, "true", 1, {}, secretValue }) do
+    local saved = { announcementEnabled = flag }
+    local profile = Model.New(saved)
+    equal(profile:IsAnnouncementEnabled(), false, "invalid saved flags cannot enable public chat")
+    equal(profile:ReserveAnnouncement(now, 100), false, "invalid settings cannot schedule a public post")
+    equal(saved.lastAnnouncementAt, nil, "blocked post leaves no cooldown")
+    saved.announcementEnabled = true
+    assert(profile:ReserveAnnouncement(now, 100), "explicitly enabling General restores posting")
+end
 equal(publicSettings.inviteOnReply, true, "automatic invite is enabled by default")
+for _, value in ipairs({ false, "false", 0, "true", {}, secretValue }) do
+    for _, configured in ipairs({ true, false }) do
+        local profile = { inviteOnReply = value, inviteOnReplyConfigured = configured or nil }
+        equal(Model.New(profile).settings.inviteOnReply, false, "the reply checkbox and sound must agree")
+        equal(Model.New(profile).settings.inviteOnReply, false, "reloading must preserve the muted state")
+    end
+end
 publicSettings.inviteOnReply = false
 equal(Model.New(publicSettings).settings.inviteOnReply, false, "user opt-out survives reload")
 equal(public:RenderAnnouncement("Моя Гильдия", "Набор в {guild}!"), "Набор в Моя Гильдия!", "public substitution")
@@ -1168,7 +1184,10 @@ do
         "No thank you!", "nope, thanks", "Hey, not interested", "I'm not interested, thank you",
         "I am not interested", "I don't want to join", "I don’t want to join the guild",
         "Actually, don't invite me", "Actually, I changed my mind", "No, I changed my mind",
-        "Нет, я не буду вступать", "No, I'm not interested, thank you", "Yes but no thank you" }) do
+        "Нет, я не буду вступать", "No, I'm not interested, thank you", "Yes but no thank you",
+        "Спасибо, но нет!", "Привет, спасибо, но я не буду вступать", "Спс, но не сейчас",
+        "Thanks, but no", "Hi, thank you, but I'm not interested", "ty but don't invite me",
+        "Thank you, but no thanks", "no, thanks though" }) do
         local name = "Deferred Audit " .. index
         assert(recordWhisper(reopened, name, now))
         equal(reopened:RecordReply(name, message, now + 1), nil, "deferral cannot add a reply")
@@ -1183,7 +1202,8 @@ do
     assert(reopened:RecordReply(neutralFollowup, "да", now + 1))
     local _, unrelated = reopened:RecordReply(neutralFollowup, "не против, но когда рейды?", now + 2)
     equal(unrelated, nil, "a question after consent is not a withdrawal")
-    for _, message in ipairs({ "No thank you?", "Actually, when are raids?", "Мне не интересно PvP", "Я не против!" }) do
+    for _, message in ipairs({ "No thank you?", "Actually, when are raids?", "Мне не интересно PvP", "Я не против!",
+        "Thanks, but no?", "Спасибо, но нет рейдов?", "Thank you but no raids", "Спасибо, но я не против" }) do
         local _, result = reopened:RecordReply(neutralFollowup, message, now + 2)
         equal(result, nil, "an unrelated follow-up is not a withdrawal")
     end
